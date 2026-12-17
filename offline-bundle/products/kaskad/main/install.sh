@@ -71,35 +71,27 @@ show_promo() {
     echo ""
 
     echo -e "${CYAN}🌍 ЛОКАЦИИ: РФ И ЕВРОПА${NC}"
-    echo -e "${WHITE}  >>> https://t.me/centhost_bot?start=r_8126922538${NC}"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "OFF60" "60% скидка на первый месяц"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "Honest VPN" "Буст 20% + 3% (при оплате за 3 мес)"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "Honest VPN" "Буст 15% + 5% (при оплате за 6 мес)"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "Honest VPN" "Буст 5% + 5% (при оплате за 12 мес)"
+    echo -e "${WHITE}  >>> https://vk.cc/ct29NQ${NC}"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "OFF60" "60% скидка на первый месяц"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka20" "Буст 20% + 3% (при оплате за 3 мес)"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka6" "Буст 15% + 5% (при оплате за 6 мес)"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka12" "Буст 5% + 5% (при оплате за 12 мес)"
 
-    echo -e "
-${CYAN}🇧🇾 ЛОКАЦИЯ: БЕЛАРУСЬ${NC}"
-    echo -e "${WHITE}  >>> https://serv.host/?from=18028${NC}"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "OFF60" "60% скидка на первый месяц"
+    echo -e "\n${CYAN}🇧🇾 ЛОКАЦИЯ: БЕЛАРУСЬ${NC}"
+    echo -e "${WHITE}  >>> https://vk.cc/cUxAhj${NC}"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "OFF60" "60% скидка на первый месяц"
 
     echo ""
-    echo -e "
-${YELLOW}Ссылка Honest VPN${NC}"
+    echo -e "\n${YELLOW}Генерация QR-кода основного партнера... (3 сек)${NC}"
     for i in {3..1}; do
         echo -ne "$i..."
         sleep 1
     done
     echo ""
 
-    echo -e "
-${WHITE}" 
+    echo -e "\n${WHITE}"
     if command -v qrencode &> /dev/null; then
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+        qrencode -t ANSIUTF8 "https://vk.cc/ct29NQ"
     else
         echo "QR-код не загрузился, используйте ссылки выше."
     fi
@@ -143,8 +135,7 @@ configure_rule() {
     local PROTO=$1
     local NAME=$2
 
-    echo -e "
-${CYAN}--- Настройка $NAME ($PROTO) ---${NC}"
+    echo -e "\n${CYAN}--- Настройка $NAME ($PROTO) ---${NC}"
 
     while true; do
         echo -e "Введите IP адрес назначения:"
@@ -164,12 +155,10 @@ ${CYAN}--- Настройка $NAME ($PROTO) ---${NC}"
 
 # --- КАСТОМНАЯ НАСТРОЙКА (РАЗНЫЕ ПОРТЫ) ---
 configure_custom_rule() {
-    echo -e "
-${CYAN}--- 🛠 Универсальное кастомное правило ---${NC}"
+    echo -e "\n${CYAN}--- 🛠 Универсальное кастомное правило ---${NC}"
     echo -e "${WHITE}Подходит для перенаправления ЛЮБЫХ протоколов (SSH, RDP, нестандартные порты)."
     echo -e "Позволяет сделать так, чтобы клиент подключался к одному порту,"
-    echo -e "а трафик уходил на другой порт зарубежного сервера.${NC}
-"
+    echo -e "а трафик уходил на другой порт зарубежного сервера.${NC}\n"
 
     while true; do
         echo -e "Выберите протокол (${YELLOW}tcp${NC} или ${YELLOW}udp${NC}):"
@@ -250,8 +239,7 @@ apply_iptables_rules() {
 
 # --- СПИСОК ПРАВИЛ ---
 list_active_rules() {
-    echo -e "
-${CYAN}--- Активные переадресации ---${NC}"
+    echo -e "\n${CYAN}--- Активные переадресации ---${NC}"
     echo -e "${MAGENTA}ПОРТ (ВХОД)\tПРОТОКОЛ\tЦЕЛЬ (IP:ВЫХОД)${NC}"
     iptables -t nat -S PREROUTING | grep "DNAT" | while read -r line ; do
         l_port=$(echo "$line" | grep -oP '(?<=--dport )\d+')
@@ -263,9 +251,9 @@ ${CYAN}--- Активные переадресации ---${NC}"
     
     echo -e "${GREEN}💰 Задонатить каналу и автору:${NC}"
     if command -v qrencode &> /dev/null; then
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+        qrencode -t ANSIUTF8 "https://pay.cloudtips.ru/p/7410814f"
     else
-        echo "https://pirs.host/?ref=05Z7SHZN"
+        echo "https://pay.cloudtips.ru/p/7410814f"
     fi
     echo ""
 
@@ -274,8 +262,7 @@ ${CYAN}--- Активные переадресации ---${NC}"
 
 # --- УДАЛЕНИЕ ОДНОГО ПРАВИЛА ---
 delete_single_rule() {
-    echo -e "
-${CYAN}--- Удаление правила ---${NC}"
+    echo -e "\n${CYAN}--- Удаление правила ---${NC}"
     declare -a RULES_LIST
     local i=1
     while read -r line; do
@@ -316,8 +303,7 @@ ${CYAN}--- Удаление правила ---${NC}"
 
 # --- ПОЛНАЯ ОЧИСТКА ---
 flush_rules() {
-    echo -e "
-${RED}!!! ВНИМАНИЕ !!!${NC}"
+    echo -e "\n${RED}!!! ВНИМАНИЕ !!!${NC}"
     echo "Сброс ВСЕХ настроек iptables."
     read -p "Вы уверены? (y/n): " confirm
     if [[ "$confirm" == "y" ]]; then
@@ -340,17 +326,17 @@ show_menu() {
         clear
         echo -e "${MAGENTA}"
         echo "******************************************************"
-        echo "       Honest VPN канал представляет..."
-        echo "       YouTube: https://status.h0nest.men/@Honest_vpn_8_bot"
+        echo "       anten-ka канал представляет..."
+        echo "       YouTube: https://www.youtube.com/@antenkaru"
         echo "******************************************************"
         echo -e "${NC}"
         
         echo -e "${YELLOW}Получить инструкции:${NC}"
-        echo -e "1 способ: ${BLUE}https://t.me/Honest_vpn_8_bot${NC}"
-        echo -e "2 способ: ${BLUE}https://status.h0nest.men${NC}"
+        echo -e "1 способ: ${BLUE}https://boosty.to/anten-ka${NC}"
+        echo -e "2 способ: ${BLUE}https://antenka.taplink.ws${NC}"
         echo -e "3 способ: ${BLUE}https://web.tribute.tg/p/cJu${NC}"
         echo ""
-        echo -e "${GREEN}💰 Задонатить каналу и автору:${NC} https://pirs.host/?ref=05Z7SHZN"
+        echo -e "${GREEN}💰 Задонатить каналу и автору:${NC} https://pay.cloudtips.ru/p/7410814f"
         echo -e "------------------------------------------------------"
         
         echo -e "1) Настроить ${CYAN}AmneziaWG / WireGuard${NC} (UDP)"

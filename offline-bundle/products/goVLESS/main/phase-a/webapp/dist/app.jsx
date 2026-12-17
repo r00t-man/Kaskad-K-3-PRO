@@ -47,19 +47,28 @@ const TG_LANG = (() => {
   return (TG && TG.initDataUnsafe && TG.initDataUnsafe.user && TG.initDataUnsafe.user.language_code === "en") ? "en" : "ru";
 })();
 
+const LONG_RPC_METHODS = new Set([
+  "backup.create", "backup.restore", "repair.run",
+  "panel.creds_rotate", "cert.force_renew",
+]);
 let rpcSeq = 0;
 async function rpc(method, params) {
   rpcSeq += 1;
   const body = { jsonrpc:"2.0", id:rpcSeq, method, params:params||{}, caller:"webapp", initData:INIT_DATA };
-  // Abort a hung request after ~15s so callers reject instead of spinning forever.
+  const timeoutMs = LONG_RPC_METHODS.has(method) ? 190000 : 25000;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => { try { ctrl.abort(); } catch(e){} }, 15000);
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch(e){} }, timeoutMs);
   try {
     const resp = await fetch("/api/rpc", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body), signal:ctrl.signal });
     const j = await resp.json().catch(() => ({}));
     if (j.error) {
       const friendly = (j.error.code===503) ? ((STR[TG_LANG]&&STR[TG_LANG].server_down) || j.error.message) : (j.error.message || ("RPC "+j.error.code));
       const e = new Error(friendly); e.code=j.error.code; e.detail=j.error.data; throw e;
+    }
+    if (!resp.ok) {
+      const code = resp.status >= 500 ? 503 : resp.status;
+      const friendly = (code===503) ? ((STR[TG_LANG]&&STR[TG_LANG].server_down) || ("HTTP "+resp.status)) : ("HTTP "+resp.status);
+      const e = new Error(friendly); e.code=code; throw e;
     }
     return j.result;
   } catch (e) {
@@ -273,7 +282,21 @@ const STR = {
         created_fmt:"Создан: {n} ({s})",
         expiry_until:"до",
         count_active:"активных",
-        disable_inbound_fmt:"Отключить inbound {id}? Активные сессии разорвутся." },
+        disable_inbound_fmt:"Отключить inbound {id}? Активные сессии разорвутся.",
+        tls_title:"Режим TLS (Pro)",
+        tls_current:"Активный режим",
+        tls_pro_only:"Переключение версии TLS доступно только в режиме Pro (свой домен + сертификат). В режиме Lite протокол Reality всегда работает поверх TLS 1.3.",
+        tls_12_13_title:"TLS 1.2–1.3 + Vision (по умолчанию)",
+        tls_12_13_desc:"Максимум маскировки и скорости из коробки (min 1.2 · max 1.3 · XTLS Vision на TCP).",
+        tls_12_title:"Только TLS 1.2 (при обрывах у провайдера)",
+        tls_12_desc:"Ставит min 1.2 · max 1.2 и аккуратно убирает Vision на TCP (и возвращает при переключении назад).",
+        tls_13_title:"Только TLS 1.3 + Vision",
+        tls_13_desc:"Строго TLS 1.3 (min 1.3 · max 1.3 · XTLS Vision на TCP).",
+        tls_sub_hint:"У пользователей по подписке конфиг обновляется одной кнопкой «Обновить подписку» в приложении. Прямые ключи vless:// при смене Vision можно скопировать заново в разделе «Клиенты».",
+        tls_switched_fmt:"Режим TLS переключён: {v}",
+        tls_vision_on:"Vision включён",
+        tls_vision_off:"Без Vision",
+        tls_active_badge:"Выбрано" },
   en: { site_changed_sub:"The cover-site template was replaced", creds_changed_sub:"New panel login and password issued", pw_unavailable:"The password is not stored on the server — the panel database keeps only its hash. Read it over SSH: cat /root/.govless_credentials, or press “Rotate credentials” below to set a new one.", site_template:"Cover site", site_pro_only:"The cover (masquerade) site exists only in Pro (own domain + TLS). Switch modes in SSH: govless → 1 → 4.", site_current:"Current template", site_stub:"built-in stub page", site_custom:"custom from Git", site_unknown:"unknown (placed manually)", site_none:"no site", site_catalog_fmt:"{n} verified templates · {c} categories", site_open:"Open site", site_random:"🎲 Random", site_random_label:"random template", site_stub_btn:"⏭ Stub page", site_backups:"↩ Backups", site_search_ph:"Search by name…", site_search:"Search", site_categories:"Categories", site_results_fmt:"Found: {n}", site_prev:"« Prev", site_next:"Next »", site_apply:"Apply", site_apply_q:"Deploy “{n}”? The current site is backed up first.", site_started:"Started — downloading and verifying the template", site_applying_fmt:"Applying: {n} · {s}s", site_done:"Template deployed", site_failed:"Failed: ", site_prev_saved:"previous site saved", site_preview:"Preview", site_repo:"Repository", site_license:"License", site_custom_title:"Custom template from Git", site_custom_hint:"A public https repository with a static site (index.html in the root, dist/, public/ or build/), up to 100 MB.", site_restore:"Restore", site_restore_q:"Bring the site back from {n}?", site_no_backups:"No backups yet — one is created on every template change", site_empty_list:"Nothing found", site_hint:"The template can also be changed in the bot (/site) and the SSH menu (govless → 1 → 5).", site_pick_hint:"Pick a category, search by name, or take a random one.", site_http_fmt:"HTTP check: {c}", clients_count:"clients", vpn_off:"VPN off", qr_unavail:"QR unavailable", restore_btn:"Restore", rotate_creds_btn:"Rotate credentials", inbound_not_found:"Inbound not found", time_locale:"en-US", repair_warn:"Running repair…", tunnel_changed:"Tunnel changed", cf_new_addr:"New Cloudflare address", lite_pro_done:"Lite/Pro switch complete", daemons_restarted:"Daemons restarted", qr:"QR",
         vless:"VLESS link",
         subscr:"Subscription URL",
@@ -451,7 +474,21 @@ const STR = {
         public:"Public",
         rotating:"Rotating…",
         keys_tile:"Keys",
-        lang_section:"Interface language" },
+        lang_section:"Interface language",
+        tls_title:"TLS mode (Pro)",
+        tls_current:"Active mode",
+        tls_pro_only:"TLS version switching is available in Pro mode only (own domain + TLS certificate). In Lite mode, Reality requires TLS 1.3 by protocol design.",
+        tls_12_13_title:"TLS 1.2–1.3 + Vision (default)",
+        tls_12_13_desc:"Maximum stealth and speed out of the box (min 1.2 · max 1.3 · XTLS Vision on TCP).",
+        tls_12_title:"TLS 1.2 only (for ISP TLS 1.3 drops)",
+        tls_12_desc:"Sets min 1.2 · max 1.2 and cleanly removes TCP Vision (restored automatically when switched back).",
+        tls_13_title:"TLS 1.3 only + Vision",
+        tls_13_desc:"Strict TLS 1.3 only (min 1.3 · max 1.3 · XTLS Vision on TCP).",
+        tls_sub_hint:"Subscription users get the updated config in one tap (“Update subscription” in their app). Re-copy direct vless:// links in Clients if Vision changed.",
+        tls_switched_fmt:"TLS mode switched: {v}",
+        tls_vision_on:"Vision active",
+        tls_vision_off:"Vision off",
+        tls_active_badge:"Active" },
 };
 
 /* ─────────── theme hook ─────────── */
@@ -746,6 +783,7 @@ function HomeScreen({ T, L, themePref, onThemeClick, navigate }) {
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
             {[
               ["Inbounds", "#/inbounds"],
+              [L.tls_title, "#/tls"],
               [L.site_template, "#/site"],
               [L.system, "#/system"],
               [L.panel_access, "#/panel"],
@@ -1163,6 +1201,7 @@ function SystemScreenReal({ T, L, themePref, onThemeClick, navigate }) {
           {row(<>{dot(s.nginx_active)}nginx</>, s.nginx_active?"active":s.mode==="lite"?"inactive (Lite)":"inactive")}
           {row(L.mode, s.mode || "—")}
           {row(L.transport, s.transport || "—")}
+          {s.mode==="pro" && s.tls_version && row(L.tls_title, s.tls_version)}
         </div>
         <div style={{background:T.card,border:`1px solid ${T.border}`,borderRadius:14,padding:14,marginBottom:12,boxShadow:T.shadow}}>
           <h3 style={{fontSize:14,margin:"0 0 10px",color:T.ink}}>{L.version}</h3>
@@ -1621,8 +1660,8 @@ function EditFieldModal({ T, L, kind, client, onSave }) {
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
+    const fields = {};
     try {
-      const fields = {};
       if (kind === "name") {
         if (!val.trim() || !/^[A-Za-z0-9_.\-]{1,32}$/.test(val.trim())) { toast(L.name_rules,"err"); setBusy(false); return; }
         fields.name = val.trim();
@@ -1641,7 +1680,7 @@ function EditFieldModal({ T, L, kind, client, onSave }) {
         const ok = await typedConfirm(T, L, e.detail.confirm, e.detail.description || L.confirm_big);
         if (!ok) { toast(L.cancelled, "warn"); setBusy(false); return; }
         try {
-          await rpc("client.update", {uuid: client.uuid, fields: kind==="name"?{name:val.trim()}:kind==="limit"?{traffic_limit:val?Math.floor(parseFloat(val)*1024*1024*1024):0}:{expiry_ts:val?Math.floor(new Date(val).getTime()/1000):0},
+          await rpc("client.update", {uuid: client.uuid, fields: fields,
             confirm: e.detail.confirm, confirm_token: e.detail.confirm_token});
           closeModal();
           toast(L.applied, "ok");
@@ -2183,6 +2222,78 @@ function SiteTemplateScreen({ T, L, themePref, onThemeClick, navigate }) {
   );
 }
 
+function TlsModeScreen({ T, L, themePref, onThemeClick, navigate }) {
+  const [info, setInfo] = useState(null);
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState("");
+  const load = async () => {
+    try { setInfo(await rpc("tls.get", {})); }
+    catch(e) { if (e.code === 401) setErr(e); else setInfo({ available:false, error:e.message }); }
+  };
+  useEffect(() => { load(); }, []);
+  const pick = async (v) => {
+    if (busy || (info && info.tls_version === v)) return;
+    haptic();
+    setBusy(v);
+    try {
+      const next = await rpc("tls.set", { tls_version: v });
+      setInfo(next);
+      toast(L.tls_switched_fmt.replace("{v}", v), "ok");
+    } catch(e) { toast(L.err + e.message, "err"); }
+    setBusy("");
+  };
+  if (err) return <ErrorPane T={T} L={L} error={err} onBack={()=>navigate("#/")} themePref={themePref} onThemeClick={onThemeClick}/>;
+  if (!info) return <LoadingPane T={T} L={L} onBack={()=>navigate("#/")} themePref={themePref} onThemeClick={onThemeClick}/>;
+  const card = {background:T.card,border:`1px solid ${T.border}`,borderRadius:14,padding:14,marginBottom:12,boxShadow:T.shadow};
+  const opts = [
+    ["1.2-1.3", L.tls_12_13_title, L.tls_12_13_desc],
+    ["1.2", L.tls_12_title, L.tls_12_desc],
+    ["1.3", L.tls_13_title, L.tls_13_desc],
+  ];
+  const cur = info.tls_version || "1.2-1.3";
+  return (
+    <div style={{display:"flex",flexDirection:"column",height:"100%",background:T.bg,color:T.ink,fontFamily:T.font}}>
+      <Header T={T} L={L} title={L.tls_title} sub={info.domain || (info.mode||"lite")} onBack={()=>navigate("#/")} themePref={themePref} onThemeClick={onThemeClick}/>
+      <div style={{flex:1,overflowY:"auto",padding:"14px 14px 32px"}}>
+        {!info.available ? (
+          <div style={card}>
+            <div style={{fontSize:13,color:T.ink2,lineHeight:1.5}}>
+              {info.mode === "pro" && !info.error ? L.inbound_not_found : L.tls_pro_only}
+            </div>
+            {info.error && <div style={{fontSize:12,color:T.danger,marginTop:8}}>{info.error}</div>}
+          </div>
+        ) : (<>
+          <div style={card}>
+            <h3 style={{fontSize:14,margin:"0 0 8px",color:T.ink}}>{L.tls_current}</h3>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
+              <div style={{fontSize:16,fontWeight:700,fontFamily:T.mono,color:T.ink}}>TLS {cur}</div>
+              <Pill T={T} kind={info.vision ? "ok" : "warn"}>{info.vision ? L.tls_vision_on : L.tls_vision_off}</Pill>
+            </div>
+            <div style={{fontSize:12,color:T.ink3,marginTop:8,lineHeight:1.45}}>{L.tls_sub_hint}</div>
+          </div>
+          {opts.map(([val, title, desc]) => {
+            const active = cur === val;
+            return (
+              <div key={val} style={{...card, borderColor: active ? T.accent : T.border}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,marginBottom:6}}>
+                  <div style={{fontSize:14,fontWeight:700,color:T.ink}}>{title}</div>
+                  {active && <Pill T={T} kind="ok">{L.tls_active_badge}</Pill>}
+                </div>
+                <div style={{fontSize:12.5,color:T.ink2,lineHeight:1.45,marginBottom:10}}>{desc}</div>
+                <button disabled={active || !!busy} onClick={()=>pick(val)} style={{
+                  ...btn(T, active ? "secondary" : "ok"),
+                  width:"100%",
+                  opacity:(active || !!busy) ? 0.65 : 1,
+                }}>{busy === val ? L.saving : active ? L.tls_active_badge : L.btn_apply}</button>
+              </div>
+            );
+          })}
+        </>)}
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const { pref, resolved, cycle, setPref } = useTheme();
   const T = TOKENS[resolved];
@@ -2220,6 +2331,8 @@ function App() {
     screen = <NotificationsScreen T={T} L={L} themePref={pref} onThemeClick={onThemeClick} navigate={navigate}/>;
   } else if (hash.startsWith("#/panel")) {
     screen = <PanelAccessScreen T={T} L={L} themePref={pref} onThemeClick={onThemeClick} navigate={navigate}/>;
+  } else if (hash.startsWith("#/tls")) {
+    screen = <TlsModeScreen T={T} L={L} themePref={pref} onThemeClick={onThemeClick} navigate={navigate}/>;
   } else if (hash.startsWith("#/site")) {
     screen = <SiteTemplateScreen T={T} L={L} themePref={pref} onThemeClick={onThemeClick} navigate={navigate}/>;
   } else if (hash.startsWith("#/settings")) {

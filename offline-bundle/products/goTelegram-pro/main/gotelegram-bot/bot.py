@@ -155,9 +155,9 @@ BACKUP_SCHEDULE_FILE = "/opt/gotelegram/backup_schedule.json"
 TEMPLATES_CATALOG = "/opt/gotelegram/templates_catalog.json"
 INSTALL_SH = "/opt/gotelegram/install.sh"
 
-PROMO_LINK_1 = "https://t.me/centhost_bot?start=r_8126922538"
-PROMO_LINK_2 = "https://serv.host/?from=18028"
-TIP_LINK = "https://pirs.host/?ref=05Z7SHZN"
+PROMO_LINK_1 = "https://vk.cc/ct29NQ"
+PROMO_LINK_2 = "https://vk.cc/cUxAhj"
+TIP_LINK = "https://pay.cloudtips.ru/p/7410814f"
 YOUTUBE_LINK = os.getenv("GOTELEGRAM_YOUTUBE_LINK", "").strip()
 PROMO_STAMP_FILE = "/opt/gotelegram/.promo_bot_last_shown"
 
@@ -5483,8 +5483,8 @@ def get_promo_text() -> str:
         f"<a href='{PROMO_LINK_1}'>{PROMO_LINK_1}</a>\n\n"
         "<b>Промокоды:</b>\n"
         "  <code>OFF60</code> — 60% на первый месяц\n"
-        "  <code>Honest VPN</code> — 20% + 3% за 3 мес\n"
-        "  <code>Honest VPN</code> — 15% + 5% за 6 мес\n\n"
+        "  <code>antenka20</code> — 20% + 3% за 3 мес\n"
+        "  <code>antenka6</code> — 15% + 5% за 6 мес\n\n"
         "━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "<b>💰 Хостинг #2 — скидка до 60%</b>\n"
         f"<a href='{PROMO_LINK_2}'>{PROMO_LINK_2}</a>\n\n"

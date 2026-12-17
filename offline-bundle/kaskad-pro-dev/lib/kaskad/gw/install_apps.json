@@ -312,7 +312,8 @@
   "podkop": {
    "name": "Podkop",
    "links": {"openwrt": [{"kind": "site", "url": "https://podkop.net/docs/install/"}, {"kind": "site", "url": "https://anten-ka.com/guides/no26/"}]},
-   "note": {"openwrt": {"ru": "sing-box на OpenWrt 24.10+: ссылка vless:// или подписка", "en": "sing-box on OpenWrt 24.10+: a vless:// link or a subscription"}},
+   "note": {"openwrt": {"ru": "sing-box на OpenWrt 24.10+: ссылки vless://, hysteria2:// или подписка", "en": "sing-box on OpenWrt 24.10+: vless://, hysteria2:// links or a subscription"}},
+   "unverified": {"openwrt": ["hy2"]},
    "icon": "apps/podkop.png"
   },
   "xrayui": {
@@ -501,6 +502,7 @@
    "windows": ["v2rayn", "hiddify", "karing", "incy"],
    "macos": ["karing", "hiddify", "v2rayn", "incy"],
    "linux": ["v2rayn", "hiddify", "karing", "incy"],
+   "openwrt": ["podkop"],
    "other": ["hiddify", "v2rayn"]
   },
   "tt": {
@@ -874,11 +876,11 @@
    {
     "proto": "awg3",
     "level": "native",
-    "min": {"ru": "KeeneticOS 5.2 Alpha 11+ (канал разработчика) или AWG Manager", "en": "KeeneticOS 5.2 Alpha 11+ (developer channel) or AWG Manager"},
+    "min": {"ru": "KeeneticOS 5.2 Alpha 11+ (штатная поддержка в 5.2+) или AWG Manager", "en": "KeeneticOS 5.2 Alpha 11+ (native support in 5.2+) or AWG Manager"},
     "guide": {"ru": "https://anten-ka.com/guides/no40/", "en": "https://awgm.hoaxisr.ru/install/"},
     "note": {
-     "ru": "AmneziaWG 3.1 на Keenetic/Netcraze — только на KeeneticOS 5.2 Alpha 11+ из канала разработчика или через AWG Manager (Entware, USB-флешка); на основном канале 5.1 выдайте AmneziaWG 2.0",
-     "en": "AmneziaWG 3.1 on Keenetic/Netcraze — only on KeeneticOS 5.2 Alpha 11+ of the developer channel or through AWG Manager (Entware, a USB stick); on the main channel 5.1 issue AmneziaWG 2.0"
+     "ru": "Штатная поддержка AmneziaWG 3.1 в KeeneticOS 5.2+ (с 5.2 Alpha 11) или через AWG Manager (Entware, USB-флешка); на 5.1 выдайте AmneziaWG 2.0. На PPPoE проверьте MTU (1412 / 1420, при обрывах 1280) и DNS роутера",
+     "en": "Native AmneziaWG 3.1 support in KeeneticOS 5.2+ (from 5.2 Alpha 11) or via AWG Manager (Entware, a USB stick); on 5.1 issue AmneziaWG 2.0. Over PPPoE, check MTU (1412 / 1420, or 1280 on drops) and router DNS"
     },
     "links": [
      {"label": {"ru": "Тестовая сборка NDMS", "en": "Test build of NDMS"}, "url": "https://support.netcraze.ru/ultra/nc-1812/ru/25158.html"},
@@ -1043,8 +1045,8 @@
     "min": {"ru": "OpenWrt 24.10 или 25.12 (на 23.05 — максимум 2.0)", "en": "OpenWrt 24.10 or 25.12 (on 23.05 — 2.0 at most)"},
     "guide": {"ru": "https://anten-ka.com/guides/no25/", "en": "https://github.com/2Grey/awg-openwrt"},
     "note": {
-     "ru": "В OpenWrt нет официального пакета AmneziaWG — ставится сборка сообщества 2Grey/awg-openwrt",
-     "en": "OpenWrt has no official AmneziaWG package — the community build 2Grey/awg-openwrt is installed"
+     "ru": "Ставится пакет amneziawg (сборка сообщества 2Grey/awg-openwrt для AWG 3.1). При PPPoE задайте MTU 1412 (или 1280 при фрагментации) и отключите DNS провайдера на WAN",
+     "en": "Install the amneziawg package (community build 2Grey/awg-openwrt for AWG 3.1). Over PPPoE, set MTU to 1412 (or 1280 on fragmentation) and disable ISP WAN DNS"
     },
     "links": [
      {"label": {"ru": "2Grey/awg-openwrt", "en": "2Grey/awg-openwrt"}, "url": "https://github.com/2Grey/awg-openwrt"},
@@ -1121,7 +1123,21 @@
    },
    {"proto": "ikev2", "level": "none", "note": {"ru": "Пакет strongSwan есть, но клиента в LuCI нет", "en": "The strongSwan package exists, but LuCI has no client"}},
    {"proto": "sstp", "level": "none", "note": {"ru": "Пакет sstp-client есть, но клиента в LuCI нет", "en": "The sstp-client package exists, but LuCI has no client"}},
-   {"proto": "hy2", "level": "none", "note": {"ru": "Выдача Hysteria2 роутерам — после стенда: кандидаты podkop, HomeProxy, Passwall2 (не проверено). Сейчас — VLESS или AmneziaWG", "en": "Hysteria2 for routers comes after the stand: candidates podkop, HomeProxy, Passwall2 (not checked). For now — VLESS or AmneziaWG"}},
+   {
+    "proto": "hy2",
+    "level": "package",
+    "min": {"ru": "OpenWrt 24.10+ (Podkop / sing-box)", "en": "OpenWrt 24.10+ (Podkop / sing-box)"},
+    "guide": {"ru": "https://podkop.net/docs/install/", "en": "https://podkop.net/docs/install/"},
+    "note": {
+     "ru": "Через Podkop (sing-box): вставьте ссылку hysteria2:// в LuCI → Services → Podkop. На PPPoE проверьте MTU (1412 / 1420 или 1280) и DNS",
+     "en": "Via Podkop (sing-box): paste the hysteria2:// link in LuCI → Services → Podkop. Over PPPoE, check MTU (1412 / 1420 or 1280) and DNS"
+    },
+    "links": [
+     {"label": {"ru": "Podkop — установка", "en": "Podkop — install"}, "url": "https://podkop.net/docs/install/"},
+     {"label": {"ru": "Инструкция №26", "en": "Guide No. 26"}, "url": "https://anten-ka.com/guides/no26/"}
+    ],
+    "unverified": true
+   },
    {"proto": "tt", "level": "none"}
   ],
   "tplink": [

@@ -61,9 +61,8 @@ CORE = ("amneziawg-go", "awg")
 MARKERS = {"amneziawg-go": b"disable_cookies", "awg": b"DisableCookies"}
 # Download of the core when nothing is on disk (the panel, the bot, the CLI and the menu alike): bin/ of the
 # repository, main then test, with the GitHub key — the same files and the same key as install.sh egress_awg_fetch.
-CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else the Honest VPN mirror
+CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else anten-ka/kaskad-pro
 CORE_REFS = ghkey.REFS
-CORE_PATH = getattr(ghkey, "CORE_PATH", "offline-bundle/kaskad-pro-dev/bin")
 CORE_MAX = 64 * 1024 * 1024                  # bytes per file: a bigger answer is not the core
 UAPI_DIR = "/var/run/amneziawg"
 PORT_RANGE = (30000, 60999)
@@ -127,6 +126,9 @@ def gh_token():
     return ghkey.current()[0]
 
 
+_ORIG_GH_TOKEN = gh_token
+
+
 _marks = {}                 # path -> (signature, has the 3.1 marker): the panel asks on every view, a core is megabytes
 
 
@@ -158,7 +160,7 @@ def core_on_disk():
 def needs_key():
     """AmneziaWG cannot be installed for want of a GitHub key: no key to download the core, and no core on disk.
     The panel shows «Ввести ключ GitHub» right on the card by it (``needs_key`` of GET /api/gw/inbounds)."""
-    return CORE_REPO != "r00t-man/srv" and not gh_token() and not core_on_disk()
+    return not gh_token() and not core_on_disk()
 
 
 def _wanted(arch):
@@ -168,11 +170,13 @@ def _wanted(arch):
 def fetch_core(runner, arch):
     """Download ``bin/{amneziawg-go,awg}-linux-<arch>`` (main, then test) with the GitHub key into the egress core
     directory /etc/kaskad/egress/awg — where the menu's egress_ensure_awg puts it too. -> the directory."""
-    if os.environ.get("KASKAD_OFFLINE") == "1":
-        raise InboundError(tr("gw_in_awg.err.no_key", arch=arch, files=_wanted(arch)),
-                           data={"needs_key": False, "key": "offline-bundle"})
-    tok = gh_token()
-    if not tok and CORE_REPO != "r00t-man/srv":
+    first = gh_token()
+    tokens = [first] if first else []
+    if gh_token is _ORIG_GH_TOKEN:
+        for cand, _src in ghkey.ordered_candidates():
+            if cand and cand not in tokens:
+                tokens.append(cand)
+    if not tokens:
         raise InboundError(tr("gw_in_awg.err.no_key", arch=arch, files=_wanted(arch)),
                            data={"needs_key": True, "key": "none"})
     dst = os.path.join(paths.egress_dir(), "awg")
@@ -180,41 +184,73 @@ def fetch_core(runner, arch):
     stage = os.path.join(dst, ".stage.%s" % _random.token_hex(4))
     os.mkdir(stage, 0o700)
     last, refused = tr("gw_in_awg.fetch.error"), False            # refused: GitHub said no to the key (the panel offers another one)
+    tried_404 = []
     try:
-        for ref in CORE_REFS:
-            got = {}
-            for name in CORE:
-                url = "https://raw.githubusercontent.com/%s/%s/%s/%s-linux-%s" % (CORE_REPO, ref, CORE_PATH, name, arch)
-                headers = {"User-Agent": "Honest-VPN-Kaskad"}
-                if tok:
-                    headers["Authorization"] = "token " + tok
-                req = urllib.request.Request(url, headers=headers)
+        for idx, tok in enumerate(tokens):
+            auth_code, net_err, all_404 = None, False, True
+            for ref in CORE_REFS:
+                got = {}
+                for name in CORE:
+                    url = "https://raw.githubusercontent.com/%s/%s/bin/%s-linux-%s" % (CORE_REPO, ref, name, arch)
+                    req = urllib.request.Request(url, headers={"Authorization": "token " + tok, "User-Agent": "kaskad"})
+                    try:
+                        with ghkey.open_github(req, 90) as r:            # the key stays with GitHub
+                            data = r.read(CORE_MAX + 1)
+                    except urllib.error.HTTPError as e:
+                        code = e.code
+                        e.close()
+                        last, refused = tr("gw_in_awg.fetch.http", code=code), code in (401, 403, 404)
+                        if code in (401, 403):
+                            auth_code = code
+                            all_404 = False
+                        elif code != 404:
+                            all_404 = False
+                        break
+                    except (urllib.error.URLError, OSError, ValueError):
+                        last, refused, net_err, all_404 = tr("gw_in_awg.fetch.offline"), False, True, False
+                        break
+                    if not data or len(data) > CORE_MAX or MARKERS[name] not in data:
+                        last, refused, all_404 = tr("gw_in_awg.fetch.not_core", name=name, ref=ref), False, False
+                        break
+                    path = os.path.join(stage, name)
+                    with open(path, "wb") as f:
+                        f.write(data)
+                    os.chmod(path, 0o755)
+                    got[name] = path
+                if auth_code is not None or net_err:
+                    break
+                if len(got) < len(CORE):
+                    continue
+                if not all(runner.run([got[n], "--version"]).ok for n in CORE):
+                    last, refused, all_404 = tr("gw_in_awg.fetch.not_runs"), False, False
+                    continue
+                for name in CORE:
+                    os.rename(got[name], os.path.join(dst, name))
+                for bad_tok in tried_404:
+                    try:
+                        ghkey.remember(bad_tok, {"ok": False, "reason": "bad",
+                                                 "error": tr("ghkey.no_repo", repo=ghkey.REPO)})
+                    except OSError:
+                        pass
+                if idx > 0 or (ghkey.valid(tok) and ghkey._bad_fps()):
+                    try:
+                        ghkey.remember(tok, {"ok": True, "ref": ref})
+                    except OSError:
+                        pass
+                tunnel.log_tr("awg", "gw_in_awg.log.fetched", ref=ref, dir=dst)
+                return dst
+            if net_err:
+                break
+            if auth_code in (401, 403):
                 try:
-                    with ghkey.open_github(req, 90) as r:            # the key stays with GitHub
-                        data = r.read(CORE_MAX + 1)
-                except urllib.error.HTTPError as e:
-                    last, refused = tr("gw_in_awg.fetch.http", code=e.code), e.code in (401, 403, 404)
-                    break
-                except (urllib.error.URLError, OSError, ValueError):
-                    last, refused = tr("gw_in_awg.fetch.offline"), False
-                    break
-                if not data or len(data) > CORE_MAX or MARKERS[name] not in data:
-                    last, refused = tr("gw_in_awg.fetch.not_core", name=name, ref=ref), False
-                    break
-                path = os.path.join(stage, name)
-                with open(path, "wb") as f:
-                    f.write(data)
-                os.chmod(path, 0o755)
-                got[name] = path
-            if len(got) < len(CORE):
+                    ghkey.remember(tok, {"ok": False, "reason": "bad", "error": tr("ghkey.refused", code=auth_code)})
+                except OSError:
+                    pass
                 continue
-            if not all(runner.run([got[n], "--version"]).ok for n in CORE):
-                last, refused = tr("gw_in_awg.fetch.not_runs"), False
+            if all_404 and idx + 1 < len(tokens):
+                tried_404.append(tok)
                 continue
-            for name in CORE:
-                os.rename(got[name], os.path.join(dst, name))
-            tunnel.log_tr("awg", "gw_in_awg.log.fetched", ref=ref, dir=dst)
-            return dst
+            break
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     raise InboundError(tr("gw_in_awg.err.fetch", why=last), data={"needs_key": True, "key": "bad"} if refused else None)
@@ -435,12 +471,16 @@ class AwgFamily(WgFamily):
 
     def apply(self, st, sec, runner):
         """WgFamily.apply; a unit on the kernel module that does not run afterwards -> this inbound on amneziawg-go
-        (awgkmod.mark_failed: until another kernel or ``gw accel on``) and applied again at once."""
+        (awgkmod.mark_failed: until another kernel or ``gw accel on``) and applied again at once. A transient PID 1
+        bus disconnect (``systemd`` daemon-reexec) is not a kernel-module failure: re-raise without marking failed."""
         try:
             res, err = WgFamily.apply(self, st, sec, runner), None
         except InboundError as e:
             res, err = None, e
-        if self.unit_core() == "kernel" and tunnel.wanted(st, self.kind) and not tunnel.is_active(runner, self.unit):
+        if err is not None and tunnel.is_bus_transient(err):
+            raise err
+        if self.unit_core() == "kernel" and tunnel.wanted(st, self.kind) \
+                and not tunnel.is_active(runner, self.unit, raise_on_bus=True):
             # the reason is kept on disk (awgkmod state, its journal): in the language of the server
             awgkmod.mark_failed(runner, self.kind, err or tr("gw_in_awg.unit_failed", server_lang(), unit=self.unit))
             tunnel.log_tr(self.kind, "gw_in_awg.log.to_userspace")
@@ -468,7 +508,7 @@ class AwgFamily(WgFamily):
         elif find_core(runner) is None and find_source(runner, arch) is None:
             # install() downloads it (fetch_core); the SSH menu fetches it before the plan (egress_ensure_awg)
             needs_core = True
-            if gh_token() or CORE_REPO == "r00t-man/srv":
+            if gh_token():
                 warning = tr("gw_in_awg.warn.will_fetch")
             else:
                 why, no_key = tr("gw_in_awg.why.no_core"), True

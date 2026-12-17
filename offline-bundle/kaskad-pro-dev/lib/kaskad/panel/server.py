@@ -74,6 +74,7 @@ import urllib.parse
 from .. import __version__, paths, sysrun, util
 from ..errors import KaskadError
 from . import MODULES, auth, conf, media, routes, sse
+from . import forwards_api  # noqa: F401
 from . import lang as weblang
 from ..i18n import tr
 
@@ -106,7 +107,7 @@ SECURITY_HEADERS = (
     ("X-Content-Type-Options", "nosniff"),
     ("Cross-Origin-Opener-Policy", "same-origin"),
     ("Cross-Origin-Resource-Policy", "same-origin"),
-    ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"),
+    ("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"),
 )
 # HUNT-security 15.11 M-1: the open mode on the domain whose valid certificate it serves sends HSTS — the very value
 # the site of that domain sends (site/nginx.py: a browser keeps the policy it got last, a weaker one from the panel's
@@ -393,20 +394,80 @@ class _Done(Exception):
     """The answer is sent (or the connection is gone): nothing more to do with this request."""
 
 
-def _host_name(raw):
-    v = (raw or "").strip().lower()
+_IPV6_HOST_RE = re.compile(r"\[([0-9A-Fa-f:.]+)\](?::([1-9][0-9]{0,4}))?\Z")
+_PORT_RE = re.compile(r"[1-9][0-9]{0,4}\Z")
+_REG_NAME_RE = re.compile(r"[a-z0-9.-]{1,253}\Z")
+
+
+def _parse_host(raw):
+    """RFC 9110 §7.2 ``Host`` -> ``(name, port)`` or ``None`` (malformed, userinfo, path, zone id, bad port).
+    REV-26-rest F7: a single trailing dot on a DNS name («name.» or «name.:port») canonicalizes to «name»."""
+    if not isinstance(raw, str):
+        return None
+    v = raw.strip()
+    if not v or len(v) > 262:
+        return None
     if v.startswith("["):
-        end = v.find("]")
-        return v[1:end] if end > 0 else v
-    if v.count(":") == 1:
-        v = v.split(":", 1)[0]                          # REV-26-rest F7: «name.:port» is the name, as «name.»
-    return v.rstrip(".")
+        m = _IPV6_HOST_RE.fullmatch(v)
+        if not m:
+            return None
+        port = int(m.group(2)) if m.group(2) else None
+        if port is not None and port > 65535:
+            return None
+        try:
+            ip = ipaddress.IPv6Address(m.group(1))
+        except ValueError:
+            return None
+        return str(ip), port
+    if v.count(":") > 1:
+        return None
+    if ":" in v:
+        host_s, port_s = v.split(":", 1)
+        if not _PORT_RE.fullmatch(port_s):
+            return None
+        port = int(port_s)
+        if port > 65535:
+            return None
+    else:
+        host_s, port = v, None
+    h = host_s.lower()
+    had_dot = h.endswith(".")
+    if had_dot:
+        h = h[:-1]
+    if not _REG_NAME_RE.fullmatch(h):
+        return None
+    labels = h.split(".")
+    if any(not lb or len(lb) > 63 or lb.startswith("-") or lb.endswith("-") for lb in labels):
+        return None
+    if labels[-1].isdigit():
+        if had_dot or len(labels) != 4 or not all(lb.isdigit() for lb in labels):
+            return None
+        try:
+            if str(ipaddress.IPv4Address(h)) != h:
+                return None
+        except ValueError:
+            return None
+    return h, port
+
+
+def _host_name(raw):
+    got = _parse_host(raw)
+    return got[0] if got is not None else ""
+
+
+def canonical_host(raw):
+    got = _parse_host(raw)
+    if got is None:
+        return ""
+    name, port = got
+    host = "[%s]" % name if ":" in name else name
+    return "%s:%d" % (host, port) if port is not None else host
 
 
 # ── behind nginx: the listener "proxy" (docs/k3/SPEC-wave4.md §3) ───────────
 
-PREFIX_RE = re.compile(r"^(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]{0,159}){1,4}$")
-_HOST_RE = re.compile(r"^[A-Za-z0-9.:\[\]-]{1,262}$")
+PREFIX_RE = re.compile(r"^(?:/[A-Za-z0-9_-][A-Za-z0-9._~-]{0,159}){1,4}\Z")
+_HOST_RE = re.compile(r"^[A-Za-z0-9.:\[\]-]{1,262}\Z")
 PAGE_PATH = re.compile(r"^/p(?:/|$)")
 SERVER_ADDR_HEADER = "x-kaskad-server-addr"     # REV-mip-s34 С-2: written by our nginx only (site/nginx.py)
 
@@ -467,7 +528,7 @@ def proxy_view(cfg, path, headers):
         if fwd and PREFIX_RE.match(fwd) and (not prefix or _secret_eq(fwd, prefix)):
             base = fwd
     host = (headers.get("x-forwarded-host") or "").split(",", 1)[0].strip() or (headers.get("host") or "").strip()
-    if not _HOST_RE.match(host):
+    if _parse_host(host) is None:
         host = ""
     proto = (headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
     ip = _header_ip(headers.get("x-real-ip"))
@@ -783,10 +844,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._cut_if_closed()
         u = urllib.parse.urlsplit(self.path)
         headers = dict((k.lower(), v) for k, v in self.headers.items())
+        cookies = self.headers.get_all("Cookie")
+        if cookies and len(cookies) > 1:
+            headers["cookie"] = "; ".join(cookies)
         public = srv.kind == "public"
         if public and (u.scheme or u.netloc or not u.path.startswith("/")):
             self._send_plain(not_found(), head=method == "HEAD")
             raise _Done()
+        if len(self.headers.get_all("Host") or ()) > 1:
+            self.close_connection = True              # two Host headers (RFC 9112 §3.2): 400, never "the last one"
+            if public:
+                self.send_error(400)
+                raise _Done()
+            self._fail(400, tr("panel.server.badHost"))
         if len(self.headers.get_all("Content-Length") or ()) > 1:
             self.close_connection = True              # two lengths (RFC 9112 §6.3): an error, never "the last one"
             if public:
@@ -899,9 +969,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # a change, or a GET that runs commands (Route.runs, REV-3377-stand-fix 1): not for a foreign page
         if method in ("POST", "PUT", "PATCH", "DELETE") or r.runs:
             origin = (headers.get("origin") or "").strip()
-            if origin and (origin != "null" or r.runs) and origin.lower() != "%s://%s" % (scheme, (headers.get("host") or "").lower()):
+            if origin and (origin != "null" or r.runs) and origin.lower() != "%s://%s" % (scheme, (headers.get("host") or "").strip().lower()):
                 self._fail(403, tr("panel.server.foreignOrigin"))
-            if (headers.get("sec-fetch-site") or "").strip().lower() == "cross-site":
+            sfs = (headers.get("sec-fetch-site") or "").strip().lower()
+            if sfs == "cross-site" or (r.runs and sfs not in ("", "same-origin", "none")):
                 self._fail(403, tr("panel.server.foreignOrigin"))
             if r.csrf and (headers.get("x-kaskad-admin") or "").strip() != "1":
                 if getattr(r.handler, "nojs_page", False):
@@ -979,7 +1050,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return ()
         headers = getattr(self, "headers", None)          # None: an error before the request line was read
         hsts = getattr(panel, "hsts", None) or HSTS_HOST
-        return (hsts,) if headers is not None and _host_name(headers.get("host")) == name else ()
+        return (hsts,) if headers is not None and name and _host_name(headers.get("host")) == name else ()
 
     def _headers(self, extra):
         for k, v in SECURITY_HEADERS + self._hsts():
@@ -1115,7 +1186,7 @@ class Listener(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.kind = kind
         self.tls = tls                                 # callable -> ssl.SSLContext, or None (plain HTTP)
         self.scheme = "https" if tls is not None else "http"
-        self.names = set(n.lower() for n in names)
+        self.names = set(n.lower() for n in names if n)
         self._conn = 0
         self._conn_lock = threading.Lock()
         self._socks = set()                            # the accepted connections (F19b: closed with the listener)
@@ -1155,6 +1226,7 @@ class Listener(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 raise OSError(errno.EEXIST, "на месте сокета другой файл", path)
             os.unlink(path)
         self.socket.bind(path)
+        self._socket_stat = os.lstat(path)
         os.chmod(path, conf.PROXY_SOCK_MODE)
         gid = _group_id(conf.PROXY_GROUP)
         if gid is not None:
@@ -1169,7 +1241,8 @@ class Listener(socketserver.ThreadingMixIn, http.server.HTTPServer):
         http.server.HTTPServer.server_close(self)
         if self.unix:
             try:
-                if stat.S_ISSOCK(os.lstat(self.server_address).st_mode):
+                bound = getattr(self, "_socket_stat", None)
+                if bound and os.path.samestat(bound, os.lstat(self.server_address)):
                     os.unlink(self.server_address)
             except OSError:
                 pass
@@ -1375,6 +1448,7 @@ class Panel(object):
         self._tls_sig = None
         self._tls_checked = 0.0
         self._addrs = None                # the addresses of the open mode (conf.listen_addresses), None — look again
+        auth.SESSIONS.restore(conf.proxy_base(self.cfg))
         auth.SESSIONS.on_change = self._sessions_changed
         media.on_change = self.write_status    # a clip came into memory or left it (F-obs: «media» of the status)
 
@@ -1546,6 +1620,14 @@ class Panel(object):
     def refresh_addresses(self):
         """An address of the node came or went (every ADDR_EVERY s from ``serve``): the listeners follow."""
         with self._lock:
+            # The runtime directory may have been recreated while the listener
+            # was alive. nginx then has no route to the panel until a restart.
+            if self.cfg["proxy"]["on"]:
+                sock = self.proxy_sock or conf.proxy_sock_path()
+                if not os.path.lexists(sock):
+                    self._stop("proxy")
+                    self._reconcile_proxy()
+                    self.write_status()
             old = self._addrs
             self._addrs = None
             if self._listen_addrs() == (old or []) or not self.cfg["public"]["on"]:
@@ -1807,6 +1889,8 @@ def serve(port=None):
         else:
             log_t("journal.srv.not_listening", kind=item["kind"], err=item["error"])
     _notify_ready(notify)                             # Type=notify: all configured listeners and status are ready
+    from ..exit_providers import control
+    control.start_worker(stop)
     ticks, tick_at = 0, time.monotonic() + 1.0
     try:
         while not stop.is_set():

@@ -15,7 +15,7 @@ fail() { printf '[FAIL] %s\n' "$1" >&2; exit 1; }
 
 for script in bootstrap.sh install.sh govless.sh lib/common.sh lib/i18n.sh \
     lib/xui.sh lib/xui_api.sh lib/website.sh lib/mode_switch.sh \
-    lib/reality_domains.sh lib/templates_catalog.sh; do
+    lib/reality_domains.sh lib/templates_catalog.sh lib/keyinstall.sh; do
     bash -n "$script" || fail "syntax: $script"
 done
 pass "bash syntax for critical shell files"
@@ -929,7 +929,7 @@ methods.TUNNEL_URL_FILE = "/tmp/govless-test-no-quick-tunnel-url"
 methods._read_config_json = lambda: {"mode": "pro", "domain": "lol123.uk"}
 m = methods.Methods(state=object(), xui=DummyXui(), bot_env={})
 res = asyncio.run(m.tunnel_url_get({}, {}))
-assert res == {"url": "https://lol123.uk/app/?v=20260525-042", "source": "pro"}, res
+assert res == {"url": f"https://lol123.uk/app/?v={methods.WEBAPP_CACHE_BUST}", "source": "pro"}, res
 PY
 pass "Phase-A Pro WebApp URL is exposed to Telegram menu button"
 
@@ -1902,3 +1902,709 @@ rm -rf "$_xv_dir"
 grep -q 'xui_ver=$(xui_saved_version)' govless.sh || \
     fail "the status screen must read the 3X-UI version through xui_saved_version"
 pass "«Pro — авто»: версия 3X-UI сохраняется; статус берёт её у панели"
+
+# ── 3X-UI v3.12.0 CSRF rotation + sqlite3 .sqliterc + Python 3.14 venv + AAAA DNS (03.12.2026) ──
+_v312_dir=$(mktemp -d)
+python3 - "$_v312_dir" <<'PY' || fail "3X-UI v3.12.0 post-login s.Clear() CSRF rotation failed"
+import http.cookies
+import http.server
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import types
+
+work = sys.argv[1]
+BASE = "/secPath9"
+SESSIONS = {}  # sid -> {"authed": bool, "csrf": str}
+
+
+class V312Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _sid(self):
+        c = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        m = c.get("3x-ui")
+        return m.value if m and m.value in SESSIONS else None
+
+    def _send_json(self, code, obj, new_sid=None):
+        raw = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        if new_sid is not None:
+            self.send_header("Set-Cookie", f"3x-ui={new_sid}; Path={BASE}/; HttpOnly")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        sid = self._sid()
+        if self.path == f"{BASE}/":
+            if sid and SESSIONS[sid]["authed"]:
+                # Exact v3.12.0 IndexController.index: 307 redirect, NO EnsureCSRFToken!
+                self.send_response(307)
+                self.send_header("Location", f"{BASE}/panel/")
+                self.end_headers()
+                return
+            raw = b"<html><head></head><body>login</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if self.path == f"{BASE}/csrf-token":
+            set_sid = None
+            if not sid:
+                sid = secrets.token_hex(8)
+                SESSIONS[sid] = {"authed": False, "csrf": ""}
+                set_sid = sid
+            if not SESSIONS[sid]["csrf"]:
+                SESSIONS[sid]["csrf"] = "csrf_" + secrets.token_hex(8)
+                set_sid = sid
+            self._send_json(200, {"success": True, "obj": SESSIONS[sid]["csrf"]}, new_sid=set_sid)
+            return
+        if self.path == f"{BASE}/panel/":
+            raw = b"<html><body>spa</body></html>"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        sid = self._sid()
+        ln = int(self.headers.get("Content-Length", "0"))
+        _ = self.rfile.read(ln) if ln else b""
+        got_csrf = self.headers.get("X-CSRF-Token", "")
+        exp_csrf = SESSIONS[sid]["csrf"] if sid else ""
+        if not exp_csrf or got_csrf != exp_csrf:
+            self._send_json(403, {"success": False, "msg": "CSRF validation failed"})
+            return
+        if self.path == f"{BASE}/login":
+            # Exact v3.12.0 SetLoginUser: s.Clear() wipes CSRF_TOKEN into a fresh session cookie!
+            auth_sid = secrets.token_hex(8)
+            SESSIONS[auth_sid] = {"authed": True, "csrf": ""}
+            self._send_json(200, {"success": True, "msg": "ok"}, new_sid=auth_sid)
+            return
+        if not (sid and SESSIONS[sid]["authed"]):
+            self._send_json(401, {"success": False, "msg": "unauthed"})
+            return
+        if self.path == f"{BASE}/panel/api/inbounds/add":
+            self._send_json(200, {"success": True, "obj": {"id": 1}})
+            return
+        self.send_response(404)
+        self.end_headers()
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), V312Handler)
+port = srv.server_address[1]
+t = threading.Thread(target=srv.serve_forever, daemon=True)
+t.start()
+
+try:
+    clients_path = "/tmp/govless_clients.json"
+    with open(clients_path, "w") as f:
+        json.dump([{"id": "11111111-2222-4333-8444-555555555555", "email": "u1", "flow": "xtls-rprx-vision", "enable": True}], f)
+    cmd = f"""
+        set -euo pipefail
+        source lib/common.sh; source lib/i18n.sh; load_language ru
+        source lib/xui.sh; source lib/xui_api.sh
+        API_BASE="http://127.0.0.1:{port}{BASE}"
+        XUI_USER="adm"; XUI_PASS="pw"
+        REALITY_PRIVATE_KEY="privKey1"; REALITY_PUBLIC_KEY="pubKey1"; XUI_TRANSPORT="tcp"; XUI_FP="safari"
+        api_login "{work}/cookie.txt"
+        api_create_reality_inbound "www.microsoft.com" "{work}/cookie.txt"
+    """
+    r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+    assert r.returncode == 0, f"bash v3.12 flow failed (rc={r.returncode}): {r.stdout}\n{r.stderr}"
+finally:
+    srv.shutdown()
+    for tmp_f in ("/tmp/govless_clients.json", "/tmp/govless_inbound.json", "/tmp/govless_settings.json", "/tmp/govless_stream.json"):
+        try:
+            os.remove(tmp_f)
+        except OSError:
+            pass
+
+# Also verify Phase-A XuiClient._login rotates CSRF after POST /login and update_client uses old_email
+sys.path.insert(0, os.path.abspath("phase-a"))
+import asyncio
+
+class _Resp:
+    def __init__(self, status, body):
+        self.status = status
+        self._body = body
+    async def text(self):
+        return self._body
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *a):
+        return False
+
+class _Sess:
+    def __init__(self):
+        self.authed = False
+        self.csrf = ""
+        self.closed = False
+        self.seen_post_csrf = None
+        self.seen_urls = []
+    def get(self, url):
+        if url.endswith("/csrf-token"):
+            self.csrf = "post_tok" if self.authed else "pre_tok"
+            return _Resp(200, json.dumps({"success": True, "obj": self.csrf}))
+        return _Resp(307 if self.authed else 200, "")
+    def post(self, url, data=None, headers=None):
+        assert (headers or {}).get("X-CSRF-Token") == "pre_tok"
+        self.authed = True
+        self.csrf = ""  # s.Clear()
+        return _Resp(200, json.dumps({"success": True}))
+    def request(self, method, url, json=None, data=None, headers=None, **kw):
+        assert (headers or {}).get("X-Requested-With") == "XMLHttpRequest"
+        assert kw.get("allow_redirects") is False
+        self.seen_urls.append(url)
+        self.seen_post_csrf = (headers or {}).get("X-CSRF-Token")
+        if self.seen_post_csrf != "post_tok":
+            return _Resp(403, '{"success":false}')
+        return _Resp(200, '{"success":true,"obj":[]}')
+
+sys.modules["aiohttp"] = types.SimpleNamespace(
+    ClientSession=_Sess, CookieJar=lambda **kw: [], TCPConnector=lambda **kw: None,
+    ClientTimeout=lambda **kw: None, ClientConnectionError=Exception,
+)
+from govlessctl.xui_client import XuiClient
+xc = XuiClient({"PANEL_URL": "http://127.0.0.1:2053/p", "PANEL_USER": "u", "PANEL_PASS": "p"})
+sess = _Sess()
+xc._session = sess
+asyncio.run(xc._request("POST", "/panel/api/clients/add", data={"id": 1}))
+assert sess.seen_post_csrf == "post_tok", f"expected post_tok, got {sess.seen_post_csrf}"
+asyncio.run(xc.update_client(1, "11111111-2222-4333-8444-555555555555", {"email": "bob", "enable": True}, old_email="alice"))
+assert sess.seen_urls[-1].endswith("/panel/api/clients/update/alice"), f"rename must address old_email, got {sess.seen_urls[-1]}"
+PY
+rm -rf "$_v312_dir"
+pass "3X-UI v3.12.0: post-login CSRF rotation + client rename old_email work in bash and Phase-A"
+
+# Hostile /root/.sqliterc (.headers on / .mode column) must never poison creds or stdout
+if { grep -rn --include='*.sh' -E '(^|[[:space:]$\(])sqlite3[[:space:]]+[^,;)]' lib/ self_signed_cert.sh; \
+     grep -Hn -E '(^|[[:space:]$\(])sqlite3[[:space:]]+[^,;)]' phase-a/systemd/bin/govless-audit-prune; } | \
+   grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | \
+   grep -vE 'CRITICAL_DEPS|KI_PKG_WATCH|I18N\[|for cmd2 in|command -v sqlite3|sqlite3 not installed|sqlite3 -init /dev/null' | grep -q .; then
+    fail "every sqlite3 CLI call in lib/*.sh, self_signed_cert.sh, and govless-audit-prune must pass -init /dev/null"
+fi
+_sq_dir=$(mktemp -d)
+mkdir -p "$_sq_dir/bin"
+REAL_SQ_BIN="$(command -v sqlite3)"
+cat > "$_sq_dir/bin/sqlite3" <<EOF
+#!/bin/bash
+has_init=0
+for a in "\$@"; do [ "\$a" = "-init" ] && has_init=1; done
+if [ "\$has_init" = 0 ]; then
+    exec "$REAL_SQ_BIN" -cmd ".headers on" -cmd ".mode column" "\$@"
+fi
+exec "$REAL_SQ_BIN" "\$@"
+EOF
+chmod +x "$_sq_dir/bin/sqlite3"
+"$REAL_SQ_BIN" "$_sq_dir/x-ui.db" "CREATE TABLE users(username TEXT, password TEXT); INSERT INTO users VALUES('admin1','\$2a\$10\$hashvalue'); CREATE TABLE settings(key TEXT, value TEXT); INSERT INTO settings VALUES('webPort','24567'),('webBasePath','/cleanPath/');"
+_sq_out=$(PATH="$_sq_dir/bin:$PATH" bash -c '
+    set -euo pipefail
+    source lib/common.sh; source lib/i18n.sh; load_language en; source lib/xui.sh
+    XUI_DB="$1/x-ui.db"; CREDENTIALS_FILE="$1/creds"; GOVLESS_CONFIG="$1/cfg.json"
+    printf "USERNAME=admin1\nPASSWORD=plainPass\n" > "$CREDENTIALS_FILE"
+    extract_credentials /dev/null
+    configure_sub_server lite "" >/dev/null 2>&1 || true
+    printf "%s|%s|%s|%s" "$XUI_USER" "$XUI_PASS" "$XUI_PORT" "$XUI_WEB_PATH"
+' _ "$_sq_dir")
+[ "$_sq_out" = "admin1|plainPass|24567|/cleanPath/" ] || \
+    fail "sqlite3 with .headers on/.mode column corrupted credentials: '$_sq_out'"
+rm -rf "$_sq_dir"
+pass "sqlite3 CLI immune to /root/.sqliterc (.headers on / .mode column)"
+
+# Foreign IPv6 AAAA pre-flight check + temporary ACME nginx cleanup
+_dns_out=$(bash -c '
+    source lib/common.sh
+    resolve_domain_a() { echo "64.188.63.242"; }
+    resolve_domain_aaaa() { return 1; }
+    check_dns "umbrella.org.ru" "64.188.63.242" && r1=ok || r1=fail
+    resolve_domain_aaaa() { echo "2001:0db8:0000:0000::1"; }
+    GOVLESS_LOCAL_IPV6="2001:db8::1" check_dns "umbrella.org.ru" "64.188.63.242" && r2=ok || r2=fail
+    resolve_domain_aaaa() { echo "2a03:6f00:1::5c35:6091"; }
+    GOVLESS_LOCAL_IPV6="" check_dns "umbrella.org.ru" "64.188.63.242" && r3=ok || r3="fail:$DNS_BAD_AAAA"
+    printf "%s|%s|%s" "$r1" "$r2" "$r3"
+')
+[ "$_dns_out" = "ok|ok|fail:2a03:6f00:1::5c35:6091" ] || \
+    fail "check_dns AAAA validation unexpected result: '$_dns_out'"
+grep -q 'temporary config for SSL certificate' lib/website.sh && \
+    awk '/^obtain_ssl_certificate\(\)/,/^}/' lib/website.sh | grep -q 'rm -f "\$NGINX_SITE_CONF" "\$NGINX_SITE_LINK"' || \
+    fail "obtain_ssl_certificate must clean up temporary ACME nginx config on failure"
+pass "Pro DNS pre-flight catches foreign IPv6 AAAA records and cleans up temp ACME nginx"
+
+# Ubuntu 26.04 / Python 3.14 broken venv detection + restore_govless bot.env 0640 + Xray 26.11 x25519 Password:
+grep -q 'python3\.14' phase-a/systemd/install/install_phase_a.sh || \
+    fail "install_phase_a.sh must include python3.14 in interpreter search"
+grep -q 'rebuilding /opt/govless/venv' phase-a/systemd/install/install_phase_a.sh || \
+    fail "install_phase_a.sh must rebuild mismatched/broken /opt/govless/venv across OS upgrades"
+grep -q 'reset-failed.*govless-bot\.service' phase-a/systemd/install/install_phase_a.sh || \
+    fail "install_phase_a.sh must reset-failed and start govless-bot.service when BOT_TOKEN is set"
+grep -q '^_bot_venv_healthy()' govless.sh && grep -q '! _bot_venv_healthy' govless.sh || \
+    fail "govless.sh must detect and auto-heal broken bot Python venvs"
+awk '/^restore_govless\(\)/,/^}/' lib/xui.sh | grep -q '/var/lib/govless/state.db-wal' || \
+    fail "restore_govless must clean /var/lib/govless/state.db-wal before unpacking"
+awk '/^restore_govless\(\)/,/^}/' lib/xui.sh | grep -q 'chmod 640 /etc/govless/bot.env' || \
+    fail "restore_govless must preserve 0640 on /etc/govless/bot.env when group govless exists"
+_x25519_dir=$(mktemp -d)
+mkdir -p "$_x25519_dir/xui"
+cat > "$_x25519_dir/xui/xray" <<'EOF'
+#!/bin/bash
+if [ "${GOVLESS_TEST_XRAY_OLD:-0}" = "1" ]; then
+    printf "Private key: oldPrivKey123\nPublic key: oldPubKey456\n"
+else
+    printf "PrivateKey: newPrivKey789\nPassword: newPubKey012\nHash32: deadbeef\n"
+fi
+EOF
+chmod +x "$_x25519_dir/xui/xray"
+_x25519_out=$(bash -c '
+    set -euo pipefail
+    source lib/common.sh; source lib/i18n.sh; load_language en; source lib/xui.sh
+    XRAY_BIN="/nonexistent/xray"
+    if generate_reality_keypair >/dev/null 2>&1; then exit 1; fi
+    XRAY_BIN="$1/xui/xray"
+    GOVLESS_TEST_XRAY_OLD=1 generate_reality_keypair
+    r1="${REALITY_PRIVATE_KEY}:${REALITY_PUBLIC_KEY}"
+    GOVLESS_TEST_XRAY_OLD=0 generate_reality_keypair
+    r2="${REALITY_PRIVATE_KEY}:${REALITY_PUBLIC_KEY}"
+    printf "%s|%s" "$r1" "$r2"
+' _ "$_x25519_dir")
+rm -rf "$_x25519_dir"
+[ "$_x25519_out" = "oldPrivKey123:oldPubKey456|newPrivKey789:newPubKey012" ] || \
+    fail "generate_reality_keypair failed on legacy or Xray 26.11 Password: output ('$_x25519_out')"
+awk '/^configure_panel_tls\(\)/,/^}/' lib/xui.sh | grep -q 'domain="\${3-' || \
+    fail "configure_panel_tls must use unset-only default \${3-...} so Pro->Lite clears domain"
+awk '/^configure_panel_tls\(\)/,/^}/' lib/xui.sh | grep -q 'reset-failed x-ui' && \
+    awk '/^switch_mode\(\)/,/^}/' lib/mode_switch.sh | grep -q 'reset-failed x-ui' || \
+    fail "configure_panel_tls and switch_mode must reset-failed x-ui before restart to avoid StartLimitBurst HTTP 000"
+grep -q '^RuntimeDirectoryPreserve=yes$' phase-a/systemd/govlessctl.service || \
+    fail "govlessctl.service must set RuntimeDirectoryPreserve=yes"
+grep -q 'CREATE TABLE IF NOT EXISTS govless_meta' phase-a/govlessctl/state_db.py || \
+    fail "state_db.py must create govless_meta table"
+grep -q 'notify-admins --arg severity=critical' phase-a/systemd/bin/govless-tunnel-escalation-check || \
+    fail "govless-tunnel-escalation-check must pass --arg key=val to govlessctl"
+awk '/location = \/api\/healthz/,/^}/' phase-a/systemd/nginx/govless-webapp.conf | grep -q 'proxy_set_header X-Govless-Relay webapp;' || \
+    fail "govless-webapp.conf /api/healthz must set X-Govless-Relay webapp so healthz floods cannot starve local RPCs"
+awk '/^restore_govless\(\)/,/^}/' lib/xui.sh | grep -q 'GOVLESS_FROM_DAEMON' && \
+    grep -q 'GOVLESS_FROM_DAEMON=1 restore_govless' phase-a/govlessctl/methods.py && \
+    grep -q 'def reopen(' phase-a/govlessctl/state_db.py || \
+    fail "backup.restore must pass GOVLESS_FROM_DAEMON=1 and reopen state.db instead of self-stopping govlessctl"
+python3 - <<'PY' || fail "rate_limit_mw external /healthz or spoofed caller=local flood starved real local callers"
+import asyncio, os, sys, tempfile, types
+sys.path.insert(0, os.path.abspath("phase-a"))
+
+# Minimal aiohttp.web test of rate_limit_mw isolation
+class _FakeResp:
+    def __init__(self, status=200, payload=None, headers=None):
+        self.status = status
+        self.payload = payload
+        self.headers = headers or {}
+
+fake_web = types.SimpleNamespace(
+    middleware=lambda fn: fn,
+    json_response=lambda payload, status=200, headers=None: _FakeResp(status=status, payload=payload, headers=headers),
+    Response=lambda **kw: _FakeResp(status=200),
+    Application=object,
+    Request=object,
+)
+sys.modules["aiohttp"] = types.SimpleNamespace(
+    web=fake_web, ClientSession=object, CookieJar=object, TCPConnector=object,
+    ClientTimeout=object, ClientConnectionError=Exception,
+)
+from govlessctl import daemon as d
+
+d._RL_BUCKETS.clear()
+d._RL_BUCKETS_LOCAL.clear()
+
+class _Req:
+    def __init__(self, method, headers, body=b""):
+        self.method = method
+        self.headers = headers
+        self._body = body
+    async def read(self):
+        return self._body
+
+async def _ok_handler(_req):
+    return _FakeResp(status=200)
+
+async def _run():
+    # 1) 650 external GET /healthz with X-Govless-Relay: webapp -> throttled at 60, local untouched
+    for i in range(650):
+        r = await d.rate_limit_mw(_Req("GET", {"X-Govless-Relay": "webapp", "X-Real-IP": "203.0.113.10"}), _ok_handler)
+        if i >= 60:
+            assert r.status == 429, f"expected 429 at i={i}, got {r.status}"
+    # 2) Spoofed caller="local" behind nginx X-Real-IP -> still routed to webapp bucket (429), NOT local!
+    r_spoof = await d.rate_limit_mw(
+        _Req("POST", {"X-Real-IP": "203.0.113.10"}, b'{"caller":"local","method":"system.status"}'),
+        _ok_handler,
+    )
+    assert r_spoof.status == 429, f"spoofed caller=local behind proxy must hit webapp bucket, got {r_spoof.status}"
+    # 3) Real local bot/CLI (no proxy headers) -> 200 OK!
+    r_local = await d.rate_limit_mw(
+        _Req("POST", {}, b'{"caller":"local","method":"system.status"}'),
+        _ok_handler,
+    )
+    assert r_local.status == 200, f"local caller was starved: {r_local.status}"
+
+asyncio.run(_run())
+PY
+pass "Ubuntu 26.04 venv auto-heal + Xray 26.11 x25519 Password: + control-plane hardening"
+
+# ── Pro TLS mode (1.2-1.3 default / 1.2 anti-drop / 1.3) ───────────────
+grep -Fq 'function TlsModeScreen' phase-a/webapp/dist/app.jsx && \
+    grep -Fq 'function TlsModeScreen' phase-a/webapp/dist/app.js && \
+    grep -Fq '"#/tls"' phase-a/webapp/dist/app.jsx && \
+    grep -Fq '"#/tls"' phase-a/webapp/dist/app.js || \
+    fail "WebApp must expose TlsModeScreen and #/tls route in both app.jsx and app.js"
+
+(
+    source lib/common.sh
+    source lib/i18n.sh
+    LANG_CODE="en"
+    source lib/lang/en.sh
+    source lib/xui.sh
+    source lib/xui_api.sh
+    tmp_cfg="$(mktemp /tmp/govless_tls_cfg.XXXXXX)"
+    trap 'rm -f "$tmp_cfg"' EXIT
+    printf '{"mode":"pro","domain":"example.test"}\n' > "$tmp_cfg"
+    GOVLESS_CONFIG="$tmp_cfg"
+    XUI_TRANSPORT="tcp"
+
+    # 1) Default Pro TLS mode is 1.2-1.3 + Vision
+    [ "$(_pro_tls_mode)" = "1.2-1.3" ] || exit 1
+    generate_clients 2 "pro"
+    python3 -c 'import json; cs=json.load(open("/tmp/govless_clients.json")); assert all(c["flow"]=="xtls-rprx-vision" for c in cs)'
+    l_def="$(generate_vless_link_tls "11111111-1111-1111-1111-111111111111" "alice" "example.test" "tcp")"
+    case "$l_def" in *"&flow=xtls-rprx-vision#"*) ;; *) exit 2 ;; esac
+
+    # 2) Switching to TLS 1.2 removes Vision flow on TCP
+    XUI_TLS_MODE="1.2"
+    generate_clients 2 "pro"
+    python3 -c 'import json; cs=json.load(open("/tmp/govless_clients.json")); assert all(c["flow"]=="" for c in cs)'
+    l_12="$(generate_vless_link_tls "11111111-1111-1111-1111-111111111111" "alice" "example.test" "tcp")"
+    case "$l_12" in *"flow="*) exit 3 ;; esac
+    generate_all_vless_links "pro" "example.test" >/dev/null 2>&1
+    python3 -c 'import json; ls=json.load(open("/tmp/govless_links.json")); assert all("flow=" not in v for v in ls.values())'
+
+    # 3) Switching to TLS 1.3 keeps Vision flow on TCP
+    XUI_TLS_MODE="1.3"
+    generate_clients 1 "pro"
+    python3 -c 'import json; cs=json.load(open("/tmp/govless_clients.json")); assert cs[0]["flow"]=="xtls-rprx-vision"'
+    l_13="$(generate_vless_link_tls "11111111-1111-1111-1111-111111111111" "alice" "example.test" "tcp")"
+    case "$l_13" in *"&flow=xtls-rprx-vision#"*) ;; *) exit 4 ;; esac
+) || fail "Bash Pro TLS mode helpers must default to 1.2-1.3+Vision and strip Vision on 1.2"
+
+python3 - <<'PY' || fail "govlessctl tls.get/tls.set and client.add must sync min/max TLS and Vision flow"
+import asyncio, json, os, sqlite3, sys, tempfile, types
+sys.path.insert(0, os.path.abspath("phase-a"))
+
+sys.modules.setdefault("aiohttp", types.SimpleNamespace(
+    web=types.SimpleNamespace(middleware=lambda f: f, json_response=object, Response=object, Application=object, Request=object),
+    ClientSession=object, CookieJar=object, TCPConnector=object, ClientTimeout=object, ClientConnectionError=Exception,
+))
+
+from govlessctl import methods as m, state_db, xui_client as xc
+
+with tempfile.TemporaryDirectory() as td:
+    db_path = os.path.join(td, "x-ui.db")
+    cfg_path = os.path.join(td, "config.json")
+    st_path = os.path.join(td, "state.db")
+    with open(cfg_path, "w") as f:
+        json.dump({"mode": "pro", "domain": "vpn.example.test", "server_ip": "93.184.216.34", "transport": "tcp"}, f)
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, port INTEGER, protocol TEXT, remark TEXT, enable INTEGER, settings TEXT, stream_settings TEXT, sniffing TEXT, listen TEXT)")
+    conn.execute("CREATE TABLE client_traffics (email TEXT, up INTEGER, down INTEGER, total INTEGER, enable INTEGER, expiry_time INTEGER)")
+    conn.execute("CREATE TABLE settings (key TEXT, value TEXT)")
+    init_settings = {"clients": [{"id": "11111111-1111-4111-8111-111111111111", "email": "alice", "flow": "xtls-rprx-vision", "enable": True, "subId": "sub1", "tgId": 0}]}
+    init_stream = {"network": "tcp", "security": "tls", "tlsSettings": {"serverName": "vpn.example.test", "minVersion": "1.2", "maxVersion": "1.3", "alpn": ["http/1.1"], "settings": {"fingerprint": "safari"}}}
+    conn.execute("INSERT INTO inbounds VALUES (1, 443, 'vless', 'pro', 1, ?, ?, '{}', '')", (json.dumps(init_settings), json.dumps(init_stream)))
+    conn.commit()
+    conn.close()
+
+    orig_db_m, orig_db_xc, orig_cfg = m.XUI_DB_PATH, xc.XUI_DB_PATH, m.GOVLESS_CONFIG
+    orig_read_inb = m.read_inbounds_from_db
+    m.XUI_DB_PATH = xc.XUI_DB_PATH = db_path
+    m.GOVLESS_CONFIG = cfg_path
+    m.read_inbounds_from_db = lambda: xc.read_inbounds_from_db(db_path)
+
+    class _FakeXui(xc.XuiClient):
+        def __init__(self):
+            self.url = "https://127.0.0.1:12345/panel"
+            self.updated_clients = []
+            self.added_clients = []
+            self.restarted = 0
+        async def get_inbound(self, inbound_id: int):
+            c = sqlite3.connect(db_path)
+            s, ss = c.execute("SELECT settings, stream_settings FROM inbounds WHERE id=?", (inbound_id,)).fetchone()
+            c.close()
+            # Return dicts like 3X-UI v3.12.0 does!
+            return {"id": inbound_id, "port": 443, "enable": True, "settings": json.loads(s), "streamSettings": json.loads(ss), "sniffing": {}}
+        async def update_client(self, inbound_id: int, uuid: str, client_obj: dict, *, old_email=None):
+            self.updated_clients.append((inbound_id, uuid, dict(client_obj)))
+            return {"success": True}
+        async def add_client(self, inbound_id: int, client_obj: dict):
+            self.added_clients.append(dict(client_obj))
+            c = sqlite3.connect(db_path)
+            s = json.loads(c.execute("SELECT settings FROM inbounds WHERE id=?", (inbound_id,)).fetchone()[0])
+            s["clients"].append(dict(client_obj))
+            c.execute("UPDATE inbounds SET settings=? WHERE id=?", (json.dumps(s), inbound_id))
+            c.commit()
+            c.close()
+            return {"success": True}
+        async def _request(self, method: str, path: str, *, json_body=None, data=None):
+            if path.startswith("/panel/api/inbounds/update/"):
+                assert isinstance(json_body["settings"], str)
+                assert isinstance(json_body["streamSettings"], str)
+                c = sqlite3.connect(db_path)
+                c.execute("UPDATE inbounds SET settings=?, stream_settings=? WHERE id=1", (json_body["settings"], json_body["streamSettings"]))
+                c.commit()
+                c.close()
+                return {"success": True}
+            if path == "/panel/api/server/restartXrayService":
+                self.restarted += 1
+                return {"success": True}
+            raise AssertionError(f"unexpected {method} {path}")
+
+    try:
+        fx = _FakeXui()
+        svc = m.Methods(state=state_db.StateDB(st_path), xui=fx, bot_env={})
+        ctx = {"tg_id": 1001, "caller": "local"}
+
+        async def _test():
+            g0 = await svc.tls_get({}, ctx)
+            assert g0["tls_version"] == "1.2-1.3" and g0["vision"] is True
+
+            # Switch to 1.2 -> removes Vision on existing client AND new client.add gets flow=""
+            s12 = await svc.tls_set({"tls_version": "1.2"}, ctx)
+            assert s12["tls_version"] == "1.2" and s12["vision"] is False
+            assert fx.updated_clients[-1][2]["flow"] == ""
+            assert fx.restarted == 1
+            added12 = await svc.client_add({"name": "bob12"}, ctx)
+            assert fx.added_clients[-1]["flow"] == ""
+            assert "flow=" not in added12["link"]
+
+            # Switch back to 1.2-1.3 -> restores Vision on BOTH alice and bob12!
+            s_back = await svc.tls_set({"tls_version": "1.2-1.3"}, ctx)
+            assert s_back["tls_version"] == "1.2-1.3" and s_back["vision"] is True
+            added13 = await svc.client_add({"name": "carol13"}, ctx)
+            assert fx.added_clients[-1]["flow"] == "xtls-rprx-vision"
+            assert "flow=xtls-rprx-vision" in added13["link"]
+
+            # Drift in v3 `clients` table (clients.flow="" while inbounds.settings has vision):
+            # switching 1.2-1.3 -> 1.3 must still call update_client!
+            c = sqlite3.connect(db_path)
+            c.execute("CREATE TABLE clients (email TEXT, flow TEXT)")
+            c.execute("INSERT INTO clients VALUES ('alice', '')")
+            c.commit()
+            c.close()
+            fx.updated_clients.clear()
+            await svc.tls_set({"tls_version": "1.3"}, ctx)
+            assert any(u[2]["email"] == "alice" and u[2]["flow"] == "xtls-rprx-vision" for u in fx.updated_clients)
+
+            # Rollback on partial failure: set to 1.2 first, then fail inbounds/update on 1.2 -> 1.2-1.3!
+            await svc.tls_set({"tls_version": "1.2"}, ctx)
+            orig_req = fx._request
+            async def _fail_inb_update(method, path, *, json_body=None, data=None):
+                if path.startswith("/panel/api/inbounds/update/"):
+                    raise xc.XuiError(500, "simulated DB lock")
+                return await orig_req(method, path, json_body=json_body, data=data)
+            fx._request = _fail_inb_update
+            fx.updated_clients.clear()
+            try:
+                await svc.tls_set({"tls_version": "1.2-1.3"}, ctx)
+                raise AssertionError("expected MethodError(502)")
+            except m.MethodError as me:
+                assert me.code == 502
+            # Verify rollback restored flow="" for updated clients and kept config tls_version == "1.2"
+            alice_calls = [u[2]["flow"] for u in fx.updated_clients if u[2]["email"] == "alice"]
+            assert alice_calls and alice_calls[-1] == "", f"expected rollback to '', got {alice_calls}"
+            assert json.load(open(cfg_path)).get("tls_version") == "1.2"
+            fx._request = orig_req
+
+            # Concurrent tls.set calls + 0600 temp file creation under umask 0022
+            old_umask = os.umask(0o022)
+            created_modes = []
+            orig_ntf = m.tempfile.NamedTemporaryFile
+            def _spy_ntf(*a, **kw):
+                fh = orig_ntf(*a, **kw)
+                created_modes.append(os.stat(fh.name).st_mode & 0o777)
+                return fh
+            m.tempfile.NamedTemporaryFile = _spy_ntf
+            try:
+                os.chmod(cfg_path, 0o600)
+                await asyncio.gather(
+                    svc.tls_set({"tls_version": "1.3"}, ctx),
+                    svc.tls_set({"tls_version": "1.2-1.3"}, ctx),
+                )
+                assert created_modes and all(md == 0o600 for md in created_modes), created_modes
+                assert (os.stat(cfg_path).st_mode & 0o777) == 0o600
+            finally:
+                m.tempfile.NamedTemporaryFile = orig_ntf
+                os.umask(old_umask)
+
+            # toggle_inbound handles v3.12 dict settings/streamSettings
+            await fx.toggle_inbound(1, True)
+
+            # Non-TCP transport (xhttp) keeps flow="" even on 1.2-1.3
+            c = sqlite3.connect(db_path)
+            ss_x = json.loads(c.execute("SELECT stream_settings FROM inbounds WHERE id=1").fetchone()[0])
+            ss_x["network"] = "xhttp"
+            c.execute("UPDATE inbounds SET stream_settings=? WHERE id=1", (json.dumps(ss_x),))
+            c.commit()
+            c.close()
+            sx = await svc.tls_set({"tls_version": "1.2-1.3"}, ctx)
+            assert sx["vision"] is False
+
+            # Lite mode rejects tls.set with 409 and system.status returns tls_version=None
+            with open(cfg_path, "w") as f:
+                json.dump({"mode": "lite", "server_ip": "93.184.216.34", "transport": "tcp"}, f)
+            try:
+                await svc.tls_set({"tls_version": "1.2"}, ctx)
+                raise AssertionError("expected 409 in lite mode")
+            except m.MethodError as me:
+                assert me.code == 409
+            st_lite = await svc.system_status({}, ctx)
+            assert st_lite["tls_version"] is None
+
+        asyncio.run(_test())
+    finally:
+        m.XUI_DB_PATH, xc.XUI_DB_PATH, m.GOVLESS_CONFIG = orig_db_m, orig_db_xc, orig_cfg
+        m.read_inbounds_from_db = orig_read_inb
+PY
+
+# Mocked HTTP server test for Bash apply_pro_tls_version, _sync_v3_clients_flow,
+# credential reload without recover_panel_login, loose client normalization,
+# rollback on inbound update failure, and KI_ACTIVE=1 precedence.
+python3 - <<'PY' || fail "Bash apply_pro_tls_version normalization, cred reload, and rollback failed"
+import http.server, json, os, sqlite3, subprocess, tempfile, threading, urllib.parse
+
+with tempfile.TemporaryDirectory() as td:
+    db_path = os.path.join(td, "x-ui.db")
+    cfg_path = os.path.join(td, "config.json")
+    creds_path = os.path.join(td, "creds")
+    with open(cfg_path, "w") as f:
+        json.dump({"mode": "pro", "domain": "vpn.example.test", "server_ip": "93.184.216.34", "tls_version": "1.2"}, f)
+
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE inbounds (id INTEGER PRIMARY KEY, port INTEGER, protocol TEXT, remark TEXT, enable INTEGER, settings TEXT, stream_settings TEXT)")
+    conn.execute("CREATE TABLE clients (email TEXT, flow TEXT)")
+    loose_cli = {"id": "11111111-1111-4111-8111-111111111111", "email": "alice", "flow": "", "tgId": "@alice", "totalGB": "1073741824", "limitIp": "", "expiryTime": None, "reset": "0", "enable": 1, "subId": "sub1"}
+    st_init = {"clients": [loose_cli]}
+    ss_init = {"network": "tcp", "security": "tls", "tlsSettings": {"serverName": "vpn.example.test", "minVersion": "1.2", "maxVersion": "1.2", "alpn": ["http/1.1"]}}
+    conn.execute("INSERT INTO inbounds VALUES (1, 443, 'vless', 'pro', 1, ?, ?)", (json.dumps(st_init), json.dumps(ss_init)))
+    conn.execute("INSERT INTO clients VALUES ('alice', '')")
+    conn.commit()
+    conn.close()
+
+    state = {"fail_inbound": False, "client_updates": [], "logins": []}
+
+    class _H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *_a): pass
+        def do_GET(self):
+            if self.path.endswith("/csrf-token"):
+                self.send_response(200); self.send_header("Set-Cookie", "3x-ui=sess; Path=/"); self.end_headers()
+                self.wfile.write(b'{"success":true,"obj":"tok123"}')
+            elif self.path.endswith("/panel/api/inbounds/get/1"):
+                c = sqlite3.connect(db_path)
+                s, ss = c.execute("SELECT settings, stream_settings FROM inbounds WHERE id=1").fetchone()
+                c.close()
+                self.send_response(200); self.end_headers()
+                self.wfile.write(json.dumps({"success": True, "obj": {"id": 1, "port": 443, "enable": True, "settings": json.loads(s), "streamSettings": json.loads(ss), "sniffing": {}}}).encode())
+            else:
+                self.send_response(200); self.end_headers(); self.wfile.write(b"ok")
+        def do_POST(self):
+            ln = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(ln).decode()
+            if self.path.endswith("/login"):
+                qs = urllib.parse.parse_qs(raw)
+                u, p = qs.get("username", [""])[0], qs.get("password", [""])[0]
+                state["logins"].append((u, p))
+                ok = (u == "fresh_admin" and p == "fresh_pass")
+                self.send_response(200); self.end_headers()
+                self.wfile.write(json.dumps({"success": ok}).encode())
+            elif "/panel/api/clients/update/" in self.path:
+                body = json.loads(raw)
+                state["client_updates"].append(body)
+                c = sqlite3.connect(db_path)
+                c.execute("UPDATE clients SET flow=? WHERE email=?", (body.get("flow", ""), body.get("email", "")))
+                c.commit(); c.close()
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"success":true}')
+            elif self.path.endswith("/panel/api/inbounds/update/1"):
+                if state["fail_inbound"]:
+                    self.send_response(500); self.end_headers(); self.wfile.write(b'{"success":false}')
+                    return
+                body = json.loads(raw)
+                c = sqlite3.connect(db_path)
+                c.execute("UPDATE inbounds SET settings=?, stream_settings=? WHERE id=1", (body["settings"], body["streamSettings"]))
+                c.commit(); c.close()
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"success":true}')
+            elif self.path.endswith("/panel/api/server/restartXrayService"):
+                self.send_response(200); self.end_headers(); self.wfile.write(b'{"success":true}')
+            else:
+                self.send_response(404); self.end_headers()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _H)
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    try:
+        with open(creds_path, "w") as f:
+            f.write(f"USERNAME=fresh_admin\nPASSWORD=fresh_pass\nPORT={port}\nWEB_PATH=/panel/\n")
+
+        # 1) KI_ACTIVE=1 overrides XUI_TLS_MODE=1.2
+        r_ki = subprocess.run(["bash", "-c", "source lib/common.sh && source lib/xui_api.sh && KI_ACTIVE=1 XUI_TLS_MODE=1.2 _pro_tls_mode"], capture_output=True, text=True, check=True)
+        assert r_ki.stdout.strip() == "1.2-1.3", r_ki.stdout
+
+        # 2) Simulated inbound failure rolls back client flow to "" and never calls recover_panel_login
+        state["fail_inbound"] = True
+        cmd_fail = f"""
+            source lib/common.sh; source lib/i18n.sh; LANG_CODE=en; source lib/lang/en.sh
+            source lib/xui.sh; source lib/xui_api.sh
+            GOVLESS_CONFIG={cfg_path!r}; XUI_DB={db_path!r}; CREDENTIALS_FILE={creds_path!r}
+            XUI_USER=stale_user; XUI_PASS=stale_pass
+            load_credentials() {{ XUI_USER=fresh_admin; XUI_PASS=fresh_pass; XUI_PORT={port}; XUI_WEB_PATH=/panel/; }}
+            recover_panel_login() {{ echo "RECOVER_CALLED"; return 1; }}
+            apply_pro_tls_version 1.2-1.3
+        """
+        r_fail = subprocess.run(["bash", "-c", cmd_fail], capture_output=True, text=True)
+        assert r_fail.returncode != 0
+        assert "RECOVER_CALLED" not in (r_fail.stdout + r_fail.stderr)
+        assert len(state["client_updates"]) == 2
+        assert state["client_updates"][0]["flow"] == "xtls-rprx-vision"
+        assert state["client_updates"][0]["tgId"] == 0 and state["client_updates"][0]["totalGB"] == 1073741824 and state["client_updates"][0]["limitIp"] == 0 and state["client_updates"][0]["enable"] is True
+        assert state["client_updates"][1]["flow"] == ""  # rolled back!
+        assert json.load(open(cfg_path))["tls_version"] == "1.2"
+
+        # 3) Successful switch 1.2 -> 1.2-1.3 updates DB + config + normalizes loose client fields
+        state["fail_inbound"] = False
+        state["client_updates"].clear()
+        r_ok = subprocess.run(["bash", "-c", cmd_fail], capture_output=True, text=True)
+        assert r_ok.returncode == 0, r_ok.stderr
+        assert json.load(open(cfg_path))["tls_version"] == "1.2-1.3"
+        c = sqlite3.connect(db_path)
+        assert c.execute("SELECT flow FROM clients WHERE email='alice'").fetchone()[0] == "xtls-rprx-vision"
+        # Force drift in clients table and test _sync_v3_clients_flow
+        c.execute("UPDATE clients SET flow='' WHERE email='alice'")
+        c.commit(); c.close()
+        state["client_updates"].clear()
+        cmd_sync = f"""
+            source lib/common.sh; source lib/xui_api.sh
+            XUI_DB={db_path!r}; API_BASE="http://127.0.0.1:{port}/panel"; API_CSRF_TOKEN="tok123"
+            _sync_v3_clients_flow "xtls-rprx-vision" /tmp/govless_cookie.txt
+        """
+        subprocess.run(["bash", "-c", cmd_sync], check=True)
+        assert state["client_updates"] and state["client_updates"][-1]["tgId"] == 0 and state["client_updates"][-1]["flow"] == "xtls-rprx-vision"
+    finally:
+        srv.shutdown()
+PY
+pass "Pro TLS mode switcher (1.2-1.3 default / 1.2 anti-drop / 1.3) + Vision sync"

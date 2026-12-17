@@ -1,5 +1,5 @@
 #!/bin/bash
-# goVLESS — Copyright (c) 2025-2026 Honest VPN. All rights reserved.
+# goVLESS — Copyright (c) 2025-2026 anten-ka. All rights reserved.
 # Licensed under the goVLESS Source-Available License (see the LICENSE file).
 # Redistribution, mirroring, or republishing in any form — whole or partial,
 # modified or not — is prohibited without prior written permission.
@@ -7,8 +7,7 @@
 
 # Функция для ожидания нажатия Enter
 wait_for_enter() {
-    echo -e "
-Нажмите [Enter], чтобы продолжить..."
+    echo -e "\nНажмите [Enter], чтобы продолжить..."
     read -r
 }
 
@@ -80,8 +79,7 @@ send "\r"
 expect eof
 EOF
 
-echo -e "
---- Обработка данных (пауза 2 сек) ---"
+echo -e "\n--- Обработка данных (пауза 2 сек) ---"
 sleep 2
 
 # --- ИЗВЛЕЧЕНИЕ ДАННЫХ (БАЗА ДАННЫХ + ЛОГ) ---
@@ -89,10 +87,10 @@ DB_PATH="/etc/x-ui/x-ui.db"
 
 # Сначала пробуем достать из базы данных
 if [ -f "$DB_PATH" ]; then
-    USER_EXT=$(sqlite3 "$DB_PATH" "SELECT value FROM settings WHERE key='username';" 2>/dev/null)
-    PASS_EXT=$(sqlite3 "$DB_PATH" "SELECT value FROM settings WHERE key='password';" 2>/dev/null)
-    PORT_EXT=$(sqlite3 "$DB_PATH" "SELECT value FROM settings WHERE key='port';" 2>/dev/null)
-    PATH_EXT=$(sqlite3 "$DB_PATH" "SELECT value FROM settings WHERE key='webBasePath';" 2>/dev/null)
+    USER_EXT=$(sqlite3 -init /dev/null -batch -noheader -list "$DB_PATH" "SELECT value FROM settings WHERE key='username';" 2>/dev/null | head -1 | tr -d '\r\n')
+    PASS_EXT=$(sqlite3 -init /dev/null -batch -noheader -list "$DB_PATH" "SELECT value FROM settings WHERE key='password';" 2>/dev/null | head -1 | tr -d '\r\n')
+    PORT_EXT=$(sqlite3 -init /dev/null -batch -noheader -list "$DB_PATH" "SELECT value FROM settings WHERE key='port';" 2>/dev/null | head -1 | tr -d '[:space:]')
+    PATH_EXT=$(sqlite3 -init /dev/null -batch -noheader -list "$DB_PATH" "SELECT value FROM settings WHERE key='webBasePath';" 2>/dev/null | head -1 | tr -d '\r\n')
 fi
 
 # Если в базе пусто (например, файл еще не создался), вытаскиваем из лога установки
@@ -147,30 +145,26 @@ wait_for_enter
 # --- БЛОК QR-КОДОВ (ИНФОРМАЦИОННЫЕ) ---
 cat << "EOF"
 ============================================================
-         ПОДПИШИСЬ НА НАС НА YOUTUBE: HONEST VPN
+         ПОДПИШИСЬ НА НАС НА YOUTUBE: ANTEN-KA
 ============================================================
 EOF
 
-echo -e "
-### QR-КОД YOUTUBE ###"
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+echo -e "\n### QR-КОД YOUTUBE ###"
+qrencode -t ANSIUTF8 "https://www.youtube.com/antenkaru"
 wait_for_enter
 
 for i in {1..2}; do echo "============================================================"; done
 
-echo -e "
-### QR-КОД BOOSTY ###"
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+echo -e "\n### QR-КОД BOOSTY ###"
+qrencode -t ANSIUTF8 "https://boosty.to/anten-ka"
 wait_for_enter
 
 for i in {1..2}; do echo "============================================================"; done
 
 # --- ФИНАЛЬНЫЙ QR-КОД (ЧАЕВЫЕ В САМОМ КОНЦЕ) ---
-echo -e "
-### ФИНАЛЬНЫЙ QR-КОД: ПОДДЕРЖАТЬ ПРОЕКТ (ЧАЕВЫЕ) ###"
+echo -e "\n### ФИНАЛЬНЫЙ QR-КОД: ПОДДЕРЖАТЬ ПРОЕКТ (ЧАЕВЫЕ) ###"
 echo "############################################################"
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+qrencode -t ANSIUTF8 "https://pay.cloudtips.ru/p/7410814f"
 echo "############################################################"
 
-echo -e "
-Скрипт полностью завершил работу. Удачи!"
+echo -e "\nСкрипт полностью завершил работу. Удачи!"

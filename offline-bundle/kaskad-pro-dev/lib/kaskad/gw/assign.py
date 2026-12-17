@@ -12,9 +12,10 @@ the active devices whose route resolves into the group (``pool``/``group:G``; ``
 ``pins``    the document of ``pins.json`` ({"version", "groups": {gid: {pins, tier_good_since, active_tier,
             last_step}}, "gw_all"}) or None;
 ``metrics`` {eid: {"kind": "awg"|"xray", "rtt": ms, "x_norm": rtt / norm, "speed_mbps", "load": 0..1,
-            "quota": bool}} — what the methods other than «even» need;
+            "quota": bool, "conns": observed inbound sessions or pin count when unavailable}};
 ``node``    {"offline": bool, "ru_offline": bool, "local": ("YYYY-MM-DD", "HH:MM") — the time of the node (§3.7) for
-            the night rebalance, "regroup": {gid} — «Разложить заново» of these groups this round (F14)};
+            the night rebalance, "regroup": {gid} — «Разложить заново» of these groups this round (F14),
+            "connections": {device id: observed inbound sessions} or None before a fresh sample};
 ``now``     wall seconds (``since``, ``tier_good_since`` — clamped to ≤ now on read, §3.4).
 
 Decision::
@@ -37,10 +38,19 @@ import copy
 import hashlib
 import math
 
-from . import exits, policy as P
+from . import exits, latency, policy as P
 
 CLASSES = ("ok", "degraded", "standby")        # B2: good -> degraded -> in reserve
 NIGHT_WINDOW_MIN = 15                           # the night rebalance runs once in [at, at + 15 min) of the node
+# q16: relative inter-exit smart balancing inside the active tier with hysteresis (anti-flap)
+SMART_RTT_RATIO = 1.5                           # peer must be >= 1.5x faster RTT (cur >= 1.5 * cand)
+SMART_RTT_MIN_DIFF_MS = 30.0                    # ...and >= 30 ms absolute improvement
+SMART_LOSS_DIFF_PCT = 10.0                      # peer has >= 10 percentage points lower loss
+SMART_LOSS_WORSE_MAX = 2.0                      # never switch to a peer with > 2 pp higher loss
+SMART_SPEED_RATIO = 2.0                         # peer has >= 2x higher speed (when speed measured on both)
+SMART_HOLD_S = 60                               # sustained duration (s) before switching pinned clients
+SMART_HOLD_ROUNDS = 3                           # sustained rounds before switching pinned clients
+_CLASS_RANK = {"ok": 0, "degraded": 1, "standby": 2, "unknown": 3, "off": 4}
 
 
 def _state(states, eid):
@@ -122,6 +132,114 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def _conns(metrics, eid):
+    """Active connection count of ``eid`` for ``least_conn`` mode (F17), or None."""
+    m = (metrics or {}).get(eid) or {}
+    for k in ("conns", "connections", "active_conns"):
+        v = m.get(k)
+        if _num(v) and v >= 0:
+            return float(v)
+    return None
+
+
+def _loss(metrics, eid):
+    """Recent probe loss percent (0..100) of ``eid``, or None."""
+    v = ((metrics or {}).get(eid) or {}).get("loss")
+    return float(v) if _num(v) and 0 <= v <= 100 else None
+
+
+def _group_metrics(grp, states, metrics):
+    """Use one source across the group's best-response tiers, including smart moves and previews.
+    Keep the independent TCP series for other consumers (rules, proxy and plain TCP groups)."""
+    # The domestic probe set explicitly omits HTTP.
+    if not metrics or ((grp.get("checks") or {}).get("targets") or grp.get("role")) == "ru":
+        return metrics
+    # gw-all ranks the node's own requests even when devices use even / per-connection distribution.
+    # The device methods themselves never read latency in those modes.
+    _, selected = latency.comparable(metrics, [e for e in P.exits_of(grp) if _state(states, e) in CLASSES])
+    return selected
+
+
+def _rtt_mode(ids, metrics):
+    """Tagged candidates need fresh readings from a single source. Legacy pure API keeps its units."""
+    ms = [(metrics or {}).get(e) or {} for e in ids]
+    if any("rtt_kind" in m for m in ms):
+        src = ms[0].get("rtt_kind")
+        if src not in ("tcp", "http") or any(m.get("rtt_kind") != src or not latency.valid(m.get("rtt")) for m in ms):
+            return None
+        if src == "tcp" and any(m.get("kind") == "awg" or m.get("udp") for m in ms):
+            return None
+        return "rtt"
+    return "rtt" if len({_kind(metrics, e) for e in ids}) == 1 else "x_norm"
+
+
+def relative_better(cur, cand, states, tier, metrics):
+    """True iff ``cand`` in the same tier is meaningfully better than pinned exit ``cur`` (q16):
+    compares exits relative to each other by state class, packet loss, RTT/x_norm ratio with hysteresis,
+    and speed ratio — never recommending a switch toward worse state or higher loss."""
+    if not cur or not cand or cur == cand:
+        return False
+    s_cur, s_cand = _seen(states, cur), _state(states, cand)
+    r_cur, r_cand = _CLASS_RANK.get(s_cur, 4), _CLASS_RANK.get(s_cand, 4)
+    if r_cand > r_cur:
+        return False
+    if r_cand < r_cur:
+        return True
+    l_cur, l_cand = _loss(metrics, cur), _loss(metrics, cand)
+    if l_cur is not None and l_cand is not None:
+        if l_cand > l_cur + SMART_LOSS_WORSE_MAX:
+            return False
+        if l_cur - l_cand >= SMART_LOSS_DIFF_PCT:
+            return True
+    m_cur = (metrics or {}).get(cur) or {}
+    m_cand = (metrics or {}).get(cand) or {}
+    tol_ms = max(float((tier or {}).get("tolerance_ms", 30) or 0), SMART_RTT_MIN_DIFF_MS)
+    tol_pct = max(0.0, float((tier or {}).get("tolerance_pct", 20) or 0) / 100.0)
+    ratio = max(1.0 + tol_pct, SMART_RTT_RATIO)
+    compare = _rtt_mode((cur, cand), metrics)
+    if compare == "rtt":
+        c_rtt, n_rtt = m_cur.get("rtt"), m_cand.get("rtt")
+        if _num(c_rtt) and _num(n_rtt) and n_rtt > 0:
+            if c_rtt >= n_rtt * ratio and (c_rtt - n_rtt) >= tol_ms:
+                return True
+    elif compare == "x_norm":
+        c_xn, n_xn = m_cur.get("x_norm"), m_cand.get("x_norm")
+        if _num(c_xn) and _num(n_xn) and n_xn > 0:
+            if c_xn >= n_xn * ratio:
+                return True
+    c_sp, n_sp = m_cur.get("speed_mbps"), m_cand.get("speed_mbps")
+    if _num(c_sp) and _num(n_sp) and c_sp > 0 and n_sp >= c_sp * SMART_SPEED_RATIO:
+        if compare == "rtt":
+            c_rtt, n_rtt = m_cur.get("rtt"), m_cand.get("rtt")
+            if _num(c_rtt) and _num(n_rtt) and (n_rtt > c_rtt + tol_ms or (c_rtt > 0 and n_rtt > c_rtt * 1.25)):
+                return False
+        elif compare == "x_norm":
+            c_xn, n_xn = m_cur.get("x_norm"), m_cand.get("x_norm")
+            if _num(c_xn) and _num(n_xn) and c_xn > 0 and n_xn > c_xn * 1.25:
+                return False
+        return True
+    return False
+
+
+def smart_pick(dev, cur, cands, states, tier, metrics):
+    """Best peer exit in ``cands`` that meaningfully beats ``cur`` (``relative_better``), chosen deterministically
+    via HRW among top qualifying peers; None when ``cur`` stays within hysteresis margin."""
+    better = [e for e in cands if e != cur and relative_better(cur, e, states, tier, metrics)]
+    if not better:
+        return None
+    r = _ranked(better, tier, metrics)
+    top = [x["id"] for x in r["rows"][0]] if r["rows"] else better
+    # If multiple peers tie on RTT in Row 1, narrow to the fastest speed peers when speed is known
+    sp = dict((e, float(((metrics or {}).get(e) or {}).get("speed_mbps"))) for e in top
+              if _num(((metrics or {}).get(e) or {}).get("speed_mbps")) and ((metrics or {}).get(e) or {})["speed_mbps"] > 0)
+    if len(sp) == len(top) and len(top) > 1:
+        best_sp = max(sp.values())
+        fast = [e for e in top if sp[e] >= best_sp / SMART_SPEED_RATIO]
+        if fast:
+            top = fast
+    return hrw(dev, top)
+
+
 def _tol(best, tier, use):
     """The tolerance of «equal» responses from ``best``: max(tolerance_ms, tolerance_pct of it) by ``rtt``; pct only by
     ``x_norm`` (a tier of both kinds)."""
@@ -159,7 +277,7 @@ def _ranked(cands, tier, metrics, per_conn=False):
     """The rows of «strength» of ``cands`` (the exits of one class, in the order of the tier) — ONE computation for
     what the panel shows and what ``_choose`` picks (PLAN-order §2):
 
-    * ``by``: «even» | «rtt» | «x_norm» | «weights» | «capacity» | «manual» | «per_connection» — what ``v`` is;
+    * ``by``: «even» | «rtt» | «x_norm» | «weights» | «capacity» | «least_conn» | «manual» | «per_connection»;
     * ``queue``: True — only the first row gets new devices (best_rtt, manual); False — shares over every row;
     * ``rows``: [[{"id", "v", "share"}…]…] — equal exits in one row, in the order of the tier inside a row;
     * ``nometric``: ids without the measure the method needs (best_rtt: never chosen while another has one);
@@ -191,23 +309,49 @@ def _ranked(cands, tier, metrics, per_conn=False):
     m = tier.get("method", "even")
     pos = dict((e, i) for i, e in enumerate(ids))
     if m == "best_rtt":
-        kinds = set(_kind(metrics, e) for e in ids)
-        use = "rtt" if len(kinds) == 1 else "x_norm"
+        use = _rtt_mode(ids, metrics)
+        if not use:
+            return dict(res, by="rtt", queue=True, nodata=True, rows=[_row(ids, share=even)])
         vals = dict((e, ((metrics or {}).get(e) or {}).get(use)) for e in ids)
         vals = dict((e, v) for e, v in vals.items() if _num(v))
         if not vals:
             return dict(res, by=use, queue=True, nodata=True, rows=[_row(ids, share=even)])
-        rest = sorted(vals, key=lambda e: (vals[e], pos[e]))
+        losses = dict((e, _loss(metrics, e)) for e in vals)
+        known_l = [v for v in losses.values() if v is not None]
+        if len(known_l) >= 2 and max(known_l) - min(known_l) >= SMART_LOSS_DIFF_PCT:
+            min_l = min(known_l)
+            low_l = [e for e in vals if losses[e] is None or losses[e] < min_l + SMART_LOSS_DIFF_PCT]
+            high_l = [e for e in vals if e not in low_l]
+            groups = [low_l, high_l] if low_l and high_l else [list(vals)]
+        else:
+            groups = [list(vals)]
         rows = []
-        while rest:
-            best = vals[rest[0]]
-            tol = _tol(best, tier, use)
-            row = rest[:1] + [e for e in rest[1:] if vals[e] <= best + tol]
-            rest = [e for e in rest if e not in row]
-            row.sort(key=lambda e: pos[e])
+        for grp_ids in groups:
+            rest = sorted(grp_ids, key=lambda e: (vals[e], pos[e]))
+            while rest:
+                best = vals[rest[0]]
+                tol = _tol(best, tier, use)
+                row = rest[:1] + [e for e in rest[1:] if vals[e] <= best + tol]
+                rest = [e for e in rest if e not in row]
+                row.sort(key=lambda e: pos[e])
+                share = dict((e, 1.0 / len(row)) for e in row) if not rows else {}
+                rows.append(_row(row, vals, share))
+        return dict(res, by=use, queue=True, rows=rows, nometric=[e for e in ids if e not in vals])
+    if m == "least_conn":
+        vals = dict((e, _conns(metrics, e)) for e in ids)
+        vals = dict((e, v) for e, v in vals.items() if v is not None)
+        if not vals:
+            return dict(res, by="least_conn", queue=True, nodata=True, rows=[_row(ids, share=even)])
+        # Equal session counts tie. RTT/speed tolerance does not apply to discrete connections.
+        buckets = {}
+        for e, v in vals.items():
+            buckets.setdefault(v, []).append(e)
+        rows = []
+        for v in sorted(buckets):
+            row = buckets[v]
             share = dict((e, 1.0 / len(row)) for e in row) if not rows else {}
             rows.append(_row(row, vals, share))
-        return dict(res, by=use, queue=True, rows=rows, nometric=[e for e in ids if e not in vals])
+        return dict(res, by="least_conn", queue=True, rows=rows, nometric=[e for e in ids if e not in vals])
     if m == "weights":
         ws = tier.get("weights") or {}
         ws = ws if isinstance(ws, dict) else {}
@@ -272,7 +416,7 @@ def _choose(key, cands, tier, metrics):
     return _pick(key, _ranked(cands, tier, metrics), tier)
 
 
-def rows(tier, states, metrics, per_conn=False):
+def rows(tier, states, metrics, per_conn=False, *, selected=False):
     """The rows of «strength» of a tier for the panel, the CLI and MCP (PLAN-order §2.1) — the same ``_ranked`` the
     choice goes by. Taking part — the exits of the best class present in the tier («ok», else «degraded», else «в
     запасе»; for the active tier — exactly the candidates of ``_cands``); the others — ``out`` with the reason: their
@@ -285,6 +429,9 @@ def rows(tier, states, metrics, per_conn=False):
             ex.append(e)
     k = next((c for c in CLASSES if any(_state(states, e) == c for e in ex)), None)
     cands = [e for e in ex if _state(states, e) == k] if k else []
+    # Standalone rows() also supports a single mixed tier. Full decisions already selected the group source.
+    if not selected and not per_conn and tier.get("method") == "best_rtt":
+        metrics = _group_metrics({"tiers": [tier]}, states, metrics)
     r = _ranked(cands, tier, metrics, per_conn)
     out = []
     for e in ex:
@@ -292,8 +439,11 @@ def rows(tier, states, metrics, per_conn=False):
             out.append({"id": e, "why": _state(states, e)})
         elif e in r["nometric"]:
             out.append({"id": e, "why": "nometric"})
-    return {"by": r["by"], "queue": r["queue"], "order": "manual" if manual(tier) and not per_conn else "auto",
+    view = {"by": r["by"], "queue": r["queue"], "order": "manual" if manual(tier) and not per_conn else "auto",
             "klass": k, "rows": r["rows"], "out": out, "nodata": r["nodata"]}
+    if r["by"] == "rtt" and any("rtt_kind" in ((metrics or {}).get(e) or {}) for e in cands):
+        view["rtt_kind"] = "http" if all((metrics.get(e) or {}).get("rtt_kind") == "http" for e in cands) else "tcp"
+    return view
 
 
 def pick_new(device_id, gid, states, policy, metrics=None, prefer=None):
@@ -306,7 +456,7 @@ def pick_new(device_id, gid, states, policy, metrics=None, prefer=None):
     cands = _cands(states, grp, i, k)
     if prefer in cands:
         return prefer
-    return _choose(device_id, cands, _tiers(grp)[i], metrics) if cands else None
+    return _choose(device_id, cands, _tiers(grp)[i], _group_metrics(grp, states, metrics)) if cands else None
 
 
 def _tier_index(grp, eid):
@@ -355,6 +505,20 @@ def _clamp_group(gp, now):
             continue
         if isinstance(p.get("since"), (int, float)):
             p["since"] = min(p["since"], now)
+    sb = gp.get("smart_better")
+    if isinstance(sb, dict):
+        clean_sb = {}
+        for dev, rec in sb.items():
+            if isinstance(dev, str) and isinstance(rec, dict) and isinstance(rec.get("to"), str) and rec["to"] and \
+                    _num(rec.get("since")) and isinstance(rec.get("rounds"), int) and not isinstance(rec.get("rounds"), bool):
+                clean_sb[dev] = {"to": rec["to"], "since": min(rec["since"], now), "rounds": max(1, rec["rounds"])}
+                if rec.get("source") == "http":
+                    clean_sb[dev]["source"] = "http"
+                samples = rec.get("samples")
+                if isinstance(samples, list) and len(samples) == 2 and all(_num(t) for t in samples):
+                    clean_sb[dev]["samples"] = samples
+        if clean_sb:
+            out["smart_better"] = clean_sb
     return out
 
 
@@ -410,6 +574,39 @@ def _group(gid, grp, devs, states, metrics, gp, node, now, moves, events, told=F
     night = _night(grp, gp, node) or gid in ((node or {}).get("regroup") or ())
     per_conn = bool(grp.get("per_connection")) and gid == P.MAIN
     old_pins = gp["pins"]
+    prev_smart = gp.pop("smart_better", None) or {}
+    next_smart = {}
+    tier_metrics = metrics
+    # Do not churn healthy pins during a cold start or a gap on a mixed tier. Explicit regroup stays available.
+    wait_rtt = bool(cands and tiers[i].get("method") == "best_rtt" and not manual(tiers[i])
+                    and not _rtt_mode(cands, metrics))
+    http = bool(cands and ((metrics or {}).get(cands[0]) or {}).get("rtt_kind") == "http")
+    least = bool(cands and not per_conn and not manual(tiers[i]) and tiers[i].get("method") == "least_conn")
+    if least:
+        # Private projection for this batch. Do not mutate the measured ranks, other groups or gw-all.
+        sessions = node.get("connections")
+        counts = {e: _conns(metrics, e) for e in cands}
+        if not any(v is not None for v in counts.values()):
+            counts = dict.fromkeys(cands, 0)
+            for did, op in old_pins.items():
+                if op["exit"] in counts:
+                    counts[op["exit"]] += sessions.get(did, 0) if sessions is not None else 1
+        tier_metrics = {e: {"conns": v} for e, v in counts.items() if v is not None}
+
+        def reserve(did, before, after):
+            if before == after:
+                return
+            n = sessions.get(did, 0) if sessions is not None else 1
+            if before in tier_metrics:
+                tier_metrics[before]["conns"] = max(0, tier_metrics[before]["conns"] - n)
+            if after in tier_metrics:
+                # New profiles may not have connected yet. Reserve one place until the next sample.
+                tier_metrics[after]["conns"] += max(1, n)
+
+        # Account for explicit routes before assigning automatic ones, regardless of device order.
+        for d in devs:
+            if d.get("exit") in cands:
+                reserve(d["id"], (old_pins.get(d["id"]) or {}).get("exit"), d["exit"])
     pins, steps, back_moved = {}, {}, 0
     for d in devs:
         dev = d["id"]
@@ -436,6 +633,7 @@ def _group(gid, grp, devs, states, metrics, gp, node, now, moves, events, told=F
         if per_conn:
             continue                                # «по соединениям»: no pins, the tier decides (§4.5)
         why = None
+        smart_target = None
         if p:
             e = p["exit"]
             st = _seen(states, e)
@@ -450,18 +648,60 @@ def _group(gid, grp, devs, states, metrics, gp, node, now, moves, events, told=F
                     gp["tier_good_since"].get(tid) is not None and now - gp["tier_good_since"][tid] >= hold_s:
                 why = "return"                      # the primary tier good for hold_min (a fall below — at once, п. 1);
                                                     # only onto the tier it stands on (not «unknown» there: REV-s1-t2-2 Н1)
-            elif night and ti == si == i and st == "ok":
-                home = _choose(dev, cands, tiers[i], metrics)
+            elif night and ti == si == i and st == "ok" and (not wait_rtt or gid in (node.get("regroup") or ())):
+                home = _choose(dev, cands, tiers[i], tier_metrics)
+                # A move on regroup must reduce the imbalance. Never swap equally loaded exits.
+                if least and home and e in tier_metrics:
+                    n = sessions.get(dev, 0) if sessions is not None else 1
+                    if not n or tier_metrics[e]["conns"] - tier_metrics[home]["conns"] <= n:
+                        home = e
                 if home and home != e:
                     why = "rebalance"               # the night: back to its «home» exit inside the tier
+            elif not night and not own and ti == si == i and st == "ok" and \
+                    tiers[i].get("method") == "best_rtt" and not manual(tiers[i]):
+                sc = None if http and wait_rtt else smart_pick(dev, e, cands, states, tiers[i], tier_metrics)
+                if sc:
+                    sb = prev_smart.get(dev)
+                    if sb and (sb.get("source") == "http") != http:
+                        sb = None
+                    # A 5 s tick can read one sample many times. Both peers must advance before we
+                    # count another round. The watermark is memory-only and never survives a restart.
+                    pair = [(tier_metrics or {}).get(x) or {} for x in (e, sc)]
+                    times = [m.get("rtt_ts") for m in pair]
+                    samples = times if all(_num(ts) for ts in times) else None
+                    old_samples = sb.get("samples") if sb else None
+                    ttls = [latency.http_ttl(m) if http else 2 * latency.PERIOD for m in pair]
+                    continuous = samples and old_samples and all(latency.fresh(a, b, ttl)
+                                                                for a, b, ttl in zip(old_samples, samples, ttls))
+                    if sb and sb.get("to") == sc and _num(sb.get("since")) and (
+                            (samples is None and old_samples is None) or continuous):
+                        fresh_pair = not samples or all(b > a for a, b in zip(old_samples, samples))
+                        rounds = sb["rounds"] + int(fresh_pair)
+                        since = min(sb["since"], now)
+                        if not fresh_pair:
+                            samples = old_samples
+                    else:
+                        rounds = 1
+                        since = now
+                    if rounds >= SMART_HOLD_ROUNDS and (now - since) >= SMART_HOLD_S:
+                        why = "rebalance"           # q16: sustained relative superiority inside active tier
+                        smart_target = sc
+                    else:
+                        next_smart[dev] = {"to": sc, "since": since, "rounds": rounds}
+                        if http:
+                            next_smart[dev]["source"] = "http"
+                        if samples is not None:
+                            next_smart[dev]["samples"] = samples
             if why is None:
+                if p.get("tier") != tiers[ti]["id"]:
+                    p = dict(p, tier=tiers[ti]["id"])   # keep pin tier synced after intra-group tier move (#137511)
                 pins[dev] = p                       # stays: never moves inside a tier while its exit is good
                 continue
-        target = None
-        if own in cands:
+        target = smart_target
+        if target is None and own in cands:
             target = own                            # «exit:E» in reserve: E itself before another reserve (П4)
         if target is None:
-            target = _choose(dev, cands, tiers[i], metrics)
+            target = _choose(dev, cands, tiers[i], tier_metrics)
         if target is None:
             if p and why in ("return", "rebalance"):
                 pins[dev] = p                       # nowhere better to go now (only «unknown» there): stays
@@ -475,6 +715,8 @@ def _group(gid, grp, devs, states, metrics, gp, node, now, moves, events, told=F
             continue
         if why is None and own and target != own:
             why = "evict"                           # «exit:E», E unfit: another exit of its group (§2.2)
+        if least and own not in cands:
+            reserve(dev, (p or {}).get("exit"), target)
         pins[dev] = {"exit": target, "tier": tiers[i]["id"], "since": now, "why": why or "new"}
         if p and p.get("exit") != target:
             moves.append({"device": dev, "group": gid, "from": p.get("exit"), "to": target, "why": why or "new"})
@@ -483,6 +725,8 @@ def _group(gid, grp, devs, states, metrics, gp, node, now, moves, events, told=F
     gp["pins"] = pins
     gp["steps"] = steps
     gp["active_tier"] = tid
+    if next_smart:
+        gp["smart_better"] = next_smart
     if si is None:
         step = "direct" if grp.get("fail") == "direct" else "block"
         n = len([s for s in steps.values() if s.startswith("last_")])
@@ -598,7 +842,7 @@ def _tier_said(tiers, tid, side):
                 **({side + "n": i + 1} if i is not None else {}))
 
 
-def _best_of(grp, states, metrics, skip_quota=False):
+def _best_of(grp, states, metrics, skip_quota=False, previous=None):
     """The best exit of the active tier of a group for the node itself (``gw-all``): its method; «even» — the least
     response of its kind with the tolerance (§2.6, §4.4)."""
     i, k = _klass(states, grp)
@@ -608,6 +852,10 @@ def _best_of(grp, states, metrics, skip_quota=False):
     if not cands:
         return None
     t = _tiers(grp)[i]
+    metrics = _group_metrics(grp, states, metrics)
+    if previous in cands and not manual(t) and t.get("method", "even") in ("even", "best_rtt") and \
+            not _rtt_mode(cands, metrics):
+        return previous
     if t.get("method", "even") == "even" and not manual(t):
         return _best_rtt("node", cands, t, metrics)
     return _choose("node", cands, t, metrics)
@@ -619,11 +867,11 @@ def gw_all(policy, states, metrics=None, prev=None):
     «block». ``prev`` — the ``gw_all`` of the last decision: its exit of «main» that is «unknown» now and was usable
     is kept (§4.2: «unknown» as its last state — no block for the tick the observatory is silent after a restart)."""
     main = P.group(policy, P.MAIN)
-    e = _best_of(main, states, metrics) if main else None
-    if e:
-        return exits.tag(e, "abroad"), e, P.MAIN
     gx = exits.ABROAD_PREFIX
     pe = prev[len(gx):] if isinstance(prev, str) and prev.startswith(gx) else None
+    e = _best_of(main, states, metrics, previous=pe) if main else None
+    if e:
+        return exits.tag(e, "abroad"), e, P.MAIN
     if pe and main and _tier_index(main, pe) is not None and _state(states, pe) == "unknown" and \
             _seen(states, pe) in ("ok", "degraded"):
         return prev, pe, P.MAIN
@@ -632,7 +880,7 @@ def gw_all(policy, states, metrics=None, prev=None):
     for g in (policy or {}).get("groups") or []:
         if not isinstance(g, dict) or g.get("id") == P.MAIN or g.get("role", "abroad") != "abroad":
             continue
-        e = _best_of(g, states, metrics, skip_quota=True)
+        e = _best_of(g, states, metrics, skip_quota=True, previous=pe)
         if e:
             return exits.tag(e, "abroad"), e, g["id"]
     return "block", None, "none"
@@ -651,6 +899,7 @@ def assign(devices_by_group, states, policy, pins, metrics, node, now):
             continue
         gid = grp.get("id")
         gp = _clamp_group(old_groups.get(gid), now)
+        selection = _group_metrics(grp, states, metrics)
         frozen = node.get("offline") or (node.get("ru_offline") and grp.get("role") == "ru")
         if frozen and gid in (node.get("regroup") or ()):
             out["events"].append(regrouped(gid, grp, 0, "offline" if node.get("offline") else "ru_offline"))
@@ -663,12 +912,12 @@ def assign(devices_by_group, states, policy, pins, metrics, node, now):
                     gp["steps"].pop(dev, None)
         else:
             devs = [d if isinstance(d, dict) else {"id": d} for d in (devices_by_group or {}).get(gid) or []]
-            _group(gid, grp, devs, states, metrics, gp, node, now, out["moves"], out["events"],
+            _group(gid, grp, devs, states, selection, gp, node, now, out["moves"], out["events"],
                    _told_last(old_groups.get(gid)))
         # the rows of «strength» of each tier (PLAN-order Ш2): in memory only — live.json shows them (``_clamp_group``
         # never carries them over, pins.json never keeps them: ``collect._pins_doc``, ``pins.normalize``)
         per_conn = bool(grp.get("per_connection")) and gid == P.MAIN
-        gp["ranks"] = dict((t["id"], rows(t, states, metrics, per_conn)) for t in _tiers(grp)
+        gp["ranks"] = dict((t["id"], rows(t, states, selection, per_conn, selected=True)) for t in _tiers(grp)
                            if isinstance(t.get("id"), str))
         out["groups"][gid] = gp
     if not node.get("offline"):

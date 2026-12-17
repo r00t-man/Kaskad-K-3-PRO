@@ -2,7 +2,7 @@
 
 **Каскадный менеджер VPN / Proxy с Telegram-ботом, мониторингом, GeoIP и live ping.**
 
-> Канал: [YouTube @Honest_vpn_8_bot](https://status.h0nest.men/@Honest_vpn_8_bot)
+> Канал: [YouTube @antenkaru](https://www.youtube.com/@antenkaru)
 
 **Не разбираетесь в серверах и терминале?** → [ИНСТРУКЦИЯ_ДЛЯ_ПОЛЬЗОВАТЕЛЯ.md](ИНСТРУКЦИЯ_ДЛЯ_ПОЛЬЗОВАТЕЛЯ.md) — пошагово простыми словами.
 
@@ -37,6 +37,25 @@
   раздел «VPN-клиент», иначе роутер не подойдёт).
 
 ---
+
+## DNS внутри VPN
+
+Если в профиле WireGuard или AmneziaWG указан внутренний адрес шлюза (обычно `10.77.0.1`), обычный DNS уже
+идёт через VPN на порту 53. Для такого профиля дополнительная настройка не нужна.
+
+Если приложению требуется именно DoH или DoT, откройте **Правила → Свой DoH / DoT**. Нужны шлюз с nftables
+и действующий сертификат домена К3. При первом включении К3 установит `dnsdist`, если его ещё нет.
+Блокировка сторонних DNS-серверов настраивается отдельно. При обновлении свой DoH / DoT остаётся выключенным
+до явного включения.
+
+1. Подключите устройство к VPN с маршрутом до внутреннего адреса шлюза.
+2. В приложении укажите адрес DoH (HTTPS, 443) или DoT (TLS, 853) из панели. Задайте внутренний IP из той же
+   карточки как адрес подключения (bootstrap IP). Имя для проверки сертификата (SNI) — домен К3.
+3. Если доступно только поле имени хоста, оставьте DNS из VPN-профиля. Публичный адрес домена для запросов
+   не подходит. Открывать порты на внешнем интерфейсе не нужно.
+
+К3 проверяет оба протокола отдельно по локальной DNS-записи. Эти проверки подтверждают ответ службы и
+действительность сертификата. Доступность внешних доменов зависит ещё и от маршрута устройства и его выхода.
 
 ## MCP-сервер — управление узлом из Claude
 
@@ -94,11 +113,328 @@ MCP-сервер — ни командной строки, ни туннелей
 
 ---
 
-## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25 и 3.3.7.26)
+## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7 и 3.4.8)
 
-goKaskad K-3 выходит в ветке `dev` (до 3.3.3 — `k3`, она заморожена); в `main` пока Kaskad PRO 2.13.
+Стабильные версии выходят в `main`, предварительные сборки — в `test`, разработка идёт в `dev`.
+Ветка `k3` заморожена на 3.3.3. До публикации 3.4 в `main` там остаётся Kaskad PRO 2.13.2.
+Версию доступной сборки проверьте в goInstaller перед установкой.
 
 ### Что нового
+
+**3.4.8 — выходы SOCKS5 и HTTP, уведомления в Telegram**
+
+- В «Выходах» откройте «Ключи и подписки» и нажмите «Добавить прокси». Вставьте список или загрузите TXT, CSV или XLSX. Перед добавлением К3 покажет повторы и ошибки. SOCKS5 поддерживает опциональный UDP, HTTP CONNECT работает по TCP.
+- При выборе «Все события» задержка сбрасывается до нуля. Сохранённые настройки при обновлении не меняются. Бот учитывает события одной секунды и сообщает о сбое и восстановлении, если сбой продлился дольше заданной задержки.
+- К3 проверяет минимум 1800 МиБ памяти до установки ноды. В «Протоколах» один номер для TCP и UDP отображается один раз.
+
+*In English.* **3.4.8 — SOCKS5 and HTTP exits, Telegram notifications**
+
+- Open Keys and subscriptions under Exits and click Add proxy. Paste a list or upload TXT, CSV or XLSX. Review duplicates and errors before import. SOCKS5 supports optional UDP. HTTP CONNECT uses TCP.
+- Selecting All events sets the delay to zero. Updating K3 keeps saved settings. The bot tracks events within the same second and reports both the outage and recovery when the outage exceeds the configured delay.
+- K3 checks the 1800 MiB memory minimum before installing a node. Protocols shows one port number when TCP and UDP share it.
+
+**3.4.7 — выбор выхода по HTTP и TCP**
+
+- В зарубежной группе с доступным UDP-выходом режим «Лучший отклик» сравнивает все выходы по HTTP через туннель. В группах только с TCP сравнивается время соединения с портом ноды.
+- На каждом уровне видны источник замера, задержка и резерв. Если свежих замеров не хватает, К3 распределяет новые подключения поровну и сохраняет работающие маршруты.
+- Проверки доступности туннеля и пороги уведомлений по TCP разделены. Для правил с порогом TCP панель предупреждает об ограничениях UDP-выходов.
+
+*In English.* **3.4.7 — choosing exits using HTTP and TCP**
+
+- When a foreign group includes an available UDP exit, Best response compares HTTP times through each tunnel. TCP-only groups use the time to connect to each server port.
+- Each tier shows the measurement type, latency and reserve status. If fresh measurements are incomplete, K3 distributes new connections evenly and preserves working routes.
+- Tunnel health checks stay separate from TCP alert thresholds. The panel warns when a TCP threshold cannot apply to a UDP exit.
+
+**3.4.6 — собственные DoH и DoT внутри VPN**
+
+- В «Правилах» можно включить свой DoH и DoT для устройств с маршрутом к внутреннему адресу шлюза. Обычный DNS в VPN продолжает работать без дополнительной настройки.
+- Для каждого протокола К3 проверяет сертификат и ответ DNS. В карточке есть внутренний IP для подключения и подсказка по настройке клиента.
+- Блокировка сторонних DNS работает отдельно. При обновлении К3 сохраняет её настройку. Новый сервер включается вручную, для него нужен действующий сертификат домена К3.
+
+*In English.* **3.4.6 — private DoH and DoT inside the VPN**
+
+- Enable DoH and DoT in Rules for devices that can reach the internal gateway address. Standard VPN DNS continues to work without extra setup.
+- K3 checks the certificate and DNS response for each protocol. The card shows the internal connection IP and setup instructions.
+- External DNS blocking keeps its own setting across updates. The new service requires explicit activation and a valid K3 domain certificate.
+
+**3.4.5 — запуск браузера хостингов и предупреждения о потерях пакетов**
+
+- В редакторе правил доступны только выходы из текущего списка. Если выход удалён, К3 предложит выбрать замену. При отключении или удалении FORCE исправлен повторный запрос подтверждения.
+- При первом открытии AdminVPS, Cloud VPS или Aeza К3 установит недостающие компоненты браузера и откроет выбранный кабинет. При ошибке можно повторить подготовку. Этап и код ошибки попадут в журнал.
+- К3 предупредит о потерях на приёме, только если ядро действительно отбрасывает пакеты и превышен порог. Задержка обработки сама по себе больше не вызывает тревогу. История проверок сохранится.
+
+*In English.* **3.4.5 — hosting browser setup and packet drop alerts**
+
+- The rule editor lists only configured exits. If an exit was removed, K3 asks you to choose a replacement. Disabling or deleting FORCE no longer repeats the same confirmation prompt.
+- The first time you open AdminVPS, Cloud VPS or Aeza, K3 installs any missing browser components and opens the selected site. If setup fails, you can retry. The log records the failed step and error code.
+- The receive queue alert now fires only when the kernel drops packets above the configured threshold. A processing delay alone no longer triggers an alert. Past checks stay unchanged.
+
+**3.4.4 — хостинги и подписки устройств**
+
+- В разделе «Хостинги» можно подготовить браузер для трёх провайдеров. Если он не открылся, К3 подскажет, что проверить на сервере.
+- В меню устройства появилась отдельная подписка. В окне выдачи видно, какая ссылка общая для всех устройств. В редакторе списков пустое название теперь подсвечивается рядом с полем.
+- На схеме можно уместить все выходы. В таблице задержек видно, где используется UDP. При сетевой ошибке обновления К3 не запрашивает новый ключ GitHub.
+
+*In English.* **3.4.4 — hosting and device subscriptions**
+
+- Set up a browser for all three providers in Hosting. If it does not open, K3 suggests what to check on the server.
+- Open the individual subscription from the device menu. The sharing dialog labels the shared link. The list editor highlights a missing name next to the field.
+- Fit all exits on the map and identify UDP in the latency table. A network error during an update no longer prompts for a new GitHub key.
+
+**3.4.3 — запуск мини-приложения Telegram на iPhone**
+
+- После входа на iPhone вместо панели мог остаться пустой экран. Теперь К3 показывает загрузку и позволяет повторить её при сбое без повторного входа, пока действует сеанс. При возврате из чата с ИИ сохраняется открытый раздел.
+
+*In English.* **3.4.3 — launching the Telegram Mini App on iPhone**
+
+- On iPhone the panel could stay blank after sign-in. K3 now shows a loading screen and lets you retry a failed load while the session is valid. Returning from AI chat keeps the selected section open.
+
+**3.4.2 — добавление пользователей при большом числе выходов AmneziaWG**
+
+- На шлюзах с 59 и более выходами AmneziaWG ядро могло отклонить правило `gw_fwd` при добавлении пользователя или применении настроек. Теперь К3 проверяет имена интерфейсов одним множеством. Индивидуальные значения MTU сохраняются. Удалять выходы или менять ядро не требуется.
+
+*In English.* **3.4.2 — adding users on gateways with many AmneziaWG exits**
+
+- With 59 or more AmneziaWG exits the kernel could reject a `gw_fwd` rule while adding a user or applying settings. K3 now checks interface names with one set lookup. Each interface keeps its own MTU. No exit removal or kernel change is needed.
+
+**3.4.1 — полный обзор возможностей К3 и точные сведения о сертификатах**
+
+- В разделе «О панели» можно раскрыть все изменения 3.4 по темам или сразу перейти к нужной функции. На телефоне и в Telegram есть подсказки для разделов, которые открываются только в веб-панели или на компьютере.
+- Из настроек SSTP и OpenConnect убран переключатель IP-сертификата. В 3.4 он сохранял выбор, хотя службы его не применяли. IP-сертификат самой панели и действующие сертификаты протоколов сохраняются.
+
+*In English.* **3.4.1 — a complete guide to K3 features and accurate certificate settings**
+
+- In About, expand the changes in 3.4 by topic or go straight to a feature. Mobile and Telegram users can see which settings require the web panel or a desktop.
+- Removed the IP certificate switch for SSTP and OpenConnect. In 3.4 it saved the selection even though the services did not use it. The panel’s IP certificate and existing protocol certificates are unchanged.
+
+**3.4 — приоритетные правила маршрутизации, свои списки и защита DoH/DoT; песочница сайта-маскировки, `www.` и дополнительный домен; лимиты пользователей, графики за 90 дней, вебхуки и API v1; автопереезд по SSH и встроенный ИИ-оператор с OAuth 2.0, голосом и доступом к инструментам по MCP**
+
+- Приоритетные правила, свои списки и сетевой уровень: в разделе «Правила › Приоритет и свои списки» добавлены порядок
+  срабатывания правил сверху вниз, собственные списки доменов и подсетей IPv4/IPv6 (вручную или по HTTPS-ссылке с
+  проверкой SHA-256 и откатом к прошлой версии), перехват публичных резолверов DoH/DoT в ядре (`nftables` `gw_prio` и
+  `gw_prio6`) и в `xray`, а также симулятор маршрута `POST /api/rules/dry-run`. Пробросы портов поддерживают IPv6
+  (`ip6 kaskad_fwd6`). Режим `least_conn` выбирает выход с наименьшей оценочной нагрузкой по последней сводке сессий.
+  Для VLESS каждый логин с трафиком за последние 120 секунд учитывается один раз независимо от числа соединений.
+  Пока свежей сводки нет, учитываются закреплённые устройства.
+  На нодах выхода поддержаны AmneziaWG 3.1 и служба защиты контейнеров `kaskad-node-docker-lock.service`, а рецепты подписок
+  позволяют настраивать состав ссылок для отдельного устройства.
+  У выходов с TCP-портом основной показатель задержки измеряется при установке соединения.
+  HTTP показывает время запроса через выход отдельно. Проверка доступности по-прежнему требует
+  прохождения трафика. При отсутствии измерения TCP у UDP-выхода указывается прочерк.
+  Для старых измерений сохраняется исходный смысл, история не пересчитывается.
+- Домен и песочница сайта-маскировки: в «Настройки › Домен и сайт» добавлены перенаправление `www.`, привязка
+  дополнительного домена, изолированная песочница предпросмотра перед публикацией (загрузка из GitHub с фиксацией SHA
+  коммита или архива `.zip` до 32 МБ со сканером безопасности и полноэкранным окном проверки на ширинах компьютера
+  и телефона), автоматическое скрытие удалённых авторами репозиториев из каталога шаблонов и откат сайта к
+  предыдущей рабочей копии в один шаг (`kaskadctl site rollback`).
+- Лимиты трафика, вебхуки и внешний API v1: для каждого пользователя настраиваются квота трафика на неделю или месяц с
+  днём сброса, срок действия доступа и предел одновременных IP-адресов с автоматической проверкой раз в минуту и
+  графиком потребления за 1, 7, 30 и 90 дней (с выгрузкой в CSV). Добавлены исходящие вебхуки с подписью HMAC-SHA256 и
+  фоновой очередью повторов, а также ключи `ksk_v1_` с разграничением прав (`scopes`) для REST-маршрутов `/api/v1/*`.
+- Автопереезд сервера по SSH и ИИ-оператор с MCP: в «Настройки › Копия настроек» добавлен мастер «Автопереезд по SSH»
+  (`install.sh --migrate-target`), который проверяет новый сервер, ставит goKaskad K-3 3.4, переносит зашифрованный
+  снимок настроек и перепривязывает ноды выхода. Чтобы подключить ИИ, откройте
+  «Настройки › Бот и ИИ-агент», выберите OpenAI и нажмите «Войти через ChatGPT». Введите код устройства
+  на странице входа, подтвердите доступ и вернитесь в панель. Выберите модель, проверьте подключение и
+  сохраните настройки. Другие провайдеры помечены «Скоро». Сохраняются режимы «Помощник», «Оператор»
+  и «Автопилот», суточный и месячный лимиты токенов, опциональная память `ai_memory.db` и шлюз `/api/v1/mcp`.
+  **Хостинги** находятся в разделе «Выходы». Для AdminVPS и Cloud VPS доступны проверки через браузер,
+  для Aeza используется API. Проверить вход и открыть журнал можно из карточки партнёра.
+  Заказ и удаление сервера, смена IP через ИИ пока недоступны.
+  Перед выбором VPS мастер проверяет подключение к хостеру. Заказ и изменение цены требуют
+  подтверждения. Просмотренные результаты доступны в архиве.
+  В Telegram открывается мобильная панель К3. В чате видны ход задачи, команды и остановка.
+  **Диктовка в чате.** При входе через ChatGPT отдельный ключ для микрофона не нужен. Нажмите микрофон
+  и говорите. Для распознавания речи фрагменты аудио отправляются в ChatGPT. Повторное нажатие останавливает
+  запись и заканчивает распознавание последней фразы. Проверьте его и нажмите «Отправить». Лимит записи — одна минута.
+  Если браузер не поддерживает промежуточное распознавание, текст появится после остановки.
+  **Ape mode (режим новичка)** включён по умолчанию после первой настройки. Кнопка воспроизведения
+  открывает урок о текущем разделе и поиск по 49 темам. Язык соответствует языку панели.
+  В «Настройки › Вид» рядом с режимом стрима можно отключить подсказки для этого браузера.
+
+*In English.* **3.4 — priority routing rules, custom lists and DoH/DoT protection; cover-site staging sandbox, `www.` and secondary domain; user traffic limits, 90-day charts, webhooks and API v1; SSH auto-migration and built-in AI Operator with OAuth 2.0, voice and MCP tools over HTTP**
+
+- Priority rules, custom lists and dataplane upgrades: «Routing rules › Priority & custom lists» adds top-down rule
+  ordering, custom domain and IPv4/IPv6 CIDR lists (inline or remote HTTPS with SHA-256 pinning and previous-version
+  rollback), public DoH/DoT resolver blocking in both kernel `nftables` (`gw_prio` / `gw_prio6`) and `xray`, and the
+  `POST /api/rules/dry-run` route simulator. Port forwards now support IPv6 (`ip6 kaskad_fwd6`). The `least_conn`
+  method picks the exit with the lowest estimated load based on the latest inbound session snapshot. VLESS counts
+  each login with traffic in the last 120 seconds once, regardless of connection count. Without a fresh snapshot,
+  assigned devices are counted. Exit nodes support AmneziaWG 3.1 and `kaskad-node-docker-lock.service`, and subscription
+  recipes support per-device overrides.
+  TCP connection time is the primary latency metric for exits with a TCP port. HTTP measures the
+  request through the exit separately. Health checks still require traffic to pass. A dash indicates
+  that no TCP measurement is available for a UDP exit. Historical samples retain their original meaning.
+- Domain and cover-site staging sandbox: «Settings › Domain and site» adds `www.` redirect control, a secondary domain,
+  an isolated pre-deployment staging sandbox (GitHub repository with commit SHA pinning or `.zip` upload up to 32 MiB
+  with a static security scanner and full-screen desktop and phone previews), automatic filtering of deleted template
+  repositories, and one-click rollback to the previous live site (`kaskadctl site rollback`).
+- User limits, webhooks and public API v1: per-user weekly or monthly traffic quotas, access expiry dates and concurrent
+  IP limits are enforced automatically every minute, paired with 1/7/30/90-day traffic charts and CSV export. Outbound
+  HMAC-SHA256 webhooks with background retry delivery and scoped `ksk_v1_` Bearer tokens for `/api/v1/*` are built in.
+- SSH server auto-migration and AI Operator with MCP: «Settings › Settings backup» adds the «Auto-Migrate via SSH»
+  wizard (`install.sh --migrate-target`) for preflighting a target VPS, installing goKaskad K-3 3.4, transferring an
+  encrypted snapshot and re-binding exit nodes. To connect the assistant, open
+  Settings › Bot and AI agent, choose OpenAI and select “Sign in with ChatGPT”. Enter the device code on
+  the sign-in page, approve access and return to the panel. Choose a model, test the connection and save.
+  Other providers are marked “Coming soon”. The assistant supports Helper, Operator and Autopilot modes,
+  daily and monthly token limits, optional memory in `ai_memory.db` and the `/api/v1/mcp` endpoint.
+  **Hosting** is under Exits. AdminVPS and Cloud VPS support browser checks. Aeza uses its API.
+  From the provider card, check sign-in and open the activity log. Ordering or deleting a server and
+  changing its IP through the assistant are currently unavailable.
+  The exit wizard checks the hosting account before showing VPS options. Orders and price changes
+  require confirmation. Viewed results remain available in the archive.
+  Telegram opens the K3 mobile panel. Chat shows task progress, commands and a stop control.
+  **Chat dictation.** Sign in with ChatGPT to use the microphone without a separate API key. Tap the
+  microphone to speak. The panel sends audio clips to ChatGPT for a live transcription. Tap again to stop
+  and finish transcribing the last phrase. Review the text and press Send. Recordings are limited
+  to one minute. Browsers without live preview display the text after recording stops.
+  **Ape mode (beginner mode)** is on by default after setup. The play button opens a lesson for the current
+  section and a searchable collection of 49 topics in the panel language. To hide these controls for this
+  browser, open Settings › Appearance and turn off Ape mode next to Stream mode.
+
+**3.3.7.28 — поддержка Ubuntu 26.04 LTS (`7.0`); доработки мастера быстрой настройки, панели и режима «Эфир»; синхронизация DNS «Россия напрямую» и защита отката на `iptables`; укрепление безопасности панели, подписок, журнала MCP и установщика**
+
+- Поддержка Ubuntu 26.04 LTS (`7.0`) и совместимость систем: при кратковременном перезапуске шины `systemd` во время
+  фонового обновления пакетов вызовы `systemctl` повторяются до 2,6 с и не переводят входы AmneziaWG с модуля ядра на
+  `amneziawg-go`. Служба `kaskad-gw-awgkmod.service` запускается сразу после записи `/etc/kaskad/gw/awg-kmod.json` при
+  включении ускорения (`kaskadctl gw accel on`), не оставаясь в `inactive (dead)`. Проверка модулей PPP, L2TP и PPTP
+  учитывает объединённый путь `/usr/lib/modules` и встроенные модули пакета `linux-modules-<версия>` на Ubuntu 26.04
+  (`7.0`), подбирая метапакеты ядра по `VERSION_ID` системы; ожидание занятого `apt` увеличено с 10 до 20 минут
+  («Система ставит обновления (apt занят) — жду до 20 минут…») для первого запуска свежих образов, а подсказки ноды
+  выхода перечисляют `Ubuntu 24.04 / 26.04` и `Debian 12 / 13`.
+- Мастер быстрой настройки, панель и режим «Эфир»: повторный запуск мастера на уже настроенном сервере переводит шаги
+  по кнопкам «Дальше» и «Пропустить», не застревая на текущем шаге, а выбор «Напрямую», когда на сервере уже есть
+  устройства пользователей, открывает окно подтверждения «Пускать напрямую?» со списком затронутых устройств вместо
+  немедленного переключения. До создания пароля администратора одноразовая сессия мастера не может завершить настройку
+  (`POST /api/setup/finish`), выпустить сессию панели или добавить ключи MCP, сохраняя переключение языка на первом
+  шаге; загрузка файла копии в мастере создаёт `/run/kaskad/setup`, а фоновые задачи мастера защищены блокировкой
+  `job.lock` и проверкой идентификатора задачи. Режим «Эфир» скрывает ключи `tt://`, `amneziawg://` и ссылки
+  `/setup-…/`, панель сразу применяет мобильный или настольный вид при смене ширины окна и экранирует селекторы
+  `?focus=`, а проверка проброса портов в мастере проверяет адрес и необязательный порт назначения.
+- Маршрутизация, «Россия напрямую», подписки и откат на `iptables`: команда `kaskadctl migrate rollback --to-legacy`
+  при включённом шлюзе отказывает («Шлюз включён, а работает он только с nftables. Сначала выключите шлюз (kaskadctl gw disable).»),
+  не удаляя таблицы `ip kaskad` и `ip6 kaskad6` работающего шлюза. При включении или остановке «Россия напрямую» набор
+  `gw_dnsru` синхронизируется сразу после запуска `kaskad-gw-dnsru` и `kaskad-gw-dnsru6` без ожидания прохода сборщика
+  в 1–5 с, `kaskadctl gw check` не перезапускает оставленный `kaskad-gw-dnsru.service`, когда режим выключен, учёт
+  трафика выходов TrustTunnel и выходов с IPv4 `sendThrough` остаётся в `ip kaskad`, а зарубежные выходы VLESS только с
+  `AAAA` больше не дают ложного предупреждения о неразрешённом имени в журнале. Загрузка подписок, списков правил,
+  пакетов нод выхода и проверка TOFU блокируют префиксы NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), адреса `::ffff:…`
+  самого узла и понижение `https` до `http` при перенаправлениях, закрывают TLS-сокеты после чтения, а повреждённые
+  поля `state.json` возвращают ошибку состояния.
+- Защита панели, подписок, журнала аудита MCP и установщика: добавление выходов и подписок в панели, мастере,
+  `kaskadctl` и SSH-меню проверяет ссылки подписки одной строкой без управляющих строк `curl` и приводит ссылки
+  goAmnezia Pro к `/all.vpn`, а вызовы `curl` в установщике и боте экранируют заголовки и адреса. Веб-панель строго
+  разбирает заголовок `Host` по RFC 9110 (отклоняя дубликаты `Host` и подмену адреса в одноразовой ссылке входа
+  `POST /api/panel/link`), объединяет несколько заголовков `Cookie` и закрывает административные маршруты `GET`,
+  запускающие проверки или загрузку каталога шаблонов, для запросов с чужих сайтов и соседних портов
+  (`Sec-Fetch-Site: same-site`). Журналы `/var/log/kaskad-mcp.log` и `/var/log/kaskad.log` открываются с `O_NOFOLLOW`,
+  проверкой обычного файла и владельца `root` и правами `0600`, сервер MCP ограничивает длину входной строки `256` КБ,
+  выпуск сертификата на IP закрывает понижение `https` и ограничивает число и время ожидания соединений HTTP-01, а
+  команды бота и временные файлы установщика проверяют IP-адреса и используют `mktemp`.
+
+*In English.* **3.3.7.28 — Ubuntu 26.04 LTS (`7.0`) support; Quick Start wizard, panel and «Stream» mode fixes; immediate «Russian sites direct» DNS sync and `iptables` rollback guard; panel, subscription, MCP audit log and installer hardening**
+
+- Ubuntu 26.04 LTS (`7.0`) support and system compatibility: during transient `systemd` bus restarts on background
+  package upgrades, `systemctl` calls retry for up to 2.6 s without falsely demoting AmneziaWG kernel-module inbounds
+  to `amneziawg-go`. `kaskad-gw-awgkmod.service` starts right after `/etc/kaskad/gw/awg-kmod.json` is written when
+  enabling acceleration (`kaskadctl gw accel on`) instead of staying `inactive (dead)`. PPP, L2TP and PPTP module
+  checks handle usr-merged `/usr/lib/modules` paths and built-in `linux-modules-<version>` packages on Ubuntu 26.04
+  (`7.0`), selecting kernel meta-packages from `VERSION_ID`; the `apt` lock wait is raised from 10 to 20 minutes
+  («The system is installing updates (apt is busy) — waiting up to 20 minutes…») for first-boot cloud images, and exit
+  node OS hints list `Ubuntu 24.04 / 26.04` and `Debian 12 / 13`.
+- Quick Start wizard, panel and «Stream» mode: re-running the wizard on an already configured server advances steps on
+  «Next» and «Skip» instead of staying on the current step, and choosing «Direct» when user devices already exist opens
+  the «Go direct?» confirmation dialog with the affected devices instead of switching immediately. Before an admin
+  password is set, a one-time wizard session cannot finish setup (`POST /api/setup/finish`), mint a panel session or
+  add MCP SSH keys while keeping language switching on the first step; backup uploads in the wizard create
+  `/run/kaskad/setup` when missing, and background wizard jobs serialize with `job.lock` and validate job IDs. «Stream»
+  mode masks `tt://`, `amneziawg://` and `/setup-…/` links, the panel applies mobile or desktop layout immediately on
+  viewport width changes and escapes `?focus=` selectors, and forward checks in the wizard validate target addresses
+  and optional target ports.
+- Routing, «Russian sites direct», subscriptions and `iptables` rollback: `kaskadctl migrate rollback --to-legacy`
+  refuses while the gateway is active («The gateway is on, and it works only with nftables. Turn off the gateway first (kaskadctl gw disable).»)
+  instead of deleting `ip kaskad` and `ip6 kaskad6` under a live gateway. Turning «Russian sites direct» on or off
+  syncs the `gw_dnsru` set right after `kaskad-gw-dnsru` and `kaskad-gw-dnsru6` start or stop without waiting 1–5 s for
+  the collector pass, `kaskadctl gw check` does not restart a leftover `kaskad-gw-dnsru.service` when the mode is off,
+  traffic accounting for TrustTunnel exits and IPv4 `sendThrough` exits stays in `ip kaskad`, and foreign `AAAA`-only
+  VLESS exits no longer log a false unresolved-hostname warning. Subscription, rule-list, exit-node package and TOFU
+  fetches reject NAT64 prefixes (`64:ff9b::/96`, `64:ff9b:1::/48`), `::ffff:…` node self-addresses and `https` to
+  `http` redirect downgrades, close TLS sockets promptly after reads, and turn damaged `state.json` containers into a
+  clean state error.
+- Hardening of the panel, subscriptions, MCP audit log and installer: adding exits and subscriptions in the panel, the
+  wizard, `kaskadctl` and the SSH menu validates single-line subscription URLs without `curl` config injection and
+  normalizes goAmnezia Pro links to `/all.vpn`, while installer and bot `curl` helpers escape headers and URLs. The web
+  panel strictly parses `Host` per RFC 9110 (rejecting duplicate `Host` headers and authority spoofing in one-time
+  login links from `POST /api/panel/link`), joins multiple `Cookie` headers and restricts administrative `GET` routes
+  that trigger checks or template catalog downloads against foreign sites and sibling ports (`Sec-Fetch-Site: same-site`).
+  `/var/log/kaskad-mcp.log` and `/var/log/kaskad.log` are opened with `O_NOFOLLOW`, regular-file and `root`-owner
+  checks and `0600` permissions, the MCP server caps input lines at `256` KB, IP certificate issuance blocks `https`
+  downgrades and bounds HTTP-01 connections and timeouts, and bot callbacks and installer temp files validate IP
+  addresses and use `mktemp`.
+
+**3.3.7.27 — проверка IPv6 NDP и автоматический обход фильтра хостера; зарубежные выходы VLESS на домене только с AAAA; ноды выхода с goAmnezia Pro ставятся на AmneziaWG 3.1; поддержка ядер Linux 6.8.0-151 и 7.0.0-44+**
+
+- Проверка IPv6 NDP шлюза и автоматический обход фильтра хостера: если на внешнем интерфейсе сервера есть глобальный
+  адрес IPv6 и шлюз IPv6 по умолчанию, goKaskad K-3 проверяет обнаружение соседей IPv6 — сравнивает адресный (unicast)
+  запрос Neighbor Solicitation с локального адреса канала `fe80::…` к шлюзу IPv6 и групповой (multicast) Neighbor
+  Solicitation с глобального адреса IPv6. Если адресный запрос с `fe80::` получает ответ (обычная исправная сеть —
+  «IPv6 NDP шлюза (…): OK») или не отвечает ни один запрос (внешний IPv6 недоступен), обход остаётся полностью
+  выключенным: ни служба `kaskad-gw-ndp.service`, ни правки `sysctl` не включаются. Только когда адресный запрос
+  с `fe80::` остаётся без ответа, а групповой с глобального адреса IPv6 получает ответ (фильтр TAP гипервизора режет
+  unicast-NDP, например после подключения дополнительных адресов IPv4 `/32` у части KVM-хостеров), goKaskad K-3 сам
+  включает `kaskad-gw-ndp.service` (групповой Neighbor Solicitation и ответный Neighbor Advertisement с флагами
+  solicited/override каждые 2,5–3,8 с, а также `net.ipv6.neigh.<интерфейс>.ucast_solicit=0` в
+  `/etc/sysctl.d/90-kaskad-gw-ndp.conf`). Повторная проверка идёт примерно каждые 12 минут и по `kaskadctl gw check`:
+  как только адресный запрос с `fe80::` снова проходит, служба останавливается и прежний `ucast_solicit` возвращается
+  («GW IPv6 NDP: unicast-NDP заработал — встроенная защита выключена, настройки sysctl возвращены»). Состояние видно
+  в `kaskadctl gw status`, `kaskadctl gw check` и в предупреждениях «Обзора» панели («IPv6 NDP шлюза — фильтр хостера
+  блокирует unicast-NDP (…), включена встроенная защита keepalive»).
+- Зарубежный выход VLESS на домене только с IPv6 (`AAAA`): если сервер выхода записан доменным именем, у которого в DNS
+  есть только записи `AAAA` (без записей `A`), исходящее подключение xray шлюза теперь использует `ForceIPv6` вместо
+  `ForceIPv4` — такой выход подключается и проходит проверку; домены, у которых есть и запись `A`, сохраняют
+  `ForceIPv4`.
+- Новая нода выхода с goAmnezia Pro по умолчанию ставит AmneziaWG 3.1: добавление новой ноды выхода — в окне панели,
+  в мастере, в SSH-меню и командой `kaskadctl gw exit-node add` без `--ga-profile` — теперь устанавливает AmneziaWG 3.1
+  (`awg3:3.1`) вместо 2.0 (`awg2:2.0`). Уже добавленные ноды выхода не меняются; флагом `--ga-profile` по-прежнему
+  можно выбрать другой профиль.
+- Ядра Linux `6.8.0-151` и `7.0.0-44` и новее (наборы `nftables` и модули при загрузке): исправлена ошибка `nftables`
+  `Operation not supported` (`EOPNOTSUPP` на составных наборах `concat` с `flags interval` в `nft_set_pipapo`). Наборы
+  `gw_ru` и `gw_ru6` переведены на простые адресные наборы интервалов с `auto-merge` (переводятся сами при обновлении),
+  правила приёма по выбранным адресам в `gw_pre` и `gw_pre6` разделены по протоколам (`tcp` и `udp`), учёт по
+  нескольким адресам в `gw_edge` и `gw_edge6` считает диапазоны портов отдельными правилами со счётчиками, сохраняя
+  счётчики одиночных портов в наборах, а `kaskad-net.service` при загрузке заранее подгружает модули `nft_fib_ipv4`,
+  `nft_fib_ipv6`, `nft_fib_inet`, `nft_tproxy`, `nf_tproxy_ipv4` и `nf_tproxy_ipv6`.
+
+*In English.* **3.3.7.27 — conditional IPv6 NDP check and automatic workaround; foreign VLESS exits on an AAAA-only domain; new exit nodes with goAmnezia Pro default to AmneziaWG 3.1; Linux kernels 6.8.0-151 and 7.0.0-44+ support**
+
+- Conditional gateway IPv6 NDP check and automatic workaround: when the server has an outer global IPv6 address and a
+  default IPv6 gateway on its external interface, goKaskad K-3 probes IPv6 neighbor discovery — unicast Neighbor
+  Solicitation from the link-local `fe80::…` address to the IPv6 gateway against multicast Neighbor Solicitation from
+  the global IPv6 address. When unicast `fe80::` gets a reply (a healthy network — «Gateway IPv6 NDP (…): OK») or
+  neither gets a reply (upstream IPv6 unreachable), the workaround stays completely off: neither
+  `kaskad-gw-ndp.service` nor any `sysctl` override is enabled. Only when unicast `fe80::` gets no reply while
+  multicast from the global IPv6 address gets a reply (a hypervisor TAP filter dropping unicast NDP, for example after
+  extra `/32` IPv4 addresses are attached on some KVM hosters) does goKaskad K-3 automatically turn on
+  `kaskad-gw-ndp.service` (multicast Neighbor Solicitation plus solicited/override Neighbor Advertisement every
+  2.5–3.8 s and `net.ipv6.neigh.<iface>.ucast_solicit=0` via `/etc/sysctl.d/90-kaskad-gw-ndp.conf`). It is re-checked
+  every ~12 minutes and on `kaskadctl gw check`: once unicast `fe80::` works again, the service stops and
+  `ucast_solicit` is restored («GW IPv6 NDP: unicast NDP healthy again — built-in workaround disabled and sysctl
+  restored»). Shown in `kaskadctl gw status`, `kaskadctl gw check` and in the panel warnings on «Overview» («Gateway
+  IPv6 NDP — upstream filter blocks unicast NDP (…), built-in keepalive workaround is active»).
+- A foreign VLESS exit on an IPv6-only (`AAAA`) domain: when an exit's server is written as a domain name that resolves
+  only to `AAAA` records (no `A` records), the gateway's xray outbound now uses `ForceIPv6` instead of `ForceIPv4`, so
+  such an exit connects and passes checks; domains that also have an `A` record keep `ForceIPv4`.
+- A new exit node with goAmnezia Pro defaults to AmneziaWG 3.1: adding a new exit node — in the panel window, the
+  wizard, the SSH menu and `kaskadctl gw exit-node add` without `--ga-profile` — now installs AmneziaWG 3.1
+  (`awg3:3.1`) instead of 2.0 (`awg2:2.0`). Existing exit nodes are not changed; `--ga-profile` still selects another
+  profile when needed.
+- Linux kernels `6.8.0-151` and `7.0.0-44`+ (`nftables` sets and boot modules): fixes `nftables` `Operation not
+  supported` (`EOPNOTSUPP` on `concat` sets with `flags interval` in `nft_set_pipapo`). `gw_ru` and `gw_ru6` now use
+  plain address interval sets with `auto-merge` (migrated automatically on update), multi-IP inbound filters in `gw_pre`
+  and `gw_pre6` are split per protocol (`tcp` and `udp`), multi-IP accounting in `gw_edge` and `gw_edge6` counts port
+  ranges with scalar counter rules while keeping exact-port set counters, and `kaskad-net.service` preloads
+  `nft_fib_ipv4`, `nft_fib_ipv6`, `nft_fib_inet`, `nft_tproxy`, `nf_tproxy_ipv4` and `nf_tproxy_ipv6` at boot.
 
 **3.3.7.26 — новое имя goKaskad K-3; ссылка входа срабатывает только по кнопке «Войти»; в «Подписке» первым incy; правки безопасности, «Выходов», шапки, страниц пользователей и журнала**
 
@@ -2997,21 +3333,156 @@ When the choice arrives:
 
 ### Как обновиться
 
-- **Уже Kaskad 3:** меню 11 «Обновить скрипт». Пока в `main` лежит 2.13, меню само берёт ветку `test`, а если и там версия старше вашей — `dev`; версию не понижает. Перед загрузкой меню пишет, какая ветка и откуда. Ветку можно закрепить: строка `KASKAD_BRANCH="test"` в `/etc/kaskad/config`. Сервер без этой строки, обновившись из `test`, записывает её сам (с 3.3.7.21).
-- **Выпуски Kaskad 3 (ветка `test`):** команда установки с адресом `.../kaskad-pro/test/install.sh` сама записывает в `/etc/kaskad/config` строку `KASKAD_BRANCH="test"` и пишет «Ветка обновлений: test (выпуски Kaskad 3) — записана автоматически» (версия файла та же, что в `test`, и новее `main`). Дальше меню 11 и ноды выхода берут файлы из `test`.
-- **Тестовые сборки Kaskad 3 (ветка `dev`):** команда установки с адресом `.../kaskad-pro/dev/install.sh` сама записывает в `/etc/kaskad/config` строку `KASKAD_BRANCH="dev"` и пишет «Ветка обновлений: dev (тестовые сборки) — записана автоматически». Дальше меню 11 и каталог шаблонов сайта берут файлы из `dev`. Ветку можно передать и явно: `KASKAD_BRANCH=dev ./install.sh` — явная переменная перебивает записанную строку и при запуске поверх установленного (строка «Ветка обновлений: … — записана из команды установки»); без переменной записанная ветка не меняется. Сервер, поставленный раньше без этой строки, запишет её сам при первом обновлении из меню 11. Сервер с записанной `k3` (до 3.3.4) один раз переходит на `dev` сам.
-- **Вернуться на стабильную ветку:** в `/etc/kaskad/config` замените строку на `KASKAD_BRANCH="test"` (или `"main"`, когда там выйдет 3.x). Версия при этом не понижается: обновление придёт, когда на выбранной ветке появится версия новее вашей.
-- **Бесплатный Kaskad и Kaskad PRO 2.x:** обновление 2.x из меню берёт только `main` (там 2.13), поэтому 3.x ставится командой с веткой `test`:
+**Если у вас K-3, в том числе 3.3.7.28**, откройте `gokaskad` → **11 «Обновить скрипт»**. Меню покажет ветку и версию.
+Сервер с записанной веткой `test` или `dev` остаётся на ней. Чтобы получать стабильные обновления после выхода 3.4,
+выберите `main` в goInstaller или укажите `KASKAD_BRANCH="main"` в `/etc/kaskad/config` и снова откройте меню 11.
+Если на выбранной ветке версия ниже установленной, меню не понизит версию.
 
-  ```bash
-  export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/test/install.sh -o install.sh && chmod +x install.sh && ./install.sh
-  ```
+**Если у вас Kaskad PRO 2.13.2**, обновление из меню получает только `main`. До публикации 3.4 этот путь оставляет
+вас на 2.x. После выхода 3.4 обновите программу и заново откройте `gokaskad`. При переходе на nftables проверьте
+список пробросов, которые предложит перенести мастер, и подтвердите перенос. Вернуться к 2.13 можно через меню **16 → 4**.
 
-  Репозиторий закрытый: нужен ключ GitHub из клуба (тот же, что для «Варианта B» ниже, или goInstaller с выбором
-  ветки `test`). При первом запуске Kaskad покажет, что перенесёт на nftables, и спросит согласие.
-- **Вернуться на 2.13:** меню 16 → 4 «Вернуться на Kaskad 2.13».
+**Для первой установки K-3, перехода с бесплатного Kaskad или выбора другой ветки** используйте goInstaller.
+Репозиторий закрытый, нужен ключ GitHub из клуба. Пока в `main` версия 2.x, выберите `test` для установки K-3.
+После публикации 3.4 выберите `main`. При ручной установке скачайте файл из нужной ветки и укажите ту же ветку
+при запуске. Следующая команда для Bash устанавливает сборку из `test`.
+
+```bash
+(
+  read -rsp 'Ключ GitHub: ' GH_TOKEN || exit 1
+  printf '\n'
+  printf 'header = "Authorization: token %s"\n' "$GH_TOKEN" |
+    curl -fsSL --proto-redir =https --config - https://raw.githubusercontent.com/anten-ka/kaskad-pro/test/install.sh -o install.sh &&
+    GH_TOKEN="$GH_TOKEN" KASKAD_BRANCH=test bash install.sh
+)
+```
+
+**Как K-3 выбирает ветку**
+
+Явная переменная `KASKAD_BRANCH` при установке заменяет прежний выбор.
+Без неё сохраняется запись в настройках. Если записи нет, установщик 3.4 сверяет версии с GitHub.
+При совпадении с `main` выбирается `main`, даже если та же версия есть в `test`. Если файл новее `main`
+и совпадает с `test`, выбирается `test`. Если он новее обеих веток, выбирается `dev`.
+Без ответа GitHub установщик оставляет выбор открытым. Меню 11 на сервере без записи проверяет `main`,
+затем при более старой версии — `test` и по тому же правилу `dev`. Для установки нод выхода K-3 берёт
+goInstaller и продукты из `main` только при записанной `main`. В остальных случаях по умолчанию используется `test`.
 
 ### Как откатить
+
+**Откат с 3.4.8 на 3.4.7** — сохраните резервную копию. До отката переведите устройства и правила на поддерживаемые выходы и удалите выходы SOCKS5 и HTTP.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+  echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
+  bash installer-3.4.7.sh
+```
+
+**Откат с 3.4.7 на 3.4.6** — сохраните копию настроек. В смешанных группах вернётся прежний алгоритм выбора по TCP.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+  echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
+  bash installer-3.4.6.sh
+```
+
+**Откат с 3.4.6 на 3.4.5** — сохраните копию настроек. Переключите устройства на обычный DNS внутри VPN и выключите «Свой DoH / DoT» в «Правилах» до отката.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+  echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
+  bash installer-3.4.5.sh
+```
+
+**Откат с 3.4.5 на 3.4.4** — сохраните копию настроек. Установленный браузер останется на сервере. Вернётся прежнее правило предупреждений о потерях пакетов.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+  echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
+  bash installer-3.4.4.sh
+```
+
+**Откат с 3.4.4 на 3.4.3** — сначала сохраните копию настроек. Формат данных не изменился. Установленный браузер останется на сервере.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+  echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
+  bash installer-3.4.3.sh
+```
+
+**Откат с 3.4.3 на 3.4.2** — сохраните копию настроек. Формат данных не менялся. На iPhone может вернуться пустой экран в Telegram.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+  echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
+  bash installer-3.4.2.sh
+```
+
+**Откат с 3.4.2 на 3.4.1** — сохраните копию настроек. Формат данных не менялся. При большом числе выходов AmneziaWG в 3.4.1 ошибка применения правил может повториться.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+  echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
+  bash installer-3.4.1.sh
+```
+
+**Откат с 3.4.1 на 3.4** — формат данных не менялся. Сохраните копию настроек и используйте ключ GitHub в переменной окружения `GH_TOKEN`. Вернётся старое окно «Что нового». В 3.4 переключатель IP-сертификата у SSTP и OpenConnect сохраняет выбор, но не меняет сертификат службы.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+  echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
+  bash installer-3.4.sh
+```
+
+**Откат с 3.4 на 3.3.7.28** — основные настройки шлюза, пользователи, устройства и выходы сохраняются. Если в 3.4 были
+добавлены пробросы портов IPv6, удалите их **до** отката (`kaskadctl fwd del <протокол> <порт>`), так как версия
+3.3.7.28 проверяет в `forwards` файла `/etc/kaskad/state.json` только адреса IPv4 (если 3.3.7.28 уже поставили поверх
+записей IPv6, уберите их командой `jq 'del(.forwards[] | select(.to | contains(":")))' /etc/kaskad/state.json > /etc/kaskad/state.json.tmp && mv /etc/kaskad/state.json.tmp /etc/kaskad/state.json && nft delete table ip6 kaskad_fwd6 2>/dev/null`).
+Пользователи, автоматически поставленные на паузу лимитом трафика или срока в 3.4 (`enabled: false`), после отката
+останутся выключенными, пока вы не включите их в разделе «Пользователи». После установки 3.3.7.28 поверх правила
+`nftables` (`gw_prio` и `gw_prio6`) пересобираются автоматически при `kaskadctl gw apply`, а новые файлы 3.4
+(`limits.json`, `webhooks.json`, `api_tokens.json`, `ai.json`, `ai_memory.db` и `custom_lists`) игнорируются версией
+3.3.7.28. Сам откат — 3.3.7.28 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом
+снова предложит 3.4.
+
+```bash
+export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+**Откат с 3.3.7.28 на 3.3.7.27** — шагов нет: данные и настройки те же. После отката на Ubuntu 26.04 снова нет повтора
+при кратковременном перезапуске шины `systemd`, разбора встроенных модулей PPP в `linux-modules-<версия>` и 20-минутного
+ожидания занятого `apt`, повторный запуск мастера быстрой настройки снова останавливается на текущем шаге и переключает
+«Напрямую» без окна подтверждения, набор `gw_dnsru` при включении «Россия напрямую» снова ждёт прохода сборщика, а
+правки защиты панели, подписок, журнала MCP и `kaskadctl` уходят (правила шлюза обновятся сами при `kaskadctl gw apply`
+во время установки). Сам откат — 3.3.7.27 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню
+11 потом снова предложит 3.3.7.28.
+
+```bash
+export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+**Откат с 3.3.7.27 на 3.3.7.26** — на ядрах Linux `6.8.0-151` и `7.0.0-44` и новее откатываться на 3.3.7.26 нельзя:
+3.3.7.26 использует наборы `concat` с `flags interval`, которые эти ядра отклоняют (`Operation not supported`). На более
+ранних ядрах данные и настройки те же, после установки — один шаг (ниже). Ноды выхода, уже добавленные с AmneziaWG 3.1,
+продолжают работать и в 3.3.7.26, а новые ноды снова ставятся с AmneziaWG 2.0 по умолчанию; зарубежные выходы VLESS на
+домене только с `AAAA` возвращаются к `ForceIPv4` при следующем `kaskadctl gw apply`. Сам откат — 3.3.7.26 поверх: её
+`install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом снова предложит 3.3.7.27.
+
+```bash
+export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+После установки выполните шаг очистки (безопасен и тогда, когда ни одна из этих возможностей не включалась): очистите
+цепочки и удалите наборы без интервалов `gw_edge`, `gw_edge_ru` и `gw_edge6`, а также удалите простой набор `gw_ru6`,
+чтобы учёт по адресам, `kaskadctl gw apply` и `kaskadctl rules load` в 3.3.7.26 чисто пересоздали наборы с интервалами
+и составные `gw_ru` / `gw_ru6` на серверах с несколькими IP или IPv6 для устройств; остановите и уберите
+`kaskad-gw-ndp.service` (3.3.7.26 о ней не знает), её файлы `/etc/sysctl.d/90-kaskad-gw-ndp.conf`,
+`/etc/kaskad/gw/ndp.json` и `/run/kaskad/gw/ndp.json` с возвратом записанных в `ndp.json` прежних `ucast_solicit`
+и `mcast_solicit`, если обход NDP включался.
+
+```bash
+nft 'flush chain ip kaskad gw_edge' 2>/dev/null; nft 'delete set ip kaskad gw_edge' 2>/dev/null; nft 'delete set ip kaskad gw_edge_ru' 2>/dev/null; nft 'flush chain ip6 kaskad6 gw_edge6; delete set ip6 kaskad6 gw_edge6' 2>/dev/null; nft 'flush chain ip6 kaskad6 gw_tun6; delete set ip6 kaskad6 gw_ru6' 2>/dev/null; kaskadctl gw apply >/dev/null 2>&1; kaskadctl rules load >/dev/null 2>&1;
+systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "object") and ((.ifaces | type) == "object") then .ifaces | to_entries[] | select(.key | test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$")) | (.key | gsub("\\."; "/")) as $i | .value | select(type == "object") | ("ucast_solicit", "mcast_solicit") as $l | .["ours_" + $l] as $o | .["orig_" + $l] as $w | select(($o | type) == "string" and ($w | type) == "string" and ($o | test("^[0-9]+$")) and ($w | test("^[0-9]+$")) and $o != $w) | ["net.ipv6.neigh.\($i).\($l)", $o, $w] | @tsv else empty end' /etc/kaskad/gw/ndp.json 2>/dev/null | while IFS=$'\t' read -r k o w; do [ "$(sysctl -n "$k" 2>/dev/null)" = "$o" ] && sysctl -q -w "$k=$w" 2>/dev/null || true; done; rm -f /etc/systemd/system/kaskad-gw-ndp.service /etc/sysctl.d/90-kaskad-gw-ndp.conf /etc/kaskad/gw/ndp.json /run/kaskad/gw/ndp.json; systemctl daemon-reload
+```
 
 **Откат с 3.3.7.26 на 3.3.7.25** — шагов нет: данные и настройки те же. После отката продукт снова называется
 по-прежнему («Kaskad», «Kaskad PRO», «goKaskad PRO»; приложения с подпиской вернут прежнее имя при следующем
@@ -3267,6 +3738,122 @@ nft flush chain ip6 kaskad6 gw_edge6; nft delete chain ip6 kaskad6 gw_edge6; nft
    поменяли в старой версии, — «своё»: метка шаблона или группы снимается, в журнале — запись. Выдачи старой
    версии не записаны: какие файлы на каком адресе — по последней записи 3.3.7.16, возможна лишняя пометка «выдайте
    заново».
+
+*In English.* **Rolling back from 3.4.8 to 3.4.7** — back up your settings. Move devices and rules to supported exits and remove SOCKS5 and HTTP exits before rolling back.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+  echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
+  bash installer-3.4.7.sh
+```
+
+**Rolling back from 3.4.7 to 3.4.6** — back up your settings first. Mixed groups will again use the previous TCP selection logic.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+  echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
+  bash installer-3.4.6.sh
+```
+
+**Rolling back from 3.4.6 to 3.4.5** — back up your settings. Switch devices to standard VPN DNS and disable VPN DoH / DoT in Rules before rolling back.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+  echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
+  bash installer-3.4.5.sh
+```
+
+**Rolling back from 3.4.5 to 3.4.4** — back up your settings first. The browser stays installed. The previous packet alert rule returns.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+  echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
+  bash installer-3.4.4.sh
+```
+
+**Rolling back from 3.4.4 to 3.4.3** — back up your settings first. The data format is unchanged. The installed browser stays on the server.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+  echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
+  bash installer-3.4.3.sh
+```
+
+**Rolling back from 3.4.3 to 3.4.2** — save a configuration backup first. The data format is unchanged. The blank screen in Telegram may return on iPhone.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+  echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
+  bash installer-3.4.2.sh
+```
+
+**Rolling back from 3.4.2 to 3.4.1** — save a configuration backup first. The data format is unchanged. The rule error can recur in 3.4.1 on gateways with many AmneziaWG exits.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+  echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
+  bash installer-3.4.1.sh
+```
+
+**Rolling back from 3.4.1 to 3.4** — the data format is unchanged. Save a backup and supply the GitHub key in the `GH_TOKEN` environment variable. The previous release notes return. In 3.4 the SSTP and OpenConnect IP certificate switch stores a preference without changing the service certificate.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+  echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
+  bash installer-3.4.sh
+```
+
+**Rolling back from 3.4 to 3.3.7.28** — core gateway settings, users, devices and exits remain intact.
+If IPv6 port forwards were added in 3.4, delete them **before** rolling back (`kaskadctl fwd del <proto> <port>`),
+because 3.3.7.28 validates `forwards` in `/etc/kaskad/state.json` strictly as IPv4 addresses (if 3.3.7.28 was already
+installed over IPv6 forwards, recover with `jq 'del(.forwards[] | select(.to | contains(":")))' /etc/kaskad/state.json > /etc/kaskad/state.json.tmp && mv /etc/kaskad/state.json.tmp /etc/kaskad/state.json && nft delete table ip6 kaskad_fwd6 2>/dev/null`).
+Users automatically paused by a 3.4 quota or expiry limit (`enabled: false`) remain paused after rollback until
+re-enabled under `People`. During installation 3.3.7.28 refreshes `nftables` (`gw_prio` and `gw_prio6` disappear on
+`kaskadctl gw apply`), while 3.4-only files (`limits.json`, `webhooks.json`, `api_tokens.json`, `ai.json`,
+`ai_memory.db` and `custom_lists`) are ignored by 3.3.7.28. The rollback itself is 3.3.7.28 installed over it: its
+`install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.4 again later.
+
+```bash
+export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+**Rolling back from 3.3.7.28 to 3.3.7.27** — no steps: the data and the settings are the same. After the
+rollback Ubuntu 26.04 no longer has the transient `systemd` bus retry, built-in `linux-modules-<version>` PPP module
+lookup or 20-minute `apt` lock wait, re-running the Quick Start wizard stays on the current step and switches to
+«Direct» without the confirmation dialog again, `gw_dnsru` waits for the next collector pass when turning on «Russian
+sites direct», and the hardening fixes of the panel, subscriptions, the MCP audit log and `kaskadctl` are gone (the
+gateway rules are refreshed by `kaskadctl gw apply` during the installation). The rollback itself is 3.3.7.27 installed
+over it: its `install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.28
+again later.
+
+```bash
+export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+*In English.* **Rolling back from 3.3.7.27 to 3.3.7.26** — on Linux kernels `6.8.0-151` and `7.0.0-44`+, do not roll
+back to 3.3.7.26: 3.3.7.26 uses `concat` + `flags interval` sets that those kernels reject (`Operation not supported`).
+On earlier kernels the data and the settings are the same; after the installation, one step (below). Exit nodes already
+added with AmneziaWG 3.1 keep working in 3.3.7.26, while new exit nodes default to AmneziaWG 2.0 again; foreign VLESS
+exits on an `AAAA`-only domain return to `ForceIPv4` on `kaskadctl gw apply`. The rollback itself is 3.3.7.26 installed
+over it: its `install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.27
+again later.
+
+```bash
+export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+```
+
+After the installation run the cleanup step (safe even when none of these features were active): flush the chains and
+delete the non-interval `gw_edge`, `gw_edge_ru` and `gw_edge6` sets and the plain `gw_ru6` set so 3.3.7.26's
+multi-IP accounting, `kaskadctl gw apply` and `kaskadctl rules load` cleanly recreate the interval sets and 3.3.7.26's
+`concat` `gw_ru` / `gw_ru6` sets on multi-IP or IPv6-for-devices servers; stop and remove `kaskad-gw-ndp.service`
+(3.3.7.26 does not know it), `/etc/sysctl.d/90-kaskad-gw-ndp.conf`, `/etc/kaskad/gw/ndp.json` and
+`/run/kaskad/gw/ndp.json`, restoring the recorded `ucast_solicit` and `mcast_solicit` values from `ndp.json` if the
+NDP workaround had been active.
+
+```bash
+nft 'flush chain ip kaskad gw_edge' 2>/dev/null; nft 'delete set ip kaskad gw_edge' 2>/dev/null; nft 'delete set ip kaskad gw_edge_ru' 2>/dev/null; nft 'flush chain ip6 kaskad6 gw_edge6; delete set ip6 kaskad6 gw_edge6' 2>/dev/null; nft 'flush chain ip6 kaskad6 gw_tun6; delete set ip6 kaskad6 gw_ru6' 2>/dev/null; kaskadctl gw apply >/dev/null 2>&1; kaskadctl rules load >/dev/null 2>&1;
+systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "object") and ((.ifaces | type) == "object") then .ifaces | to_entries[] | select(.key | test("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}$")) | (.key | gsub("\\."; "/")) as $i | .value | select(type == "object") | ("ucast_solicit", "mcast_solicit") as $l | .["ours_" + $l] as $o | .["orig_" + $l] as $w | select(($o | type) == "string" and ($w | type) == "string" and ($o | test("^[0-9]+$")) and ($w | test("^[0-9]+$")) and $o != $w) | ["net.ipv6.neigh.\($i).\($l)", $o, $w] | @tsv else empty end' /etc/kaskad/gw/ndp.json 2>/dev/null | while IFS=$'\t' read -r k o w; do [ "$(sysctl -n "$k" 2>/dev/null)" = "$o" ] && sysctl -q -w "$k=$w" 2>/dev/null || true; done; rm -f /etc/systemd/system/kaskad-gw-ndp.service /etc/sysctl.d/90-kaskad-gw-ndp.conf /etc/kaskad/gw/ndp.json /run/kaskad/gw/ndp.json; systemctl daemon-reload
+```
 
 *In English.* **Rolling back from 3.3.7.26 to 3.3.7.25** — no steps: the data and the settings are the same. After
 the rollback the product is called as before («Kaskad», «Kaskad PRO», «goKaskad PRO»; apps with the subscription
@@ -3569,21 +4156,29 @@ addresses the watchdog took out of the hand-out are handed out again.
 ## Установка
 
 Подключитесь к VPS (Ubuntu/Debian/CentOS/Fedora) под `root`.
+Команды ниже загружают `main`. До публикации 3.4 здесь устанавливается Kaskad PRO 2.13.2.
+Для установки K-3 из `test` см. [Как обновиться](#как-обновиться).
 
 ### Вариант A: репозиторий публичный
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
+KASKAD_BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
 ```
 
-Или файлом: `curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh && bash install.sh`.
+Или файлом: `curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh && KASKAD_BRANCH=main bash install.sh`.
 Однострочник сам сохраняет программу во временный файл, проверяет, что она скачана целиком, и продолжает с него —
 результат тот же, что при запуске файлом. `curl … | bash` тоже работает, если открыт терминал (вопросы читаются с него).
 
 ### Вариант B: репозиторий приватный (с GitHub PAT)
 
 ```bash
-bash <(curl -fsSL --proto-redir =https -H "Authorization: token YOUR_GITHUB_PAT" https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
+(
+  read -rsp 'Ключ GitHub: ' GH_TOKEN || exit 1
+  printf '\n'
+  printf 'header = "Authorization: token %s"\n' "$GH_TOKEN" |
+    curl -fsSL --proto-redir =https --config - https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh &&
+    GH_TOKEN="$GH_TOKEN" KASKAD_BRANCH=main bash install.sh
+)
 ```
 
 Далее скрипт установит зависимости, включит IP forwarding/BBR и создаст глобальную команду `gokaskad`.

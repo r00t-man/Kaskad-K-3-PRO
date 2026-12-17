@@ -354,9 +354,18 @@ def exit_group_line(row, doc, tag=None, ms=None):
         if row.get("unstable") and "unstable" not in [(r or {}).get("code") for r in row.get("reasons") or []]:
             state_w += " · " + tr("gw_cli.reason.unstable")
     parts.append(state_w)
-    rtt = ms if _num(ms) else row.get("rtt_ms")
+    http = row.get("rank_kind") == "http"
+    rtt = ms if _num(ms) else row.get("http_rank_ms") if http else row.get("rtt_rank_ms", row.get("rtt_ms"))
     if _num(rtt):
-        parts.append(tr("gw_cli.groups.rtt", ms="%d" % round(rtt)))
+        label = "HTTP " if http else "TCP " if "rtt_rank_ms" in row else ""
+        parts.append(label + tr("gw_cli.groups.rtt", ms="%d" % round(rtt)))
+    elif http:
+        parts.append("HTTP —")
+    elif "rtt_rank_ms" in row:
+        from . import latency
+        timing = latency.text(row)
+        if timing:
+            parts.append(timing)
     parts.append(tr("gw_cli.groups.devices", n=int(row.get("devices") or 0)))
     return "  %s — %s" % (_cut(row.get("name") or row.get("id"), 30), " · ".join(parts))
 
@@ -366,7 +375,8 @@ def _num(v):
 
 
 # the method of a tier -> what the collector measures its rows by (assign._ranked, «by»), as the panel's BY_OF
-_BY_OF = {"best_rtt": ("rtt", "x_norm"), "weights": ("weights",), "capacity": ("capacity",), "even": ("even",)}
+_BY_OF = {"best_rtt": ("rtt", "x_norm"), "weights": ("weights",), "capacity": ("capacity",),
+          "least_conn": ("least_conn",), "even": ("even",)}
 
 
 def _ranks_fit(g, t, r):
@@ -396,12 +406,34 @@ def queue_rows(rows, pol, ranks=None):
         if not isinstance(g, dict):
             continue
         granks = (ranks or {}).get(g.get("id"))
+        # A saved edit can change the transport on a *different* tier before live.json catches up.
+        members = [by_id.get(e, {}) for e in P.exits_of(g) if isinstance(e, str)]
+        source = None
+        if members and all("udp_transport" in x and "health" in x for x in members):
+            domestic = ((g.get("checks") or {}).get("targets") or g.get("role")) == "ru"
+            udp = any(x["udp_transport"] and not x.get("gw_off") and x.get("enabled") is not False and
+                      x["health"] in ("ok", "degraded", "standby") for x in members)
+            source = "http" if udp and not domestic else "tcp"
         for t in g.get("tiers") or []:
             if not isinstance(t, dict):
                 continue
             ex = [e for e in t.get("exits") or [] if isinstance(e, str)]
             r = granks.get(t.get("id")) if isinstance(granks, dict) else None
             order, tags = list(ex), {}
+            src = r.get("rtt_kind") if isinstance(r, dict) else None
+            if source and t.get("method") == "best_rtt" and src != source:
+                src, r = source, None
+            if isinstance(r, dict) and r.get("by") in ("rtt", "x_norm") and src not in ("tcp", "http") and any(
+                    "rtt_rank_ms" in by_id.get(e, {}) for e in ex):
+                r = None                         # pre-update live.json contains route delays
+            if src in ("tcp", "http") and isinstance(r, dict) and isinstance(r.get("rows"), list):
+                # A queue read before a path change must not restore a discarded measurement.
+                field = "http_rank_ms" if src == "http" else "rtt_rank_ms"
+                missing = {e for e in ex if "tcp_ms" in by_id.get(e, {}) and by_id[e].get(field) is None}
+                if missing and any(isinstance(x, dict) and _num(x.get("v")) and isinstance(x.get("id"), str)
+                                   and x["id"] in missing
+                                   for line in r["rows"] if isinstance(line, list) for x in line):
+                    r = None
             if _per_conn(g):
                 pass
             elif t.get("order") == "manual":
@@ -425,7 +457,10 @@ def queue_rows(rows, pol, ranks=None):
                 if e in by_id and e not in seen:
                     seen.add(e)
                     tag = tags.get(e)
-                    out.append((by_id[e],) + (tag if isinstance(tag, tuple) else (tag, None)))
+                    row = by_id[e]
+                    if src == "http" and t.get("method") == "best_rtt" and t.get("order") != "manual" and not _per_conn(g):
+                        row = dict(row, rank_kind="http")
+                    out.append((row,) + (tag if isinstance(tag, tuple) else (tag, None)))
     for row in rows or []:
         if isinstance(row, dict) and row.get("id") not in seen:
             seen.add(row.get("id"))
@@ -436,7 +471,7 @@ def queue_rows(rows, pol, ranks=None):
 def _kept_method(t):
     """The method of a tier in words («Лучший отклик»); unknown — as stored."""
     m = (t or {}).get("method", "even")
-    return tr("gw_cli.method." + m) if m in P.METHODS else str(m)
+    return tr("gw_cli.method." + m) if m in P.ALL_METHODS else str(m)
 
 
 def _per_conn(g):

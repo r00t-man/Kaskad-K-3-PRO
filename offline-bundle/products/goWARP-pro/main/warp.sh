@@ -4,7 +4,7 @@ set -o pipefail
 # ══════════════════════════════════════════════════════════════
 #  WARP Manager v2.5.2 — Unified 3X-UI + AmneziaWG
 #  Cloudflare WARP · Free / WARP+ · Multi-key · Telegram Bot
-#  Channel: https://status.h0nest.men/@Honest_vpn_8_bot
+#  Channel: https://www.youtube.com/@antenkaru
 # ══════════════════════════════════════════════════════════════
 
 WARP_VERSION="2.5.2"
@@ -216,10 +216,8 @@ migrate_config_if_needed() {
     # Preserve its credentials and recover a verified paid binding when available.
     if [ "$legacy_awg" = 1 ]; then migrate_legacy_awg_key || return 1; fi
 
-    echo -e "
-${CYAN}━━━ Конфигурация обновлена: v${current_ver:-старая} → v${CONFIG_VERSION} ━━━${NC}"
-    echo -e "${WHITE}Все настройки сохранены (порт, бот, ключи WARP+). Бэкап: ${YELLOW}${backup}${NC}
-"
+    echo -e "\n${CYAN}━━━ Конфигурация обновлена: v${current_ver:-старая} → v${CONFIG_VERSION} ━━━${NC}"
+    echo -e "${WHITE}Все настройки сохранены (порт, бот, ключи WARP+). Бэкап: ${YELLOW}${backup}${NC}\n"
     sleep 1
 }
 
@@ -412,8 +410,7 @@ save_config_values() {
     while [ "$#" -gt 0 ]; do
         key="$1"; value="$2"; shift 2
         [[ "$key" =~ ^[A-Z_][A-Z0-9_]*$ ]] || return 1
-        [[ "$value" != *$'
-'* && "$value" != *$'\r'* ]] || return 1
+        [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || return 1
         value="${value//\\/\\\\}"
         value="${value//\"/\\\"}"
         value="${value//\$/\\\$}"
@@ -431,18 +428,15 @@ save_config_values() {
                 match=0
                 for i in "${!write_keys[@]}"; do
                     if [[ "$line" == "${write_keys[$i]}="* ]]; then
-                        printf '%s="%s"
-' "${write_keys[$i]}" "${write_values[$i]}" || exit 1
+                        printf '%s="%s"\n' "${write_keys[$i]}" "${write_values[$i]}" || exit 1
                         found[$i]=1; match=1; break
                     fi
                 done
-                if [ "$match" = 0 ]; then printf '%s
-' "$line" || exit 1; fi
+                if [ "$match" = 0 ]; then printf '%s\n' "$line" || exit 1; fi
             done < "$WARP_CONF"
             for i in "${!write_keys[@]}"; do
                 if [ "${found[$i]:-0}" = 0 ]; then
-                    printf '%s="%s"
-' "${write_keys[$i]}" "${write_values[$i]}" || exit 1
+                    printf '%s="%s"\n' "${write_keys[$i]}" "${write_values[$i]}" || exit 1
                 fi
             done
         } > "$tmpf" || exit 1
@@ -485,8 +479,7 @@ detect_mode() {
     elif [ "$has_3xui" -eq 1 ]; then
         MODE="3xui"
     else
-        echo -e "
-${YELLOW}Не обнаружено ни 3X-UI, ни AmneziaWG Docker.${NC}"
+        echo -e "\n${YELLOW}Не обнаружено ни 3X-UI, ни AmneziaWG Docker.${NC}"
         echo -e "  ${GREEN}1)${NC} 3X-UI (SOCKS5-прокси для Xray)"
         echo -e "  ${GREEN}2)${NC} AmneziaWG (Docker WireGuard)"
         echo -e "  ${GREEN}3)${NC} Оба режима"
@@ -523,19 +516,14 @@ check_license() {
     if [ "$(readlink -f "$0" 2>/dev/null)" = "/usr/local/bin/gowarp" ] || [ -f "$WARP_CONF" ]; then
         return 0
     fi
-    echo -e "
-${RED}**********************************************************${NC}"
+    echo -e "\n${RED}**********************************************************${NC}"
     echo -e "${RED}  ЛИЦЕНЗИОННЫЙ КЛЮЧ НЕДЕЙСТВИТЕЛЕН${NC}"
     echo -e "${RED}**********************************************************${NC}"
     echo ""
     [ -n "$arg_key" ] && echo -e "  ${WHITE}Ключ ${YELLOW}${arg_key}${WHITE} не найден.${NC}" \
         || echo -e "  ${WHITE}Для установки требуется лицензионный ключ.${NC}"
-    echo -e "
-  ${CYAN}Использование:${NC}
-  ${WHITE}bash <(curl -sL ...) ${GREEN}ВАШ_КЛЮЧ${NC}"
-    echo -e "
-  ${WHITE}Получить ключ: ${CYAN}https://status.h0nest.men/@Honest_vpn_8_bot${NC}
-"
+    echo -e "\n  ${CYAN}Использование:${NC}\n  ${WHITE}bash <(curl -sL ...) ${GREEN}ВАШ_КЛЮЧ${NC}"
+    echo -e "\n  ${WHITE}Получить ключ: ${CYAN}https://www.youtube.com/@antenkaru${NC}\n"
     exit 1
 }
 
@@ -579,8 +567,7 @@ normalize_key_labels() {
             if [ "$ACTIVE_KEY_NAME_3XUI" = "$n" ]; then save_config_val ACTIVE_KEY_NAME_3XUI "$label" || break; fi
             if [ "$ACTIVE_KEY_NAME_AWG" = "$n" ]; then save_config_val ACTIVE_KEY_NAME_AWG "$label" || break; fi
         fi
-        printf '%s|%s|%s
-' "$label" "$key" "$added" >> "$tmp"
+        printf '%s|%s|%s\n' "$label" "$key" "$added" >> "$tmp"
     done < "$WARP_KEYS"
     if [ "$(wc -l < "$tmp")" = "$(wc -l < "$WARP_KEYS")" ]; then
         chmod 600 "$tmp" && mv "$tmp" "$WARP_KEYS"
@@ -614,8 +601,7 @@ key_exists() {
 add_key() {
     local name="$1" key="$2"
     [[ "$name" =~ ^[A-Za-z0-9_-]{1,32}$ ]] || return 3
-    [[ -n "$key" && "$key" != *"|"* && "$key" != *$'
-'* && "$key" != *$'\r'* ]] || return 4
+    [[ -n "$key" && "$key" != *"|"* && "$key" != *$'\n'* && "$key" != *$'\r'* ]] || return 4
     (
         flock -w 5 -x 9 2>/dev/null || exit 5
         if awk -F'|' -v n="$name" '$1==n {found=1; exit} END{exit found ? 0 : 1}' "$WARP_KEYS" 2>/dev/null; then
@@ -625,8 +611,7 @@ add_key() {
         tmp=$(mktemp "${WARP_KEYS}.XXXXXX") || exit 1
         trap 'rm -f "$tmp"' EXIT
         cat "$WARP_KEYS" > "$tmp" || exit 1
-        printf '%s|%s|%s
-' "$name" "$key" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$tmp" || exit 1
+        printf '%s|%s|%s\n' "$name" "$key" "$(date '+%Y-%m-%d %H:%M:%S')" >> "$tmp" || exit 1
         chmod 600 "$tmp" && mv "$tmp" "$WARP_KEYS" || exit 1
     ) 9>"$WARP_DIR/.keys.lock"
 }
@@ -816,8 +801,7 @@ CF_API_BASE="https://api.cloudflareclient.com/v0a1922"
 # Пустая строка = поле не найдено. Не печатает всю строку при несовпадении.
 _parse_account_type() {
     local text="$1"
-    printf '%s
-' "$text" \
+    printf '%s\n' "$text" \
         | sed -nE 's/^[[:space:]]*[Aa]ccount[[:space:]]+[Tt]ype[[:space:]]*:[[:space:]]*([A-Za-z+]+).*/\1/p' \
         | head -1 | tr '[:upper:]' '[:lower:]'
 }
@@ -837,8 +821,7 @@ cf_account_probe_wgcf() {
     local out
     out=$(printf '%s' "$resp" | jq -r 'select(type=="object" and .account_type != null) | "\(.account_type)|\(.quota // 0)|\(.premium_data // 0)"' 2>/dev/null)
     [ -n "$out" ] || return 1
-    printf '%s
-' "$out"
+    printf '%s\n' "$out"
 }
 
 # Классификация ошибки применения ключа по файлу со stderr. Сам stderr
@@ -916,8 +899,7 @@ _parse_warp_trace_status() {
     local body="$1"
     [ -z "$body" ] && { echo ""; return 1; }
     local val
-    val=$(echo "$body" | grep -E '^warp=' | head -1 | cut -d= -f2 | tr -d '\r
-')
+    val=$(echo "$body" | grep -E '^warp=' | head -1 | cut -d= -f2 | tr -d '\r\n')
     case "$val" in
         plus)  echo "plus"; return 0 ;;
         on)    echo "free"; return 0 ;;
@@ -1298,11 +1280,7 @@ _plus_apply_choice_impl() {
         old_license=$(warp-cli --accept-tos registration show 2>/dev/null | sed -nE 's/^[[:space:]]*License[[:space:]]*:[[:space:]]*(.*)/\1/p' | head -1)
     fi
     # Preserve both choices for manual recovery if Cloudflare refuses the rollback.
-    (umask 077; printf '%s
-%s
-%s
-%s
-' "$old_mode" "$old_name" "$name" "$old_license" > "$recovery") || return 1
+    (umask 077; printf '%s\n%s\n%s\n%s\n' "$old_mode" "$old_name" "$name" "$old_license" > "$recovery") || return 1
     WARP_KEY_MODE_3XUI=plus; ACTIVE_KEY_NAME_3XUI="$name"
     if apply_warp_plus_key_3xui && warp-cli --accept-tos mode proxy >/dev/null 2>&1 &&
        warp-cli --accept-tos proxy port "$SOCKS_PORT" >/dev/null 2>&1 &&
@@ -1753,8 +1731,7 @@ rekey_awg_core() {
                 echo "  ✗ Откат $c не завершён. Сохранены обе регистрации и резервные копии; повторный перевыпуск заблокирован."
                 log_action "AWG REKEY: $c recovery unresolved; identities and snapshots retained"
             fi
-            REKEY_AWG_DETAILS+="$c: ${failure_reason:-новый профиль не прошёл проверку.}"$'
-'
+            REKEY_AWG_DETAILS+="$c: ${failure_reason:-новый профиль не прошёл проверку.}"$'\n'
             log_action "AWG REKEY FAILURE: $c ${failure_reason:-profile verification failed}"
             ((fail_cnt++))
         fi
@@ -1899,10 +1876,8 @@ awg_adopt_legacy_account() {
 
 # ─── Обёртки для главного меню (один вопрос «Продолжить?») ─────
 rekey_warp_3xui() {
-    is_warp_installed_3xui || { echo -e "
-${RED}WARP (3X-UI) не установлен.${NC}"; read -r -p "Enter..."; return; }
-    echo -e "
-${CYAN}━━━ Сменить WARP IP (3X-UI) ━━━${NC}"
+    is_warp_installed_3xui || { echo -e "\n${RED}WARP (3X-UI) не установлен.${NC}"; read -r -p "Enter..."; return; }
+    echo -e "\n${CYAN}━━━ Сменить WARP IP (3X-UI) ━━━${NC}"
     echo -e "${WHITE}Режим ${CYAN}$(get_mode_text_3xui)${WHITE} сохраняется; Free/WARP+ меняется в меню «WARP+ ключ».${NC}"
     local c; read -r -p "Продолжить? (y/n): " c
     [[ "$c" == "y" ]] || { echo -e "${YELLOW}Отменено.${NC}"; return; }
@@ -1911,10 +1886,8 @@ ${CYAN}━━━ Сменить WARP IP (3X-UI) ━━━${NC}"
 }
 
 rekey_warp_awg() {
-    awg_any_installed || { echo -e "
-${RED}WARP не установлен ни в одном контейнере AmneziaWG.${NC}"; read -r -p "Enter..."; return; }
-    echo -e "
-${CYAN}━━━ Сменить WARP IP (AmneziaWG) ━━━${NC}"
+    awg_any_installed || { echo -e "\n${RED}WARP не установлен ни в одном контейнере AmneziaWG.${NC}"; read -r -p "Enter..."; return; }
+    echo -e "\n${CYAN}━━━ Сменить WARP IP (AmneziaWG) ━━━${NC}"
     echo -e "${WHITE}Режим ${CYAN}$(get_mode_text_awg)${WHITE} сохраняется; перевыпуск для всех контейнеров с WARP.${NC}"
     local c; read -r -p "Продолжить? (y/n): " c
     [[ "$c" == "y" ]] || { echo -e "${YELLOW}Отменено.${NC}"; return; }
@@ -1928,11 +1901,9 @@ rekey_all_menu() {
     has_3xui_mode && is_warp_installed_3xui && avail+="3X-UI "
     has_awg_mode && awg_any_installed && avail+="AmneziaWG"
     if [ -z "$avail" ]; then
-        echo -e "
-${RED}WARP не установлен — сначала п.1.${NC}"; read -r -p "Enter..."; return
+        echo -e "\n${RED}WARP не установлен — сначала п.1.${NC}"; read -r -p "Enter..."; return
     fi
-    echo -e "
-${CYAN}━━━ Сменить WARP IP ━━━${NC}"
+    echo -e "\n${CYAN}━━━ Сменить WARP IP ━━━${NC}"
     echo -e "${WHITE}Будет перевыпущен: ${YELLOW}${avail}${NC}"
     has_3xui_mode && echo -e "  3X-UI:     ${CYAN}$(get_mode_text_3xui)${NC}"
     has_awg_mode  && echo -e "  AmneziaWG: ${CYAN}$(get_mode_text_awg)${NC}"
@@ -2022,19 +1993,12 @@ get_system_stats() {
     uptime_str=$(uptime -p 2>/dev/null || uptime | sed 's/.*up /up /' | sed 's/,.*load.*//')
     cpu_usage=$(awk '/^cpu / {u=$2+$4; t=$2+$3+$4+$5+$6+$7+$8; if(t>0) printf "%.1f", u/t*100; else print "0"}' /proc/stat 2>/dev/null)
     local r=""
-    r+="<b>📊 Системная информация</b>
-
-"
-    r+="<b>Uptime:</b> ${uptime_str}
-"
-    r+="<b>CPU:</b> ${cpu_line} ядер | ${cpu_usage}%
-"
-    r+="<b>Load:</b> ${load_avg}
-"
-    r+="<b>RAM:</b> ${mem_info}
-"
-    r+="<b>Disk /:</b> ${disk_info}
-"
+    r+="<b>📊 Системная информация</b>\n\n"
+    r+="<b>Uptime:</b> ${uptime_str}\n"
+    r+="<b>CPU:</b> ${cpu_line} ядер | ${cpu_usage}%\n"
+    r+="<b>Load:</b> ${load_avg}\n"
+    r+="<b>RAM:</b> ${mem_info}\n"
+    r+="<b>Disk /:</b> ${disk_info}\n"
     echo "$r"
 }
 
@@ -2071,9 +2035,7 @@ get_warp_ip_3xui() {
 }
 
 install_warp_3xui() {
-    clear; echo -e "
-${CYAN}━━━ Установка Cloudflare WARP (3X-UI) ━━━${NC}
-"
+    clear; echo -e "\n${CYAN}━━━ Установка Cloudflare WARP (3X-UI) ━━━${NC}\n"
     if is_warp_installed_3xui; then
         echo -e "${YELLOW}WARP уже установлен.${NC}"; read -p "Enter..."; return
     fi
@@ -2126,8 +2088,7 @@ ${CYAN}━━━ Установка Cloudflare WARP (3X-UI) ━━━${NC}
     local install_err; install_err=$(mktemp)
     apt-get install -y cloudflare-warp > /dev/null 2>"$install_err"
     if ! command -v warp-cli &>/dev/null; then
-        local err_head; err_head=$(head -3 "$install_err" 2>/dev/null | tr '
-' ' ')
+        local err_head; err_head=$(head -3 "$install_err" 2>/dev/null | tr '\n' ' ')
         rm -f "$install_err"
         echo -e "${RED}  ✗ Не удалось установить cloudflare-warp.${NC}"
         [ -n "$err_head" ] && echo -e "${DIM}    apt error: ${err_head}${NC}"
@@ -2182,14 +2143,12 @@ ${CYAN}━━━ Установка Cloudflare WARP (3X-UI) ━━━${NC}
     else
         echo -e "${YELLOW}  ⚠ Подключение не подтверждено.${NC}"
     fi
-    echo -e "
-${WHITE}Настройка 3X-UI: п.${YELLOW}6${WHITE} (JSON, инструкция, порт)${NC}"
+    echo -e "\n${WHITE}Настройка 3X-UI: п.${YELLOW}6${WHITE} (JSON, инструкция, порт)${NC}"
     read -p "Enter..."
 }
 
 start_warp_3xui() {
-    is_warp_installed_3xui || { echo -e "
-${RED}WARP не установлен.${NC}"; read -r -p "Enter..."; return; }
+    is_warp_installed_3xui || { echo -e "\n${RED}WARP не установлен.${NC}"; read -r -p "Enter..."; return; }
     # Сначала намерение, потом действие: автопроверка не должна увидеть промежуточное состояние.
     save_config_val WARP_WANTED_3XUI on
     with_3xui_lock _start_3xui_locked
@@ -2197,10 +2156,8 @@ ${RED}WARP не установлен.${NC}"; read -r -p "Enter..."; return; }
 }
 
 _start_3xui_locked() {
-    if is_warp_running_3xui; then echo -e "
-${YELLOW}Уже подключён.${NC}"; return 0; fi
-    echo -e "
-${YELLOW}Подключение...${NC}"
+    if is_warp_running_3xui; then echo -e "\n${YELLOW}Уже подключён.${NC}"; return 0; fi
+    echo -e "\n${YELLOW}Подключение...${NC}"
     warp-cli --accept-tos mode proxy >/dev/null 2>&1
     warp-cli --accept-tos proxy port "$SOCKS_PORT" >/dev/null 2>&1
     warp-cli --accept-tos connect >/dev/null 2>&1; sleep 3
@@ -2212,28 +2169,22 @@ ${YELLOW}Подключение...${NC}"
 }
 
 stop_warp_3xui() {
-    is_warp_installed_3xui || { echo -e "
-${RED}WARP не установлен.${NC}"; read -r -p "Enter..."; return; }
+    is_warp_installed_3xui || { echo -e "\n${RED}WARP не установлен.${NC}"; read -r -p "Enter..."; return; }
     save_config_val WARP_WANTED_3XUI off
     with_3xui_lock _stop_3xui_locked
     read -r -p "Enter..."
 }
 
 _stop_3xui_locked() {
-    is_warp_running_3xui || { echo -e "
-${YELLOW}Уже отключён.${NC}"; return 0; }
+    is_warp_running_3xui || { echo -e "\n${YELLOW}Уже отключён.${NC}"; return 0; }
     warp-cli --accept-tos disconnect >/dev/null 2>&1
     echo -e "${GREEN}[OK] Отключён. Автопроверка не будет включать его сама.${NC}"; log_action "3XUI STOP (manual)"
 }
 
 change_port_3xui() {
-    is_warp_installed_3xui || { echo -e "
-${RED}WARP не установлен.${NC}"; read -p "Enter..."; return; }
-    echo -e "
-${CYAN}━━━ Изменение порта ━━━${NC}
-"
-    echo -e "${WHITE}Текущий: ${GREEN}${SOCKS_PORT}${NC}
-"
+    is_warp_installed_3xui || { echo -e "\n${RED}WARP не установлен.${NC}"; read -p "Enter..."; return; }
+    echo -e "\n${CYAN}━━━ Изменение порта ━━━${NC}\n"
+    echo -e "${WHITE}Текущий: ${GREEN}${SOCKS_PORT}${NC}\n"
     local np
     while true; do
         read -p "Новый порт (1024-65535): " np
@@ -2242,24 +2193,19 @@ ${CYAN}━━━ Изменение порта ━━━${NC}
     done
     warp-cli --accept-tos proxy port "$np" > /dev/null 2>&1
     save_config_val "SOCKS_PORT" "$np"; SOCKS_PORT="$np"
-    echo -e "
-${GREEN}[OK] Порт: ${np}${NC}
-${YELLOW}Обновите порт в 3X-UI!${NC}"
+    echo -e "\n${GREEN}[OK] Порт: ${np}${NC}\n${YELLOW}Обновите порт в 3X-UI!${NC}"
     log_action "3XUI PORT: ${np}"; read -p "Enter..."
 }
 
 show_3xui_menu() {
     while true; do
         clear
-        echo -e "
-${CYAN}━━━ Настройки SOCKS5 для 3X-UI ━━━${NC}
-"
+        echo -e "\n${CYAN}━━━ Настройки SOCKS5 для 3X-UI ━━━${NC}\n"
         echo -e "  ${WHITE}SOCKS5-прокси:${NC} ${GREEN}127.0.0.1:${SOCKS_PORT}${NC}"
         if is_warp_running_3xui; then
             echo -e "  ${WHITE}WARP IP:${NC}       ${GREEN}$(get_warp_ip_3xui)${NC}"
         fi
-        echo -e "
-  1) 📋 Показать JSON Outbound и Routing"
+        echo -e "\n  1) 📋 Показать JSON Outbound и Routing"
         echo -e "  2) 📖 Пошаговая инструкция для 3X-UI"
         echo -e "  3) 🔧 Изменить порт SOCKS5 (сейчас: ${SOCKS_PORT})"
         echo -e "  0) ⬅️  Назад"
@@ -2275,13 +2221,9 @@ ${CYAN}━━━ Настройки SOCKS5 для 3X-UI ━━━${NC}
 }
 
 show_3xui_json() {
-    clear; echo -e "
-${CYAN}━━━ JSON для 3X-UI ━━━${NC}
-"
-    echo -e "${WHITE}Добавьте в ${YELLOW}Xray Settings → Outbounds${WHITE} (JSON):${NC}
-"
-    echo -e "${GREEN}── 1. Outbound (добавить в массив outbounds) ──${NC}
-"
+    clear; echo -e "\n${CYAN}━━━ JSON для 3X-UI ━━━${NC}\n"
+    echo -e "${WHITE}Добавьте в ${YELLOW}Xray Settings → Outbounds${WHITE} (JSON):${NC}\n"
+    echo -e "${GREEN}── 1. Outbound (добавить в массив outbounds) ──${NC}\n"
     cat <<EOF
 {
   "tag": "warp",
@@ -2297,11 +2239,8 @@ ${CYAN}━━━ JSON для 3X-UI ━━━${NC}
 }
 EOF
 
-    echo -e "
-${GREEN}── 2. Routing Rule (маршруты через WARP) ──${NC}
-"
-    echo -e "${WHITE}Только определённые сайты через WARP:${NC}
-"
+    echo -e "\n${GREEN}── 2. Routing Rule (маршруты через WARP) ──${NC}\n"
+    echo -e "${WHITE}Только определённые сайты через WARP:${NC}\n"
     cat <<EOF
 {
   "outboundTag": "warp",
@@ -2316,9 +2255,7 @@ ${GREEN}── 2. Routing Rule (маршруты через WARP) ──${NC}
 }
 EOF
 
-    echo -e "
-${WHITE}Весь трафик через WARP:${NC}
-"
+    echo -e "\n${WHITE}Весь трафик через WARP:${NC}\n"
     cat <<EOF
 {
   "outboundTag": "warp",
@@ -2326,8 +2263,7 @@ ${WHITE}Весь трафик через WARP:${NC}
 }
 EOF
 
-    echo -e "
-${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "\n${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo -e "  ${WHITE}SOCKS5:${NC}  ${GREEN}127.0.0.1:${SOCKS_PORT}${NC}"
     if is_warp_running_3xui; then
         echo -e "  ${WHITE}WARP IP:${NC} ${GREEN}$(get_warp_ip_3xui)${NC}"
@@ -2337,12 +2273,9 @@ ${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━�
 }
 
 show_3xui_guide() {
-    clear; echo -e "
-${CYAN}━━━ Пошаговая настройка 3X-UI ━━━${NC}
-"
+    clear; echo -e "\n${CYAN}━━━ Пошаговая настройка 3X-UI ━━━${NC}\n"
 
-    echo -e "${YELLOW}═══ ДОБАВЛЕНИЕ OUTBOUND ═══${NC}
-"
+    echo -e "${YELLOW}═══ ДОБАВЛЕНИЕ OUTBOUND ═══${NC}\n"
     echo -e "${YELLOW}Шаг 1.${NC} Откройте панель 3X-UI в браузере"
     echo -e "${YELLOW}Шаг 2.${NC} Перейдите в ${WHITE}Настройки Xray${NC} → ${WHITE}Outbounds${NC}"
     echo -e "${YELLOW}Шаг 3.${NC} Нажмите ${GREEN}+ Добавить Outbound${NC}"
@@ -2357,11 +2290,9 @@ ${CYAN}━━━ Пошаговая настройка 3X-UI ━━━${NC}
     echo -e "  ${CYAN}(пункт 1 основного подменю показывает полный JSON)${NC}"
     echo -e ""
 
-    echo -e "${YELLOW}═══ МАРШРУТИЗАЦИЯ (по желанию) ═══${NC}
-"
+    echo -e "${YELLOW}═══ МАРШРУТИЗАЦИЯ (по желанию) ═══${NC}\n"
     echo -e "  ${DIM}По умолчанию WARP не используется пока нет маршрутизации.${NC}"
-    echo -e "  ${DIM}Добавьте правило, чтобы указать какие сайты идут через WARP:${NC}
-"
+    echo -e "  ${DIM}Добавьте правило, чтобы указать какие сайты идут через WARP:${NC}\n"
     echo -e "${YELLOW}Шаг 5.${NC} Перейдите в ${WHITE}Настройки Xray${NC} → ${WHITE}Routing Rules${NC}"
     echo -e "${YELLOW}Шаг 6.${NC} Нажмите ${GREEN}+ Добавить правило${NC}"
     echo -e "${YELLOW}Шаг 7.${NC} Заполните:"
@@ -2379,14 +2310,12 @@ ${CYAN}━━━ Пошаговая настройка 3X-UI ━━━${NC}
     echo -e "  ${DIM}Можно добавить свои домены или использовать network: tcp,udp для всего трафика.${NC}"
     echo -e ""
 
-    echo -e "${YELLOW}═══ ПРИМЕНЕНИЕ ═══${NC}
-"
+    echo -e "${YELLOW}═══ ПРИМЕНЕНИЕ ═══${NC}\n"
     echo -e "${YELLOW}Шаг 8.${NC} Нажмите ${WHITE}Сохранить${NC}"
     echo -e "${YELLOW}Шаг 9.${NC} Нажмите ${WHITE}Перезапустить Xray${NC} (или в SSH: ${GREEN}x-ui restart${NC})"
     echo -e ""
 
-    echo -e "${YELLOW}═══ ПРОВЕРКА ═══${NC}
-"
+    echo -e "${YELLOW}═══ ПРОВЕРКА ═══${NC}\n"
     echo -e "  1. Подключитесь к VPN через клиент"
     echo -e "  2. Откройте ${CYAN}https://whoer.net${NC} или ${CYAN}https://ifconfig.me${NC}"
     echo -e "  3. Сайты из списка → ${GREEN}IP Cloudflare${NC}"
@@ -2398,9 +2327,7 @@ ${CYAN}━━━ Пошаговая настройка 3X-UI ━━━${NC}
 }
 
 uninstall_3xui() {
-    echo -e "
-${YELLOW}Удаление WARP (3X-UI)...${NC}
-"
+    echo -e "\n${YELLOW}Удаление WARP (3X-UI)...${NC}\n"
     systemctl stop warp-bot 2>/dev/null; systemctl disable warp-bot 2>/dev/null
     rm -f /etc/systemd/system/warp-bot.service; systemctl daemon-reload 2>/dev/null
     [ -f "$BOT_PID_FILE" ] && { kill "$(cat "$BOT_PID_FILE")" 2>/dev/null; rm -f "$BOT_PID_FILE"; }
@@ -2431,8 +2358,7 @@ awg_discover_containers() {
         echo -e "${RED}Docker не отвечает: список контейнеров не получен.${NC}"
         return 2
     fi
-    mapfile -t AWG_ALL_CONTAINERS < <(printf '%s
-' "$names" | grep -E '^amnezia-awg[0-9]*$' || true)
+    mapfile -t AWG_ALL_CONTAINERS < <(printf '%s\n' "$names" | grep -E '^amnezia-awg[0-9]*$' || true)
     if [ ${#AWG_ALL_CONTAINERS[@]} -eq 0 ]; then
         echo -e "${RED}Контейнеры amnezia-awg / amnezia-awg2 не найдены.${NC}"
         return 1
@@ -2459,23 +2385,19 @@ awg_select_container() {
         awg_load_container_data
         return 0
     fi
-    echo -e "
-${CYAN}Выберите контейнер:${NC}
-"
+    echo -e "\n${CYAN}Выберите контейнер:${NC}\n"
     local i=1
     for c in "${AWG_ALL_CONTAINERS[@]}"; do
         local warp_status="нет"
         docker exec "$c" sh -c "[ -f '/opt/warp/warp.conf' ]" 2>/dev/null && warp_status="да"
         local clients="0"
-        clients=$(docker exec "$c" sh -c "cat /opt/warp/clients.list 2>/dev/null | grep -c '.' || true" 2>/dev/null | tr -d '\r
-')
+        clients=$(docker exec "$c" sh -c "cat /opt/warp/clients.list 2>/dev/null | grep -c '.' || true" 2>/dev/null | tr -d '\r\n')
         local mark=""
         [ "$c" = "${CONTAINER:-}" ] && mark=" *"
         echo -e "  ${GREEN}$i)${NC} $c  (WARP: $warp_status, клиентов: $clients)${mark}"
         ((i++))
     done
-    echo -e "
-  ${DIM}* = текущий${NC}"
+    echo -e "\n  ${DIM}* = текущий${NC}"
     echo -e "  ${DIM}0) Отмена${NC}"
     echo ""
     while true; do
@@ -2524,8 +2446,7 @@ awg_detect_warp_exit_ip() {
     AWG_WARP_EXIT_IP=""
     if docker exec "$CONTAINER" sh -c "ip addr show warp >/dev/null 2>&1" 2>/dev/null; then
         AWG_WARP_EXIT_IP=$(docker exec "$CONTAINER" sh -c \
-            "curl -4 -s --interface warp --connect-timeout 3 --max-time 5 https://ifconfig.me 2>/dev/null || true" | tr -d '\r
-')
+            "curl -4 -s --interface warp --connect-timeout 3 --max-time 5 https://ifconfig.me 2>/dev/null || true" | tr -d '\r\n')
     fi
 }
 
@@ -2608,8 +2529,7 @@ awg_ensure_account() {
         fi
         echo -e "${YELLOW}Регистрация WARP через wgcf...${NC}"
         # printf закрывает ввод после одной строки: `yes |` под pipefail давал rc=141.
-        (cd "$WGCF_DIR" && printf 'y
-' | "$WGCF_BIN" register >/dev/null 2>"$errf")
+        (cd "$WGCF_DIR" && printf 'y\n' | "$WGCF_BIN" register >/dev/null 2>"$errf")
         if [ -f "$WGCF_ACCOUNT" ]; then
             date +%s > "$WARP_DIR/.wgcf-last-register" 2>/dev/null || true
             rm -f "$errf"
@@ -2774,8 +2694,7 @@ ip link show warp >/dev/null
 kind
 UP
     ) || return 1
-    AWG_WARP_KIND=${out##*$'
-'}
+    AWG_WARP_KIND=${out##*$'\n'}
     if [ "$AWG_WARP_KIND" != wireguard ]; then
         log_action "AWG: ${CONTAINER} — WARP поднят не на стандартном WireGuard (тип ${AWG_WARP_KIND:-?}): стандартные инструменты недоступны или не справились"
     fi
@@ -2982,21 +2901,13 @@ awg_import_legacy_snapshot() {
     [ ! -f "$snap/ready" ] || return 0
     list=$(docker exec "$c" sh -c "cd '$AWG_LEGACY_SNAP' 2>/dev/null && [ -f ready ] && ls" 2>/dev/null) || return 0
     rm -rf "$snap" && mkdir -p "$snap" && chmod 700 "${snap%/*}" "$snap" || return 1
-    if [[ $'
-'"$list"$'
-' == *$'
-'warp$'
-'* ]]; then
+    if [[ $'\n'"$list"$'\n' == *$'\n'warp$'\n'* ]]; then
         if ! docker exec "$c" tar -C "$AWG_LEGACY_SNAP" -cf - warp > "$snap/warp.tar" 2>/dev/null || ! chmod 600 "$snap/warp.tar"; then
             rm -rf "$snap"; return 1
         fi
     fi
     for f in was-up recovery-required; do
-        [[ $'
-'"$list"$'
-' != *$'
-'"$f"$'
-'* ]] || touch "$snap/$f"
+        [[ $'\n'"$list"$'\n' != *$'\n'"$f"$'\n'* ]] || touch "$snap/$f"
     done
     touch "$snap/ready"
     docker exec "$c" rm -rf "$AWG_LEGACY_SNAP" >/dev/null 2>&1 || true
@@ -3043,8 +2954,7 @@ awg_shared_key_detected() {
     [ ${#AWG_ALL_CONTAINERS[@]} -ge 2 ] || return 1
     local c k seen=" "
     for c in "${AWG_ALL_CONTAINERS[@]}"; do
-        k=$(docker exec "$c" sh -c "[ ! -f '$AWG_WARP_DIR/disabled' ] || exit 0; k=\$(sed -n 's/^PrivateKey = //p' '$AWG_WARP_CONF' 2>/dev/null | head -1); [ -z \"\$k\" ] || printf '%s' \"\$k\" | sha256sum | cut -c1-32" 2>/dev/null | tr -d '\r
-')
+        k=$(docker exec "$c" sh -c "[ ! -f '$AWG_WARP_DIR/disabled' ] || exit 0; k=\$(sed -n 's/^PrivateKey = //p' '$AWG_WARP_CONF' 2>/dev/null | head -1); [ -z \"\$k\" ] || printf '%s' \"\$k\" | sha256sum | cut -c1-32" 2>/dev/null | tr -d '\r\n')
         [ -n "$k" ] || continue
         case "$seen" in
             *" $k "*) AWG_SHARED_KEY_DUPES+=("$c") ;;
@@ -3144,9 +3054,7 @@ uninstall_awg_locked() {
         echo "Удаление остановлено: сначала завершите восстановление AmneziaWG. Данные сохранены."
         return 1
     done
-    echo -e "
-${YELLOW}Удаление WARP (AmneziaWG)...${NC}
-"
+    echo -e "\n${YELLOW}Удаление WARP (AmneziaWG)...${NC}\n"
 
     local saved_container="${CONTAINER:-}"
     if [ "$force_all" = "all" ]; then
@@ -3287,8 +3195,7 @@ awg_resolve_selected_ips() {
 awg_save_clients() {
     awg_validate_client_keys || return 1
     local content="" e
-    for e in "${AWG_SELECTED_KEYS[@]}"; do content+="${e}"$'
-'; done
+    for e in "${AWG_SELECTED_KEYS[@]}"; do content+="${e}"$'\n'; done
     docker exec -i "$CONTAINER" sh -s -- "$AWG_WARP_DIR" "$AWG_WARP_CLIENTS" "$content" <<'CLIENTS'
 set -e
 mkdir -p "$1"
@@ -3423,14 +3330,12 @@ awg_toggle_clients_ssh() {
     awg_select_container || return
     awg_parse_clients_table
     if ! awg_load_clients; then
-        echo -e "
-  ${RED}Не удалось прочитать клиентов контейнера.${NC}"
+        echo -e "\n  ${RED}Не удалось прочитать клиентов контейнера.${NC}"
         read -p "Enter..."; return
     fi
 
     if [ ${#AWG_CLIENT_IPS[@]} -eq 0 ]; then
-        echo -e "
-  ${RED}Нет клиентов в конфиге VPN.${NC}"
+        echo -e "\n  ${RED}Нет клиентов в конфиге VPN.${NC}"
         read -p "Enter..."; return
     fi
 
@@ -3443,11 +3348,9 @@ awg_toggle_clients_ssh() {
 
     while true; do
         local pending_set=" ${pending[*]+"${pending[*]}"} "
-        clear; echo -e "
-${CYAN}━━━ Управление клиентами WARP ━━━${NC}"
+        clear; echo -e "\n${CYAN}━━━ Управление клиентами WARP ━━━${NC}"
         [ ${#AWG_ALL_CONTAINERS[@]} -gt 1 ] && echo -e "  ${DIM}Контейнер: ${CONTAINER}${NC}"
-        echo -e "  ${DIM}Нажмите номер чтобы вкл/выкл WARP для клиента${NC}
-"
+        echo -e "  ${DIM}Нажмите номер чтобы вкл/выкл WARP для клиента${NC}\n"
 
         local warp_count=0
         for i in "${!AWG_CLIENT_IPS[@]}"; do
@@ -3476,8 +3379,7 @@ ${CYAN}━━━ Управление клиентами WARP ━━━${NC}"
             none)
                 pending=() ;;
             ok)
-                echo -e "
-${YELLOW}  Применяю правила...${NC}"
+                echo -e "\n${YELLOW}  Применяю правила...${NC}"
                 if ! awg_commit_clients "$CONTAINER" "${pending[@]+"${pending[@]}"}"; then
                     echo -e "${RED}  Не удалось применить выбор. Проверьте диагностику и результат отката.${NC}"
                     read -r -p "  Enter..."; return 1
@@ -3515,8 +3417,7 @@ awg_cleanup_rules() {
     docker exec -i "$CONTAINER" sh -s <<'CLEAN_RULES'
 set -e
 rules=$(ip -4 rule show)
-priorities=$(printf '%s
-' "$rules" | awk '/lookup 100/ {gsub(/:/,"",$1); print $1}')
+priorities=$(printf '%s\n' "$rules" | awk '/lookup 100/ {gsub(/:/,"",$1); print $1}')
 for pr in $priorities; do ip -4 rule del priority "$pr"; done
 nat_rules=$(iptables -t nat -S POSTROUTING)
 while IFS= read -r line; do
@@ -3542,8 +3443,7 @@ $mangle_rules
 MANGLE_RULES
 # Flushing a nonexistent FIB table returns 2; distinguish it from an actual failure.
 routes=$(ip -N -4 route show table all)
-if printf '%s
-' "$routes" | grep -qE '(^| )table 100( |$)'; then ip -4 route flush table 100; fi
+if printf '%s\n' "$routes" | grep -qE '(^| )table 100( |$)'; then ip -4 route flush table 100; fi
 CLEAN_RULES
 }
 
@@ -3620,43 +3520,22 @@ awg_patch_start_sh() {
     [ -n "${AWG_START_SH:-}" ] || return 1
     local warp_block cands
     cands=$(awg_vpn_conf_candidates "$CONTAINER")
-    warp_block="${AWG_MARKER_BEGIN}"$'
-'"${AWG_BLOCK_TAG}"$'
-'"("$'
-'"  flock -x 9 || exit 1"$'
-'
-    warp_block+="if [ -f '${AWG_WARP_CONF}' ] && [ ! -f '${AWG_WARP_DIR}/disabled' ]; then"$'
-'
-    warp_block+="  ip link show warp >/dev/null 2>&1 || env PATH=${AWG_WARP_TOOLS_DIR}/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin wg-quick up '${AWG_WARP_CONF}' 9>&-"$'
-'
-    warp_block+="  if ip link show warp >/dev/null 2>&1; then"$'
-'
-    warp_block+="    ip route replace default dev warp table 100"$'
-'
-    warp_block+="    ip rule show | grep -q 'oif warp.*lookup 100' || ip rule add oif warp table 100 priority 90"$'
-'
-    warp_block+="    for conf in ${cands}; do [ -f \"\$conf\" ] && break; done"$'
-'
-    warp_block+="    ips=\$(awk -v list='${AWG_WARP_CLIENTS}' '${AWG_CLIENTS_AWK}' \"\$conf\" 2>/dev/null)"$'
-'
-    warp_block+="    [ -z \"\$ips\" ] || iptables -t mangle -C FORWARD -o warp -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || iptables -t mangle -A FORWARD -o warp -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"$'
-'
-    warp_block+="    prio=100"$'
-'
-    warp_block+="    for ip in \$ips; do"$'
-'
-    warp_block+="      ip rule show | grep -q \"from \${ip%/32} .*lookup 100\" || ip rule add from \"\$ip\" table 100 priority \"\$prio\""$'
-'
-    warp_block+="      iptables -t nat -C POSTROUTING -s \"\$ip\" -o warp -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -s \"\$ip\" -o warp -j MASQUERADE"$'
-'
-    warp_block+="      prio=\$((prio + 1))"$'
-'
-    warp_block+="    done"$'
-'
-    warp_block+="  fi"$'
-'"fi"$'
-'") 9>/tmp/gowarp-runtime.lock"$'
-'"${AWG_MARKER_END}"
+    warp_block="${AWG_MARKER_BEGIN}"$'\n'"${AWG_BLOCK_TAG}"$'\n'"("$'\n'"  flock -x 9 || exit 1"$'\n'
+    warp_block+="if [ -f '${AWG_WARP_CONF}' ] && [ ! -f '${AWG_WARP_DIR}/disabled' ]; then"$'\n'
+    warp_block+="  ip link show warp >/dev/null 2>&1 || env PATH=${AWG_WARP_TOOLS_DIR}/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin wg-quick up '${AWG_WARP_CONF}' 9>&-"$'\n'
+    warp_block+="  if ip link show warp >/dev/null 2>&1; then"$'\n'
+    warp_block+="    ip route replace default dev warp table 100"$'\n'
+    warp_block+="    ip rule show | grep -q 'oif warp.*lookup 100' || ip rule add oif warp table 100 priority 90"$'\n'
+    warp_block+="    for conf in ${cands}; do [ -f \"\$conf\" ] && break; done"$'\n'
+    warp_block+="    ips=\$(awk -v list='${AWG_WARP_CLIENTS}' '${AWG_CLIENTS_AWK}' \"\$conf\" 2>/dev/null)"$'\n'
+    warp_block+="    [ -z \"\$ips\" ] || iptables -t mangle -C FORWARD -o warp -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || iptables -t mangle -A FORWARD -o warp -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu"$'\n'
+    warp_block+="    prio=100"$'\n'
+    warp_block+="    for ip in \$ips; do"$'\n'
+    warp_block+="      ip rule show | grep -q \"from \${ip%/32} .*lookup 100\" || ip rule add from \"\$ip\" table 100 priority \"\$prio\""$'\n'
+    warp_block+="      iptables -t nat -C POSTROUTING -s \"\$ip\" -o warp -j MASQUERADE 2>/dev/null || iptables -t nat -I POSTROUTING 1 -s \"\$ip\" -o warp -j MASQUERADE"$'\n'
+    warp_block+="      prio=\$((prio + 1))"$'\n'
+    warp_block+="    done"$'\n'
+    warp_block+="  fi"$'\n'"fi"$'\n'") 9>/tmp/gowarp-runtime.lock"$'\n'"${AWG_MARKER_END}"
 
     # Build and validate beside the original; a failed write must leave it intact.
     # Блок передаётся через окружение: awk -v развернул бы обратные косые в нём.
@@ -3972,8 +3851,7 @@ bot_state_set() {
     if [ -f "$WARP_BOT_STATE" ]; then
         awk -F'|' -v c="$chat_id" -v u="$user_id" '!($1==c && $2==u)' "$WARP_BOT_STATE" > "$tmp" || { rm -f "$tmp"; return 1; }
     fi
-    if ! printf '%s|%s|%s|%s
-' "$chat_id" "$user_id" "$state" "$extra" >> "$tmp" ||
+    if ! printf '%s|%s|%s|%s\n' "$chat_id" "$user_id" "$state" "$extra" >> "$tmp" ||
        ! chmod 600 "$tmp" || ! mv "$tmp" "$WARP_BOT_STATE"; then rm -f "$tmp"; return 1; fi
 }
 
@@ -4000,8 +3878,7 @@ bot_state_clear() {
 # префикс → bruteforce ~10^9. Берём 16 hex (64 бита) из /dev/urandom.
 make_callback_nonce() {
     if [ -r /dev/urandom ]; then
-        head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' 
-'
+        head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n'
     else
         # Запасной вариант, если /dev/urandom недоступен (контейнер?)
         printf '%s%s%s' "$RANDOM" "$RANDOM" "$RANDOM"
@@ -4038,28 +3915,20 @@ bot_main_menu() {
     ws=$(get_warp_status)
     is_warp_running && wip=" | WARP IP: $(get_warp_ip)"
     if has_3xui_mode; then
-        extra+="
-🌐 3X-UI: <b>$(get_mode_text_3xui)</b>"
-        extra+="
-SOCKS5: <code>127.0.0.1:${SOCKS_PORT}</code>"
+        extra+="\n🌐 3X-UI: <b>$(get_mode_text_3xui)</b>"
+        extra+="\nSOCKS5: <code>127.0.0.1:${SOCKS_PORT}</code>"
     fi
     if has_awg_mode; then
-        extra+="
-📦 AmneziaWG: <b>$(get_mode_text_awg)</b>"
+        extra+="\n📦 AmneziaWG: <b>$(get_mode_text_awg)</b>"
         awg_discover_containers 2>/dev/null
         for _c in "${AWG_ALL_CONTAINERS[@]}"; do
-            extra+="
-   • <code>${_c}</code>"
+            extra+="\n   • <code>${_c}</code>"
         done
     fi
     local mode_label="3X-UI"
     [ "$MODE" = "amnezia" ] && mode_label="AmneziaWG"
     [ "$MODE" = "both" ] && mode_label="3X-UI + AWG"
-    local text="<b>WARP Manager v${WARP_VERSION}</b> (${mode_label})
-Сервер: <code>${MY_IP:-N/A}</code>
-Статус: <b>${ws}</b>${wip}${extra}
-
-Выберите:"
+    local text="<b>WARP Manager v${WARP_VERSION}</b> (${mode_label})\nСервер: <code>${MY_IP:-N/A}</code>\nСтатус: <b>${ws}</b>${wip}${extra}\n\nВыберите:"
     local kbd; kbd=$(kbd_main)
     if [ -n "$msg_id" ]; then
         tg_edit "$chat_id" "$msg_id" "$text" "$kbd"
@@ -4080,10 +3949,7 @@ bot_show_clients() {
     selected=" ${AWG_SELECTED_KEYS[*]} "
     local n=0
     for i in "${!AWG_CLIENT_KEYS[@]}"; do [[ "$selected" != *" ${AWG_CLIENT_KEYS[$i]} "* ]] || n=$((n + 1)); done
-    text="<b>Клиенты WARP</b> — <code>${CONTAINER}</code>
-(${n} из ${#AWG_CLIENT_IPS[@]})
-
-"
+    text="<b>Клиенты WARP</b> — <code>${CONTAINER}</code>\n(${n} из ${#AWG_CLIENT_IPS[@]})\n\n"
     for i in "${!AWG_CLIENT_IPS[@]}"; do
         name=$(awg_get_name "${AWG_CLIENT_IPS[$i]}"); label="${name:-${AWG_CLIENT_IPS[$i]}}"; desired=1
         if [[ "$selected" == *" ${AWG_CLIENT_KEYS[$i]} "* ]]; then label="✅ $label"; desired=0; else label="☐ $label"; fi
@@ -4092,8 +3958,7 @@ bot_show_clients() {
             tg_edit "$chat_id" "$msg_id" "Имя контейнера слишком длинное для кнопок Telegram. Используйте CLI." "$(kbd_back)"; return
         fi
         rows=$(jq -cn --argjson r "$rows" --arg t "$label" --arg c "$button" '$r+[[{text:$t,callback_data:$c}]]')
-        text+="$(jq -rn --arg t "$label" '$t|@html')
-"
+        text+="$(jq -rn --arg t "$label" '$t|@html')\n"
     done
     rows=$(jq -cn --argjson r "$rows" --arg a "ct:$CONTAINER:all" --arg n "ct:$CONTAINER:none" '$r+[[{text:"Все",callback_data:$a},{text:"Никого",callback_data:$n}],[{text:"Контейнеры",callback_data:"cl"},{text:"Меню",callback_data:"m"}]]')
     tg_edit "$chat_id" "$msg_id" "$text" "$rows"
@@ -4115,9 +3980,7 @@ bot_handle_callback() {
     # Если флоу секретный (add-key) — отвергаем callback в группе
     if [ "$data" = "k_add" ]; then
         if [ -n "$user_id" ] && [ "$chat_id" != "$user_id" ]; then
-            tg_edit "$chat_id" "$msg_id" "⛔ <b>Добавление ключа только в private-чате</b>
-
-Откройте бота в личке и пришлите /start." "$(kbd_keys_back)"
+            tg_edit "$chat_id" "$msg_id" "⛔ <b>Добавление ключа только в private-чате</b>\n\nОткройте бота в личке и пришлите /start." "$(kbd_keys_back)"
             log_action "BOT KEY ADD callback: rejected, chat=${chat_id} user=${user_id} (group)"
             return
         fi
@@ -4129,40 +3992,27 @@ bot_handle_callback() {
         st)
             local ws wip="" extra=""
             ws=$(get_warp_status)
-            is_warp_running && wip="
-WARP IP: <code>$(get_warp_ip)</code>"
+            is_warp_running && wip="\nWARP IP: <code>$(get_warp_ip)</code>"
             if has_3xui_mode; then
-                extra+="
-SOCKS5: <code>127.0.0.1:${SOCKS_PORT}</code>"
+                extra+="\nSOCKS5: <code>127.0.0.1:${SOCKS_PORT}</code>"
                 local raw; raw=$(warp-cli --accept-tos status 2>/dev/null | head -3)
-                [ -n "$raw" ] && extra+="
-
-<pre>${raw}</pre>"
+                [ -n "$raw" ] && extra+="\n\n<pre>${raw}</pre>"
             fi
             if has_awg_mode; then
                 awg_discover_containers 2>/dev/null
                 for _c in "${AWG_ALL_CONTAINERS[@]}"; do
                     local _w="☐"
                     docker exec "$_c" sh -c "ip addr show warp >/dev/null 2>&1" 2>/dev/null && _w="✅"
-                    local _cn; _cn=$(docker exec "$_c" sh -c "cat /opt/warp/clients.list 2>/dev/null | grep -c '.' || true" 2>/dev/null | tr -d '\r
-')
-                    extra+="
-📦 <code>${_c}</code> ${_w} (клиентов: ${_cn})"
+                    local _cn; _cn=$(docker exec "$_c" sh -c "cat /opt/warp/clients.list 2>/dev/null | grep -c '.' || true" 2>/dev/null | tr -d '\r\n')
+                    extra+="\n📦 <code>${_c}</code> ${_w} (клиентов: ${_cn})"
                 done
             fi
-            tg_edit "$chat_id" "$msg_id" "📊 <b>Статус WARP</b>
-
-Статус: <b>${ws}</b>
-Сервер: <code>${MY_IP:-N/A}</code>${wip}${extra}" "$(kbd_back)" ;;
+            tg_edit "$chat_id" "$msg_id" "📊 <b>Статус WARP</b>\n\nСтатус: <b>${ws}</b>\nСервер: <code>${MY_IP:-N/A}</code>${wip}${extra}" "$(kbd_back)" ;;
 
         ip)
             local wip="N/A"; is_warp_running && wip=$(get_warp_ip)
-            local t="🌐 <b>IP адреса</b>
-
-<b>Реальный:</b> <code>${MY_IP:-N/A}</code>
-<b>WARP:</b> <code>${wip}</code>"
-            if has_3xui_mode; then t+="
-<b>SOCKS5:</b> <code>127.0.0.1:${SOCKS_PORT}</code>"; fi
+            local t="🌐 <b>IP адреса</b>\n\n<b>Реальный:</b> <code>${MY_IP:-N/A}</code>\n<b>WARP:</b> <code>${wip}</code>"
+            if has_3xui_mode; then t+="\n<b>SOCKS5:</b> <code>127.0.0.1:${SOCKS_PORT}</code>"; fi
             tg_edit "$chat_id" "$msg_id" "$t" "$(kbd_back)" ;;
 
         on)
@@ -4172,20 +4022,14 @@ SOCKS5: <code>127.0.0.1:${SOCKS_PORT}</code>"
                 save_config_val WARP_WANTED_3XUI on
                 with_3xui_lock _start_3xui_locked >/dev/null 2>&1
                 if is_warp_running_3xui; then
-                    result+="✅ 3X-UI: $(get_warp_ip_3xui)
-"; log_action "BOT 3XUI ON"
-                else result+="❌ 3X-UI: ошибка
-"; fi
+                    result+="✅ 3X-UI: $(get_warp_ip_3xui)\n"; log_action "BOT 3XUI ON"
+                else result+="❌ 3X-UI: ошибка\n"; fi
             fi
             if has_awg_mode; then
-                if awg_set_running on >/dev/null 2>&1; then result+="✅ AmneziaWG запущен
-"; else result+="⚠️ Не все контейнеры запущены
-"; fi
+                if awg_set_running on >/dev/null 2>&1; then result+="✅ AmneziaWG запущен\n"; else result+="⚠️ Не все контейнеры запущены\n"; fi
             fi
             [ -z "$result" ] && result="❌ WARP не установлен."
-            tg_edit "$chat_id" "$msg_id" "<b>Запуск WARP</b>
-
-${result}" "$(kbd_back)" ;;
+            tg_edit "$chat_id" "$msg_id" "<b>Запуск WARP</b>\n\n${result}" "$(kbd_back)" ;;
 
         off)
             local result=""
@@ -4193,27 +4037,20 @@ ${result}" "$(kbd_back)" ;;
                 save_config_val WARP_WANTED_3XUI off
                 if is_warp_running_3xui 2>/dev/null; then
                     with_3xui_lock _stop_3xui_locked >/dev/null 2>&1
-                    result+="⏹ 3X-UI отключён
-"; log_action "BOT 3XUI OFF"
+                    result+="⏹ 3X-UI отключён\n"; log_action "BOT 3XUI OFF"
                 fi
             fi
             if has_awg_mode; then
-                if awg_set_running off >/dev/null 2>&1; then result+="⏹ AmneziaWG остановлен
-"; else result+="⚠️ Не все контейнеры остановлены
-"; fi
+                if awg_set_running off >/dev/null 2>&1; then result+="⏹ AmneziaWG остановлен\n"; else result+="⚠️ Не все контейнеры остановлены\n"; fi
             fi
             [ -z "$result" ] && result="ℹ️ Уже отключён."
-            tg_edit "$chat_id" "$msg_id" "<b>Остановка WARP</b>
-
-${result}" "$(kbd_back)" ;;
+            tg_edit "$chat_id" "$msg_id" "<b>Остановка WARP</b>\n\n${result}" "$(kbd_back)" ;;
 
         rk)
             # P0.4 fix: state хранит nonce:ts для expiry-проверки
             local nonce; nonce=$(make_callback_nonce)
             bot_state_set "$chat_id" "confirm_rekey" "${nonce}:$(date +%s)" "$user_id"
-            tg_edit "$chat_id" "$msg_id" "🔑 <b>Перевыпуск ключа</b>
-
-Продолжить? (действительно ${NONCE_TTL_SEC} сек)" "$(kbd_rekey_confirm "$nonce")" ;;
+            tg_edit "$chat_id" "$msg_id" "🔑 <b>Перевыпуск ключа</b>\n\nПродолжить? (действительно ${NONCE_TTL_SEC} сек)" "$(kbd_rekey_confirm "$nonce")" ;;
 
         rk_y|rk_y:*)
             local nonce="${data#rk_y:}"
@@ -4232,42 +4069,23 @@ ${result}" "$(kbd_back)" ;;
             local result=""
             if has_3xui_mode; then
                 if rekey_3xui_core >/dev/null 2>&1; then
-                    result+="✅ 3X-UI: перевыпуск завершён.
-"
+                    result+="✅ 3X-UI: перевыпуск завершён.\n"
                 else
-                    result+="⚠️ 3X-UI: перевыпуск не завершён.
-"
+                    result+="⚠️ 3X-UI: перевыпуск не завершён.\n"
                 fi
             fi
             if has_awg_mode; then
                 if rekey_awg_core >/dev/null 2>&1; then
-                    result+="✅ AmneziaWG: перевыпуск завершён.
-"
+                    result+="✅ AmneziaWG: перевыпуск завершён.\n"
                 else
-                    result+="⚠️ AmneziaWG: перевыпуск не завершён.
-${REKEY_AWG_DETAILS:-Проверьте диагностику.}
-"
+                    result+="⚠️ AmneziaWG: перевыпуск не завершён.\n${REKEY_AWG_DETAILS:-Проверьте диагностику.}\n"
                 fi
             fi
-            tg_edit "$chat_id" "$msg_id" "🔑 <b>Перевыпуск ключа</b>
-
-${result}" "$(kbd_back)" ;;
+            tg_edit "$chat_id" "$msg_id" "🔑 <b>Перевыпуск ключа</b>\n\n${result}" "$(kbd_back)" ;;
 
         js)
             if has_3xui_mode; then
-                local t="📋 <b>Конфигурация для 3X-UI</b>
-
-<b>Outbound:</b>
-<pre>{
-  \"tag\": \"warp\",
-  \"protocol\": \"socks\",
-  \"settings\": {
-    \"servers\": [{\"address\": \"127.0.0.1\", \"port\": ${SOCKS_PORT}}]
-  }
-}</pre>
-
-<b>Routing:</b>
-<pre>{\"outboundTag\": \"warp\", \"domain\": [\"geosite:openai\",\"geosite:netflix\"]}</pre>"
+                local t="📋 <b>Конфигурация для 3X-UI</b>\n\n<b>Outbound:</b>\n<pre>{\n  \"tag\": \"warp\",\n  \"protocol\": \"socks\",\n  \"settings\": {\n    \"servers\": [{\"address\": \"127.0.0.1\", \"port\": ${SOCKS_PORT}}]\n  }\n}</pre>\n\n<b>Routing:</b>\n<pre>{\"outboundTag\": \"warp\", \"domain\": [\"geosite:openai\",\"geosite:netflix\"]}</pre>"
                 tg_edit "$chat_id" "$msg_id" "$t" "$(kbd_back)"
             else
                 tg_edit "$chat_id" "$msg_id" "ℹ️ JSON не требуется для AmneziaWG." "$(kbd_back)"
@@ -4348,72 +4166,43 @@ ${result}" "$(kbd_back)" ;;
                 tg_edit "$chat_id" "$msg_id" "🔄 Перезапуск ${cn}..." ""
                 docker restart "$cn" >/dev/null 2>&1; sleep 5
                 if docker exec "$cn" sh -c "true" 2>/dev/null; then
-                    result+="✅ ${cn} перезапущен
-"
+                    result+="✅ ${cn} перезапущен\n"
                 else
-                    result+="⚠️ ${cn} не отвечает
-"
+                    result+="⚠️ ${cn} не отвечает\n"
                 fi
             done
-            tg_edit "$chat_id" "$msg_id" "🔄 <b>Перезапуск контейнеров</b>
-
-${result}" "$(kbd_back)"
+            tg_edit "$chat_id" "$msg_id" "🔄 <b>Перезапуск контейнеров</b>\n\n${result}" "$(kbd_back)"
             log_action "BOT AWG RESTART: ${#AWG_ALL_CONTAINERS[@]} containers" ;;
 
         sys)
             local s; s=$(get_system_stats)
             local ws; ws=$(get_warp_status)
-            s+="
-<b>WARP:</b> ${ws}"
-            s+="
-<b>Режим:</b> ${MODE}"
-            if has_3xui_mode; then s+="
-<b>SOCKS5:</b> 127.0.0.1:${SOCKS_PORT}"; fi
+            s+="\n<b>WARP:</b> ${ws}"
+            s+="\n<b>Режим:</b> ${MODE}"
+            if has_3xui_mode; then s+="\n<b>SOCKS5:</b> 127.0.0.1:${SOCKS_PORT}"; fi
             if has_awg_mode; then
                 awg_discover_containers 2>/dev/null
                 for _c in "${AWG_ALL_CONTAINERS[@]}"; do
-                    s+="
-<b>📦</b> ${_c}"
+                    s+="\n<b>📦</b> ${_c}"
                 done
             fi
             tg_edit "$chat_id" "$msg_id" "$s" "$(kbd_back)" ;;
 
         promo)
-            local pt="<b>🏢 Хостинг со скидкой до -60%</b>
-
-<b>🌍 РФ и Европа</b>
-👉 https://t.me/centhost_bot?start=r_8126922538
-
-<code>OFF60</code> — 60% скидка
-<code>Honest VPN</code> — +20% к балансу (3мес)
-<code>Honest VPN</code> — +15% к балансу (6мес)
-<code>Honest VPN</code> — +5% к балансу (12мес)
-
-<b>🇧🇾 Беларусь</b>
-👉 https://serv.host/?from=18028
-<code>OFF60</code> — 60% скидка"
+            local pt="<b>🏢 Хостинг со скидкой до -60%</b>\n\n<b>🌍 РФ и Европа</b>\n👉 https://vk.cc/ct29NQ\n\n<code>OFF60</code> — 60% скидка\n<code>antenka20</code> — +20% к балансу (3мес)\n<code>antenka6</code> — +15% к балансу (6мес)\n<code>antenka12</code> — +5% к балансу (12мес)\n\n<b>🇧🇾 Беларусь</b>\n👉 https://vk.cc/cUxAhj\n<code>OFF60</code> — 60% скидка"
             tg_edit "$chat_id" "$msg_id" "$pt" "$(kbd_back)" ;;
 
         # ═══════ WARP+ keys ═══════
         keys)
             local cnt; cnt=$(keys_count)
-            local body="<b>🛡 WARP+ ключи</b>
-
-Сохранено ключей: <b>${cnt}</b>
-Кнопка с ключом применяет его после подтверждения."
-            has_3xui_mode && body+="
-Режим 3X-UI: <b>$(get_mode_text_3xui)</b>"
-            has_awg_mode  && body+="
-Режим AmneziaWG: <b>$(get_mode_text_awg)</b>"
-            body+="
-
-Выберите действие:"
+            local body="<b>🛡 WARP+ ключи</b>\n\nСохранено ключей: <b>${cnt}</b>\nКнопка с ключом применяет его после подтверждения."
+            has_3xui_mode && body+="\nРежим 3X-UI: <b>$(get_mode_text_3xui)</b>"
+            has_awg_mode  && body+="\nРежим AmneziaWG: <b>$(get_mode_text_awg)</b>"
+            body+="\n\nВыберите действие:"
             tg_edit "$chat_id" "$msg_id" "$body" "$(kbd_keys_main)" ;;
 
         k_list)
-            local text="<b>📋 Список WARP+ ключей</b>
-
-"
+            local text="<b>📋 Список WARP+ ключей</b>\n\n"
             local cnt; cnt=$(keys_count)
             if [ "$cnt" -eq 0 ]; then
                 text+="<i>Нет сохранённых ключей.</i>"
@@ -4423,11 +4212,7 @@ ${result}" "$(kbd_back)"
                     local marks=""
                     [ "$ACTIVE_KEY_NAME_3XUI" = "$n" ] && marks+=" [3X-UI⭐]"
                     [ "$ACTIVE_KEY_NAME_AWG"  = "$n" ] && marks+=" [AWG⭐]"
-                    text+="• <b>${n}</b>${marks}
-  <code>$(mask_key "$k")</code>
-  <i>${ts}</i>
-
-"
+                    text+="• <b>${n}</b>${marks}\n  <code>$(mask_key "$k")</code>\n  <i>${ts}</i>\n\n"
                 done < "$WARP_KEYS"
             fi
             tg_edit "$chat_id" "$msg_id" "$text" "$(kbd_keys_back)" ;;
@@ -4437,14 +4222,11 @@ ${result}" "$(kbd_back)"
             tg_edit "$chat_id" "$msg_id" "Пришлите ключ WARP+ целиком. Имя создастся автоматически; сообщение с ключом будет удалено. Отмена: /cancel." "$(kbd_keys_back)" ;;
 
         k_check)
-            local result="Проверка трафика WARP:
-" c
-            has_3xui_mode && result+="3X-UI: $(verify_warp_plus_3xui || echo 'нет ответа')
-"
+            local result="Проверка трафика WARP:\n" c
+            has_3xui_mode && result+="3X-UI: $(verify_warp_plus_3xui || echo 'нет ответа')\n"
             if has_awg_mode; then
                 awg_discover_containers >/dev/null 2>&1
-                for c in "${AWG_ALL_CONTAINERS[@]}"; do result+="${c}: $(verify_warp_plus_awg_container "$c" || echo 'нет ответа')
-"; done
+                for c in "${AWG_ALL_CONTAINERS[@]}"; do result+="${c}: $(verify_warp_plus_awg_container "$c" || echo 'нет ответа')\n"; done
             fi
             tg_edit "$chat_id" "$msg_id" "$result" "$(kbd_keys_main)" ;;
 
@@ -4479,8 +4261,7 @@ ${result}" "$(kbd_back)"
                 result="${sub}: ${requested} применён."
             else
                 result="${sub}: изменение не завершено."
-                if [ "$sub" = awg ]; then result+="
-${REKEY_AWG_DETAILS:-Проверьте диагностику.}"; fi
+                if [ "$sub" = awg ]; then result+="\n${REKEY_AWG_DETAILS:-Проверьте диагностику.}"; fi
             fi
             tg_edit "$chat_id" "$msg_id" "$result" "$(kbd_keys_main)" ;;
 
@@ -4488,13 +4269,7 @@ ${REKEY_AWG_DETAILS:-Проверьте диагностику.}"; fi
             tg_edit "$chat_id" "$msg_id" "Выберите действие с ключом." "$(kbd_keys_main)" ;;
 
         k_help)
-            local t="<b>Ключ WARP+</b>
-
-В приложении 1.1.1.1 откройте настройки аккаунта → License Key. Проверьте активную подписку WARP+.
-
-Добавьте ключ и выберите кнопку применения к нужной подсистеме.
-
-Если ключ недоступен, обратитесь к справке или поддержке Cloudflare."
+            local t="<b>Ключ WARP+</b>\n\nВ приложении 1.1.1.1 откройте настройки аккаунта → License Key. Проверьте активную подписку WARP+.\n\nДобавьте ключ и выберите кнопку применения к нужной подсистеме.\n\nЕсли ключ недоступен, обратитесь к справке или поддержке Cloudflare."
             tg_edit "$chat_id" "$msg_id" "$t" "$(kbd_keys_back)" ;;
 
         k_set_3xui_free|k_set_awg_free|k_set_3xui_plus|k_set_awg_plus|k_use_3xui_*|k_use_awg_*)
@@ -4536,12 +4311,7 @@ ${REKEY_AWG_DETAILS:-Проверьте диагностику.}"; fi
                 masked=$(mask_key "$(get_key_by_name "$name")")
                 # P0.4: формат extra = "nonce:ts:name" для expiry-проверки + binding на имя
                 bot_state_set "$chat_id" "confirm_delete" "${nonce}:$(date +%s):${name}" "$user_id"
-                tg_edit "$chat_id" "$msg_id" "🗑 <b>Удалить ключ?</b>
-
-<b>${name}</b>
-<code>${masked}</code>
-
-<i>Подтверждение действительно ${NONCE_TTL_SEC} сек</i>" "$(kbd_delete_confirm "$nonce")"
+                tg_edit "$chat_id" "$msg_id" "🗑 <b>Удалить ключ?</b>\n\n<b>${name}</b>\n<code>${masked}</code>\n\n<i>Подтверждение действительно ${NONCE_TTL_SEC} сек</i>" "$(kbd_delete_confirm "$nonce")"
             else
                 tg_edit "$chat_id" "$msg_id" "❌ Ключ <b>${name}</b> не найден." "$(kbd_keys_back)"
             fi ;;
@@ -4580,9 +4350,7 @@ bot_handle_text_input() {
             # Удаляем сообщение если можем (может содержать ключ если state=awaiting_keyvalue)
             tg_delete "$chat_id" "$msg_id" 2>/dev/null
             bot_state_clear "$chat_id" "$user_id"
-            tg_send "$chat_id" "⛔ <b>Добавление WARP+ ключа разрешено только в private-чате с ботом.</b>
-
-Отправьте боту <code>/start</code> в личке." "" > /dev/null
+            tg_send "$chat_id" "⛔ <b>Добавление WARP+ ключа разрешено только в private-чате с ботом.</b>\n\nОтправьте боту <code>/start</code> в личке." "" > /dev/null
             log_action "BOT KEY ADD: rejected, chat=${chat_id} user=${user_id} (group)"
             return
         fi
@@ -4591,8 +4359,7 @@ bot_handle_text_input() {
     case "$state" in
         awaiting_keyname)
             if [[ ! "$text" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then
-                tg_send "$chat_id" "⚠️ Некорректное название. Допустимы a-z, 0-9, _, -, до 32 симв.
-Попробуйте ещё или /cancel." "" > /dev/null
+                tg_send "$chat_id" "⚠️ Некорректное название. Допустимы a-z, 0-9, _, -, до 32 симв.\nПопробуйте ещё или /cancel." "" > /dev/null
                 return
             fi
             if key_exists "$text"; then
@@ -4600,11 +4367,7 @@ bot_handle_text_input() {
                 return
             fi
             bot_state_set "$chat_id" "awaiting_keyvalue" "$text" "$user_id"
-            tg_send "$chat_id" "✅ Имя: <b>${text}</b>
-
-Теперь пришлите сам ключ.
-
-⚠️ <b>Ваше сообщение с ключом будет удалено</b> — это для безопасности." "" > /dev/null
+            tg_send "$chat_id" "✅ Имя: <b>${text}</b>\n\nТеперь пришлите сам ключ.\n\n⚠️ <b>Ваше сообщение с ключом будет удалено</b> — это для безопасности." "" > /dev/null
             ;;
 
         awaiting_keyvalue)
@@ -4612,15 +4375,12 @@ bot_handle_text_input() {
             # СРАЗУ удаляем сообщение с ключом, проверяем результат
             local delete_warning=""
             if ! tg_delete "$chat_id" "$msg_id"; then
-                delete_warning="
-
-⚠️ <b>Не удалось удалить ваше сообщение с ключом</b> — удалите его из чата вручную."
+                delete_warning="\n\n⚠️ <b>Не удалось удалить ваше сообщение с ключом</b> — удалите его из чата вручную."
                 log_action "BOT KEY ADD: tg_delete FAILED for chat=${chat_id} msg=${msg_id}"
             fi
             if ! is_valid_warp_plus_key "$text"; then
                 bot_state_clear "$chat_id" "$user_id"
-                tg_send "$chat_id" "❌ Формат не похож на WARP+ ключ (<code>XXXXXXXX-XXXXXXXX-XXXXXXXX</code>; старый формат: <code>XXXX-XXXX-XXXX-XXXX</code>).
-Попробуйте через «➕ Добавить ключ».${delete_warning}" "$(kbd_keys_back)" > /dev/null
+                tg_send "$chat_id" "❌ Формат не похож на WARP+ ключ (<code>XXXXXXXX-XXXXXXXX-XXXXXXXX</code>; старый формат: <code>XXXX-XXXX-XXXX-XXXX</code>).\nПопробуйте через «➕ Добавить ключ».${delete_warning}" "$(kbd_keys_back)" > /dev/null
                 return
             fi
             if [ "$name" = auto ]; then
@@ -4637,9 +4397,7 @@ bot_handle_text_input() {
             fi
             log_action "BOT KEY ADD: name=${name}, key=$(mask_key "$text")"
             bot_state_clear "$chat_id" "$user_id"
-            tg_send "$chat_id" "✅ Ключ <b>${name}</b> (<code>$(mask_key "$text")</code>) сохранён.
-
-<i>Нажмите кнопку с ключом и нужной подсистемой для применения.</i>${delete_warning}" "$(kbd_keys_back)" > /dev/null
+            tg_send "$chat_id" "✅ Ключ <b>${name}</b> (<code>$(mask_key "$text")</code>) сохранён.\n\n<i>Нажмите кнопку с ключом и нужной подсистемой для применения.</i>${delete_warning}" "$(kbd_keys_back)" > /dev/null
             ;;
 
         *)
@@ -4711,8 +4469,7 @@ bot_daemon() {
                     fi
                     if ! bot_chat_allowed "$mci" "$mui"; then
                         log_action "BOT AUTH DENY: msg user=${mui} chat=${mci}"
-                        tg_send "$mci" "⛔ Нет доступа.
-Chat ID: <code>$mci</code>" "" > /dev/null
+                        tg_send "$mci" "⛔ Нет доступа.\nChat ID: <code>$mci</code>" "" > /dev/null
                         continue
                     fi
                     if [[ "$mtx" == "/start" || "$mtx" == "/menu" ]]; then
@@ -4813,25 +4570,19 @@ bot_auto_chatid() {
 
 bot_wizard() {
     clear
-    echo -e "
-${CYAN}━━━ Настройка Telegram-бота ━━━${NC}
-"
+    echo -e "\n${CYAN}━━━ Настройка Telegram-бота ━━━${NC}\n"
 
     echo -e "${YELLOW}Шаг 1/3.${NC} Введите токен бота"
-    echo -e "${DIM}  Получить: @BotFather → /newbot → скопировать токен${NC}
-"
+    echo -e "${DIM}  Получить: @BotFather → /newbot → скопировать токен${NC}\n"
     read -p "  Токен: " t
     if [ -z "$t" ]; then echo -e "  ${RED}Отменено.${NC}"; read -p "Enter..."; return; fi
     save_config_val "BOT_TOKEN" "$t"; BOT_TOKEN="$t"
-    echo -e "  ${GREEN}✓ Токен сохранён${NC}
-"
+    echo -e "  ${GREEN}✓ Токен сохранён${NC}\n"
 
     echo -e "${YELLOW}Шаг 2/3.${NC} Определение Chat ID"
-    echo -e "${DIM}  Отправьте боту сообщение в Telegram — ID определится автоматически${NC}
-"
+    echo -e "${DIM}  Отправьте боту сообщение в Telegram — ID определится автоматически${NC}\n"
     if ! bot_auto_chatid; then
-        echo -e "
-  ${YELLOW}Можно задать вручную через меню бота (п.4).${NC}"
+        echo -e "\n  ${YELLOW}Можно задать вручную через меню бота (п.4).${NC}"
     fi
     echo ""
 
@@ -4864,13 +4615,10 @@ bot_menu() {
         systemctl is-active warp-bot &>/dev/null && bs="${GREEN}Вкл${NC}"
         local td="***${BOT_TOKEN: -6}"
 
-        echo -e "
-${CYAN}━━━ Telegram Bot ━━━${NC}
-"
+        echo -e "\n${CYAN}━━━ Telegram Bot ━━━${NC}\n"
         echo -e "  Статус:  $bs"
         echo -e "  Токен:   ${YELLOW}$td${NC}"
-        echo -e "  Chat ID: ${YELLOW}${BOT_CHAT_ID:-не задан (доступ закрыт)}${NC}
-"
+        echo -e "  Chat ID: ${YELLOW}${BOT_CHAT_ID:-не задан (доступ закрыт)}${NC}\n"
         echo -e "  1) ${GREEN}Запустить${NC}"
         echo -e "  2) ${RED}Остановить${NC}"
         echo -e "  3) Изменить токен"
@@ -4885,8 +4633,7 @@ ${CYAN}━━━ Telegram Bot ━━━${NC}
             3) echo "  Токен:"; read -p "  > " t
                [ -n "$t" ] && save_config_val "BOT_TOKEN" "$t" && BOT_TOKEN="$t" && echo -e "  ${GREEN}OK${NC}"
                read -p "  Enter..." ;;
-            4) echo -e "
-  ${WHITE}Узнать Chat ID: ${GREEN}@userinfobot${WHITE} → /start → скопируйте Id${NC}"
+            4) echo -e "\n  ${WHITE}Узнать Chat ID: ${GREEN}@userinfobot${WHITE} → /start → скопируйте Id${NC}"
                echo "  Chat ID:"; read -p "  > " c
                if [ -n "$c" ] && [[ "$c" =~ ^[0-9-]+$ ]]; then
                    save_config_val "BOT_CHAT_ID" "$c"; BOT_CHAT_ID="$c"
@@ -4913,19 +4660,12 @@ show_promo() {
     echo -e "${MAGENTA}**********************************************************${NC}"
     echo -e "${MAGENTA}  ХОСТИНГ СО СКИДКОЙ ДО -60%${NC}"
     echo -e "${MAGENTA}**********************************************************${NC}"
-    echo -e "
-${CYAN}🌍 РФ И ЕВРОПА${NC}
-${WHITE} >>> https://t.me/centhost_bot?start=r_8126922538${NC}"
-    printf " ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "OFF60" "60% скидка" "Honest VPN" "+20% (3мес)" "Honest VPN" "+15% (6мес)" "Honest VPN" "+5% (12мес)"
-    echo -e "
-${CYAN}🇧🇾 БЕЛАРУСЬ${NC}
-${WHITE} >>> https://serv.host/?from=18028${NC}"
-    printf " ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}
-" "OFF60" "60% скидка"
-    echo -e "
-${YELLOW}QR-код...${NC}"; sleep 2
-    echo "QR-код Honest VPN не включён: файл не предоставлен."
+    echo -e "\n${CYAN}🌍 РФ И ЕВРОПА${NC}\n${WHITE} >>> https://vk.cc/ct29NQ${NC}"
+    printf " ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "OFF60" "60% скидка" "antenka20" "+20% (3мес)" "antenka6" "+15% (6мес)" "antenka12" "+5% (12мес)"
+    echo -e "\n${CYAN}🇧🇾 БЕЛАРУСЬ${NC}\n${WHITE} >>> https://vk.cc/cUxAhj${NC}"
+    printf " ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "OFF60" "60% скидка"
+    echo -e "\n${YELLOW}QR-код...${NC}"; sleep 2
+    echo -e "\n${WHITE}"; command -v qrencode &>/dev/null && qrencode -t ANSIUTF8 "https://vk.cc/ct29NQ" || echo "Ссылки выше."; echo -e "${NC}"
     read -p "Enter..."
 }
 
@@ -4936,10 +4676,8 @@ show_info() {
     echo -e "${MAGENTA}**********************************************************${NC}"
     echo ""
     if has_3xui_mode; then
-        echo -e "${CYAN}═══ 3X-UI ═══${NC}
-"
-        echo -e "${WHITE}  Клиент → 3X-UI (Xray) → SOCKS5 (WARP) → Cloudflare → Интернет${NC}
-"
+        echo -e "${CYAN}═══ 3X-UI ═══${NC}\n"
+        echo -e "${WHITE}  Клиент → 3X-UI (Xray) → SOCKS5 (WARP) → Cloudflare → Интернет${NC}\n"
         echo -e "${GREEN}  1.${NC} cloudflare-warp установлен нативно"
         echo -e "${GREEN}  2.${NC} SOCKS5-прокси на 127.0.0.1:${SOCKS_PORT}"
         echo -e "${GREEN}  3.${NC} В 3X-UI: outbound SOCKS → warp"
@@ -4947,17 +4685,14 @@ show_info() {
         echo ""
     fi
     if has_awg_mode; then
-        echo -e "${CYAN}═══ AmneziaWG ═══${NC}
-"
-        echo -e "${WHITE}  Клиент → AmneziaWG Docker → warp WG → Cloudflare → Интернет${NC}
-"
+        echo -e "${CYAN}═══ AmneziaWG ═══${NC}\n"
+        echo -e "${WHITE}  Клиент → AmneziaWG Docker → warp WG → Cloudflare → Интернет${NC}\n"
         echo -e "${GREEN}  1.${NC} wgcf генерирует WireGuard-профиль WARP"
         echo -e "${GREEN}  2.${NC} WG-интерфейс warp внутри Docker-контейнера"
         echo -e "${GREEN}  3.${NC} Маршрутизация per-client через ip rule"
         echo -e "${GREEN}  4.${NC} Персистентность через start.sh контейнера"
     fi
-    echo -e "
-${GREEN}  ✓${NC}  Разблокировка ChatGPT, Netflix, Disney+, Spotify"
+    echo -e "\n${GREEN}  ✓${NC}  Разблокировка ChatGPT, Netflix, Disney+, Spotify"
     echo -e "${GREEN}  ✓${NC}  Чистый IP от Cloudflare"
     echo -e "${GREEN}  ✓${NC}  Telegram-бот"
     echo -e "${GREEN}  ✓${NC}  Бесплатно (Cloudflare WARP)"
@@ -4970,13 +4705,10 @@ ${GREEN}  ✓${NC}  Разблокировка ChatGPT, Netflix, Disney+, Spotif
 
 full_uninstall() {
     clear
-    echo -e "
-${RED}**********************************************************${NC}"
+    echo -e "\n${RED}**********************************************************${NC}"
     echo -e "${RED}  ПОЛНОЕ УДАЛЕНИЕ WARP MANAGER${NC}"
-    echo -e "${RED}**********************************************************${NC}
-"
-    echo -e "${WHITE}Режим: ${CYAN}${MODE}${NC}
-"
+    echo -e "${RED}**********************************************************${NC}\n"
+    echo -e "${WHITE}Режим: ${CYAN}${MODE}${NC}\n"
     read -p "$(echo -e "${RED}Удалить полностью? (y/n): ${NC}")" c1
     [[ "$c1" != "y" ]] && return
 
@@ -5000,8 +4732,7 @@ ${RED}**********************************************************${NC}"
     rm -f /usr/local/bin/gowarp
     echo -e "  ${GREEN}✓${NC}  Команда gowarp"
 
-    echo -e "
-${GREEN}══════════════════════════════════════════════════════════════${NC}"
+    echo -e "\n${GREEN}══════════════════════════════════════════════════════════════${NC}"
     echo -e "${GREEN}  WARP Manager полностью удалён.${NC}"
     has_3xui_mode && echo -e "${WHITE}  Уберите outbound \"warp\" из 3X-UI!${NC}"
     echo -e "${GREEN}══════════════════════════════════════════════════════════════${NC}"
@@ -5021,7 +4752,7 @@ show_menu() {
         [ "$MODE" = "amnezia" ] && mode_label="AmneziaWG"
         [ "$MODE" = "both" ] && mode_label="3X-UI + AmneziaWG"
         echo -e "${MAGENTA}**********************************************************"
-        echo -e "  Honest VPN · WARP Manager v${WARP_VERSION}      YouTube: @Honest_vpn_8_bot"
+        echo -e "  anten-ka · WARP Manager v${WARP_VERSION}      YouTube: @antenkaru"
         echo -e "**********************************************************${NC}"
         echo -e "  ${WHITE}Сервер:${NC} ${GREEN}${MY_IP}${NC}   ${WHITE}Режим:${NC} ${CYAN}${mode_label}${NC}"
         local any_running=0
@@ -5045,8 +4776,7 @@ show_menu() {
                         else
                             _w="${YELLOW}Отключён${NC}"
                         fi
-                        _n=$(docker exec "$_c" sh -c "grep -c . /opt/warp/clients.list 2>/dev/null || true" 2>/dev/null | tr -d '\r
-')
+                        _n=$(docker exec "$_c" sh -c "grep -c . /opt/warp/clients.list 2>/dev/null || true" 2>/dev/null | tr -d '\r\n')
                         _n=" ${DIM}· клиентов через WARP: ${_n:-0}${NC}"
                     fi
                     echo -e "  ${WHITE}AmneziaWG:${NC} ${CYAN}${_c}${NC} ${_w}${_n}"
@@ -5055,11 +4785,9 @@ show_menu() {
                 if awg_shared_key_detected; then
                     echo -e "  ${YELLOW}⚠ Контейнеры используют одну регистрацию WARP; возможны потери пакетов. Нажмите 3.${NC}"
                 fi
-                _pend=$(for _f in "$HOST_WGCF_BAK_ROOT"/*/recovery-required; do [ -f "$_f" ] && basename "$(dirname "$_f")"; done | tr '
-' ' ')
+                _pend=$(for _f in "$HOST_WGCF_BAK_ROOT"/*/recovery-required; do [ -f "$_f" ] && basename "$(dirname "$_f")"; done | tr '\n' ' ')
                 [ -z "$_pend" ] || echo -e "  ${YELLOW}⚠ Перевыпуск WARP не завершён: $(awg_list "$_pend"). Нажмите 3 — goWARP доведёт его до конца.${NC}"
-                _pend=$(for _f in "$HOST_WGCF_BAK_ROOT"/*/container/recovery-required; do _d=${_f%/container/recovery-required}; [ -f "$_f" ] && [ ! -f "$_d/recovery-required" ] && basename "$_d"; done | tr '
-' ' ')
+                _pend=$(for _f in "$HOST_WGCF_BAK_ROOT"/*/container/recovery-required; do _d=${_f%/container/recovery-required}; [ -f "$_f" ] && [ ! -f "$_d/recovery-required" ] && basename "$_d"; done | tr '\n' ' ')
                 [ -z "$_pend" ] || echo -e "  ${YELLOW}⚠ Смена клиентов WARP не откатилась: $(awg_list "$_pend"). Откройте п.5 и примените выбор — goWARP сначала вернёт прежний.${NC}"
             fi
         fi
@@ -5086,14 +4814,10 @@ show_menu() {
         [ -z "$health_line" ] || echo -e "  ${WHITE}Автопроверка:${NC} ${health_line}"
         if [ -n "$UPGRADED_FROM" ]; then
             local upgrade_text="выбор клиентов WARP — по ключам, переживает смену подсети и пересоздание контейнеров."
-            if [ "$(printf '%s
-2.5.1
-' "${UPGRADED_FROM%-}" | sort -V | head -1)" != 2.5.1 ]; then
+            if [ "$(printf '%s\n2.5.1\n' "${UPGRADED_FROM%-}" | sort -V | head -1)" != 2.5.1 ]; then
                 upgrade_text="WARP в контейнерах — на стандартном WireGuard, автопроверка следит за задержкой; ${upgrade_text}"
             fi
-            if [ "$(printf '%s
-2.5.0
-' "${UPGRADED_FROM%-}" | sort -V | head -1)" != 2.5.0 ]; then
+            if [ "$(printf '%s\n2.5.0\n' "${UPGRADED_FROM%-}" | sort -V | head -1)" != 2.5.0 ]; then
                 upgrade_text="автопроверка WARP каждые 10 с и самолечение при обрыве; ${upgrade_text}"
             fi
             echo -e "  ${CYAN}✨ Обновлено с v${UPGRADED_FROM}: ${upgrade_text}${NC}"
@@ -5143,13 +4867,10 @@ show_menu() {
 
 # Пункт 8: один экран вместо трёх (статус 3X-UI, таблица контейнеров, проверка WARP+)
 show_status_all() {
-    clear; echo -e "
-${CYAN}━━━ Статус и диагностика ━━━${NC}
-"
+    clear; echo -e "\n${CYAN}━━━ Статус и диагностика ━━━${NC}\n"
     echo -e "  ${WHITE}Реальный IP сервера:${NC} ${GREEN}${MY_IP}${NC}"
     if has_3xui_mode; then
-        echo -e "
-${CYAN}── 3X-UI (warp-cli, SOCKS5) ──${NC}"
+        echo -e "\n${CYAN}── 3X-UI (warp-cli, SOCKS5) ──${NC}"
         if is_warp_installed_3xui; then
             echo -e "  Статус: $(get_warp_status_3xui)   SOCKS5: ${GREEN}127.0.0.1:${SOCKS_PORT}${NC}"
             is_warp_running_3xui && echo -e "  WARP IP: ${GREEN}$(get_warp_ip_3xui)${NC}"
@@ -5159,25 +4880,20 @@ ${CYAN}── 3X-UI (warp-cli, SOCKS5) ──${NC}"
         fi
     fi
     if has_awg_mode; then
-        echo -e "
-${CYAN}── AmneziaWG (контейнеры) ──${NC}"
+        echo -e "\n${CYAN}── AmneziaWG (контейнеры) ──${NC}"
         awg_discover_containers >/dev/null 2>&1
-        printf "  ${WHITE}%-16s %-8s %-8s %-9s %s${NC}
-" "Контейнер" "Статус" "WARP" "Клиентов" "WARP IP"
+        printf "  ${WHITE}%-16s %-8s %-8s %-9s %s${NC}\n" "Контейнер" "Статус" "WARP" "Клиентов" "WARP IP"
         local c
         for c in "${AWG_ALL_CONTAINERS[@]}"; do
             local status="${GREEN}up${NC}"; docker exec "$c" sh -c "true" 2>/dev/null || status="${RED}down${NC}"
             local w="${DIM}нет${NC}" n="—" ip="—"
             if docker exec "$c" sh -c "[ -f '/opt/warp/warp.conf' ]" 2>/dev/null; then
                 if docker exec "$c" sh -c "ip addr show warp >/dev/null 2>&1" 2>/dev/null; then w="${GREEN}вкл${NC}"; else w="${YELLOW}выкл${NC}"; fi
-                n=$(docker exec "$c" sh -c "grep -c . /opt/warp/clients.list 2>/dev/null || true" 2>/dev/null | tr -d '\r
-')
-                ip=$(docker exec "$c" sh -c "curl -s -4 --interface warp --max-time 4 https://ifconfig.me 2>/dev/null" 2>/dev/null | tr -d '\r
-')
+                n=$(docker exec "$c" sh -c "grep -c . /opt/warp/clients.list 2>/dev/null || true" 2>/dev/null | tr -d '\r\n')
+                ip=$(docker exec "$c" sh -c "curl -s -4 --interface warp --max-time 4 https://ifconfig.me 2>/dev/null" 2>/dev/null | tr -d '\r\n')
                 [ -n "$ip" ] || ip="?"
             fi
-            printf "  %-16s %-19b %-19b %-9s %s
-" "$c" "$status" "$w" "$n" "$ip"
+            printf "  %-16s %-19b %-19b %-9s %s\n" "$c" "$status" "$w" "$n" "$ip"
         done
     fi
     echo ""
@@ -5201,19 +4917,16 @@ run_startup() {
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Проверка root..." "$s" "$total"
     check_root
-    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   root OK                                    
-" "$s" "$total"
+    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   root OK                                    \n" "$s" "$total"
 
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Лицензия..." "$s" "$total"
-    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Лицензия активна                           
-" "$s" "$total"
+    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Лицензия активна                           \n" "$s" "$total"
 
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Зависимости..." "$s" "$total"
     check_deps
-    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Зависимости OK                             
-" "$s" "$total"
+    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Зависимости OK                             \n" "$s" "$total"
 
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Установка gowarp..." "$s" "$total"
@@ -5226,14 +4939,12 @@ run_startup() {
         *)         upgrade_msg="НЕ обновлена: запускайте скрипт из файла, не через bash <(curl …)"
                    upgrade_icon="${YELLOW}⚠${NC}" ;;
     esac
-    printf "\r  ${CYAN}[%d/%d]${NC}  %b   Команда gowarp %s                    
-" "$s" "$total" "$upgrade_icon" "$upgrade_msg"
+    printf "\r  ${CYAN}[%d/%d]${NC}  %b   Команда gowarp %s                    \n" "$s" "$total" "$upgrade_icon" "$upgrade_msg"
 
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Определение IP..." "$s" "$total"
     get_my_ip
-    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   IP: %-25s             
-" "$s" "$total" "$MY_IP"
+    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   IP: %-25s             \n" "$s" "$total" "$MY_IP"
 
     ((s++))
     printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Определение режима..." "$s" "$total"
@@ -5243,8 +4954,7 @@ run_startup() {
     [ "$MODE" = "both" ] && mode_label="3X-UI + AmneziaWG"
     has_awg_mode && ((total++))
     has_3xui_mode && ((total++))
-    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Режим: %-25s           
-" "$s" "$total" "$mode_label"
+    printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Режим: %-25s           \n" "$s" "$total" "$mode_label"
     case "$inst" in installed|upgraded|same) run_upgrade_hooks ;; esac
 
     if has_awg_mode; then
@@ -5252,28 +4962,23 @@ run_startup() {
         printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Docker контейнер..." "$s" "$total"
         if awg_pick_container 2>/dev/null; then
             awg_load_container_data 2>/dev/null
-            printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Контейнер: %-20s        
-" "$s" "$total" "$CONTAINER"
+            printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   Контейнер: %-20s        \n" "$s" "$total" "$CONTAINER"
         else
-            printf "\r  ${CYAN}[%d/%d]${NC}  ${YELLOW}⚠${NC}   Контейнер не найден                     
-" "$s" "$total"
+            printf "\r  ${CYAN}[%d/%d]${NC}  ${YELLOW}⚠${NC}   Контейнер не найден                     \n" "$s" "$total"
         fi
     fi
     if has_3xui_mode; then
         ((s++))
         printf "  ${CYAN}[%d/%d]${NC}  ${YELLOW}⏳${NC}  Проверка WARP (3X-UI)..." "$s" "$total"
         local ws; ws=$(get_warp_status_3xui)
-        printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   3X-UI WARP: %-20s        
-" "$s" "$total" "$ws"
+        printf "\r  ${CYAN}[%d/%d]${NC}  ${GREEN}✓${NC}   3X-UI WARP: %-20s        \n" "$s" "$total" "$ws"
     fi
 
     echo ""
     local w=40 bar=""
     for ((i=0; i<w; i++)); do bar+="█"; done
     echo -e "  ${CYAN}[${GREEN}${bar}${CYAN}]${NC} ${GREEN}100%${NC}"
-    echo -e "
-  ${GREEN}✅  WARP Manager v${WARP_VERSION} (${mode_label}) готов!${NC}
-"
+    echo -e "\n  ${GREEN}✅  WARP Manager v${WARP_VERSION} (${mode_label}) готов!${NC}\n"
     sleep 1
 
     show_menu
@@ -5396,12 +5101,7 @@ health_summary() {
     [ "$1" != reconnect ] || n=$((n + 1))
     if [ -n "${2:-}" ]; then event="$2"; event_at=$(health_now); fi
     tmp=$(mktemp "$f.XXXXXX" 2>/dev/null) || return 0
-    if printf 'last_run=%s
-day=%s
-reconnects=%s
-last_event=%s
-last_event_at=%s
-' \
+    if printf 'last_run=%s\nday=%s\nreconnects=%s\nlast_event=%s\nlast_event_at=%s\n' \
         "$(health_now)" "$today" "$n" "$event" "$event_at" > "$tmp"; then
         chmod 600 "$tmp" && mv -f "$tmp" "$f" || rm -f "$tmp"
     else
@@ -5544,8 +5244,7 @@ health_check_3xui() {
     if [ "$level" -ge 4 ] && [ "$need" != register ] && ! health_cf_api_reachable; then
         level=3; api_down=1
     fi
-    reason=$(printf '%s
-' "$st" | awk '/^Reason: /{sub(/^Reason: /, ""); print; exit}')
+    reason=$(printf '%s\n' "$st" | awk '/^Reason: /{sub(/^Reason: /, ""); print; exit}')
     [ -n "$reason" ] || reason=$([ "$need" = reconnect ] && echo "трафик не идёт" || echo "$need")
     case "$level" in
         1) what="переподключение"
@@ -5629,8 +5328,7 @@ health_plus_retry_3xui() {
     local why=""
     case "${PLUS_LAST_REASON:-}" in
         ok) why="ключ принят, но трафик идёт как Free" ;;
-        ?*) why=$(plus_reason_text "$PLUS_LAST_REASON" 3X-UI "${PLUS_LAST_QUOTA:-0}"); why=${why%%$'
-'*}; why=${why%.} ;;
+        ?*) why=$(plus_reason_text "$PLUS_LAST_REASON" 3X-UI "${PLUS_LAST_QUOTA:-0}"); why=${why%%$'\n'*}; why=${why%.} ;;
     esac
     log_action "HEALTH 3X-UI: WARP+ (${name}) не подтверждается, работает как Free (причина: ${why:-не ясна}); следующая попытка через $((backoff / 3600)) ч"
     health_summary warn "3X-UI: WARP+ (${name}) не подтверждается, работает как Free"
@@ -5653,8 +5351,7 @@ sel=0; want=""
 if [ -s /opt/warp/clients.list ]; then
     for conf in $3; do [ -f "$conf" ] && break; done
     want=$(awk -v list=/opt/warp/clients.list "$2" "$conf" 2>/dev/null | sort)
-    sel=$(printf '%s
-' "$want" | grep -c . || true)
+    sel=$(printf '%s\n' "$want" | grep -c . || true)
 fi
 tools=0; [ -x /opt/warp-tools/usr/bin/wg ] && [ -x /opt/warp-tools/usr/bin/wg-quick ] && tools=1
 # Блок goWARP текущей версии в start.sh на месте (или start.sh нет вовсе — вставлять некуда).
@@ -5675,11 +5372,9 @@ have=$(iptables -t nat -S POSTROUTING 2>/dev/null | sed -n 's/^-A POSTROUTING -s
 match=1; [ "$want" = "$have" ] || match=0
 trace=0; rtt=0
 if [ "$1" = 1 ]; then
-    body=$(curl -4 -s --connect-timeout 4 --max-time 6 --interface warp -w '
-%{time_connect}' https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
+    body=$(curl -4 -s --connect-timeout 4 --max-time 6 --interface warp -w '\n%{time_connect}' https://1.1.1.1/cdn-cgi/trace 2>/dev/null)
     case "$body" in *warp=on*|*warp=plus*) trace=1 ;; *) trace=2 ;; esac
-    rtt=$(printf '%s
-' "$body" | tail -n 1 | awk '{printf "%d", $1 * 1000}')
+    rtt=$(printf '%s\n' "$body" | tail -n 1 | awk '{printf "%d", $1 * 1000}')
 fi
 echo "up ${hs:-0} $now ${rx:-0} ${nat:-0} ${sel:-0} ${age:-9999} $trace $kind $tools ${rtt:-0} $blk $match"
 PROBE

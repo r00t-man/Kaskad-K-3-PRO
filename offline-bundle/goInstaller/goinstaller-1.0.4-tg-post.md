@@ -30,10 +30,10 @@ goinstall --net
 goinstall --self-update
 ```
 
-Если goinstall ещё не стоит — вместо КЛЮЧ дважды вставьте ключ из ветки goinstall в Honest VPN:
+Если goinstall ещё не стоит — вместо КЛЮЧ дважды вставьте ключ из ветки goinstall в anten-ka club:
 
 ```bash
 GH_TOKEN=КЛЮЧ bash <(curl -fsSL -H "Authorization: token КЛЮЧ" https://raw.githubusercontent.com/anten-ka/goInstaller/main/go-installer.sh)
 ```
 
-Нет доступа к клубу? Подписка здесь: https://t.me/Honest_vpn_8_bot
+Нет доступа к клубу? Подписка здесь: https://boosty.to/anten-ka/purchase/3134076?ssource=DIRECT&share=subscription_link

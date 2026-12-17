@@ -51,6 +51,23 @@ fi
 # Colors
 RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; NC='\033[0m'; BOLD='\033[1m'
 
+# Install by install key (Kaskad exit node, contract v1): the code is the
+# package tree the Kaskad node delivered — no git, no network, no GitHub token.
+# Only the machine actions run this way; govless.sh itself refuses before any
+# change, then lays the tree out in $INSTALL_DIR. stdout stays clean: it carries
+# the one JSON result line of govless.sh and nothing else.
+if [ -n "${GOVLESS_LOCAL_TREE:-}" ]; then
+    _lt_ok=0
+    for _a in "$@"; do case "$_a" in --action=*) _lt_ok=1 ;; esac; done
+    LOCAL_TREE="$(cd "$GOVLESS_LOCAL_TREE" 2>/dev/null && pwd -P)" || LOCAL_TREE=""
+    if [ "$_lt_ok" != 1 ] || [ -z "$LOCAL_TREE" ] || [ ! -f "$LOCAL_TREE/govless.sh" ] \
+        || [ ! -f "$LOCAL_TREE/gopack.json" ]; then
+        echo "goVLESS: GOVLESS_LOCAL_TREE needs a package tree (govless.sh, gopack.json) and --action=…" >&2
+        exit 64
+    fi
+    exec bash "$LOCAL_TREE/govless.sh" "$@"
+fi
+
 # Stop with an explanation instead of running code from a branch nobody asked
 # for. First argument is the headline, the rest are indented detail lines;
 # empty ones are dropped so callers can pass an optional git error through.
@@ -76,10 +93,12 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-# Install git if missing
+# Install git if missing (wait up to 300s for boot-time unattended-upgrades dpkg lock)
 if ! command -v git &>/dev/null; then
     echo -e "  ${CYAN}ℹ${NC}  Installing git..."
-    timeout 180 apt-get update -qq >/dev/null 2>&1 && timeout 180 apt-get install -y -qq git >/dev/null 2>&1
+    DEBIAN_FRONTEND=noninteractive timeout 360 apt-get -o DPkg::Lock::Timeout=300 -o APT::Update::Error-Mode=any update -qq >/dev/null 2>&1 || true
+    DEBIAN_FRONTEND=noninteractive timeout 360 apt-get -o DPkg::Lock::Timeout=300 install -y -qq git >/dev/null 2>&1 || true
+    command -v git &>/dev/null || die "Failed to install git via apt-get." "Wait for system package updates to finish or run: apt-get update && apt-get install -y git"
 fi
 
 # Clone or update.

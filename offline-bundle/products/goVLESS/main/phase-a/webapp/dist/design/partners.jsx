@@ -30,8 +30,8 @@ const PART = {
     cardsLabel: "Карты",
     promoH1: [
       { code:"OFF60",     d:"60% скидка",                                            badge:"−60%" },
-      { code: "@Honest_vpn_8_bot", d:"+20% к балансу и 3% скидка при оплате за 3 мес.", badge:"+20% / +3%" },
-      { code: "@Honest_vpn_8_bot",  d:"+15% к балансу и 5% скидка при оплате за 6 мес.", badge:"+15% / +5%" },
+      { code:"antenka20", d:"+20% к балансу и 3% скидка при оплате за 3 мес.", badge:"+20% / +3%" },
+      { code:"antenka6",  d:"+15% к балансу и 5% скидка при оплате за 6 мес.", badge:"+15% / +5%" },
     ],
     promoH2: [
       { code:"OFF60",     d:"60% скидка",                                            badge:"−60%" },
@@ -77,8 +77,8 @@ const PART = {
     cardsLabel: "Cards",
     promoH1: [
       { code:"OFF60",     d:"60% off",                                  badge:"−60%" },
-      { code: "@Honest_vpn_8_bot", d:"+20% balance & 3% off the 3-month plan",   badge:"+20% / +3%" },
-      { code: "@Honest_vpn_8_bot",  d:"+15% balance & 5% off the 6-month plan",   badge:"+15% / +5%" },
+      { code:"antenka20", d:"+20% balance & 3% off the 3-month plan",   badge:"+20% / +3%" },
+      { code:"antenka6",  d:"+15% balance & 5% off the 6-month plan",   badge:"+15% / +5%" },
     ],
     promoH2: [
       { code:"OFF60",     d:"60% off",                                  badge:"−60%" },
@@ -103,11 +103,11 @@ const PART = {
 };
 
 const HOSTS = [
-  { id:"h1", url:"vk.cc/ct29NQ", full:"https://t.me/centhost_bot?start=r_8126922538", hue: 160,
+  { id:"h1", url:"vk.cc/ct29NQ", full:"https://vk.cc/ct29NQ", hue: 160,
     flag:"🇷🇺", juris:"РФ",       jurisEn:"Russia",
     pay:"₽ рубли",     payEn:"₽ RUB",
     cards:"RU + зарубеж.", cardsEn:"RU + foreign" },
-  { id:"h2", url:"vk.cc/cUxAhj", full:"https://serv.host/?from=18028", hue: 250,
+  { id:"h2", url:"vk.cc/cUxAhj", full:"https://vk.cc/cUxAhj", hue: 250,
     flag:"🇧🇾", juris:"Беларусь", jurisEn:"Belarus",
     pay:"₽ рубли",     payEn:"₽ RUB",
     cards:"RU + зарубеж.", cardsEn:"RU + foreign" },

@@ -48,14 +48,19 @@ generate_random_name() {
 # ── CSRF token (3X-UI v3.x) ────────────────────────────────────────────
 API_CSRF_TOKEN=""
 
-# Build curl args array with CSRF header if token is set
-# Usage: local csrf_args=(); _csrf_args csrf_args; curl ... "${csrf_args[@]}"
-_csrf_args() {
-    local _varname=$1
-    if [ -n "$API_CSRF_TOKEN" ]; then
-        eval "$_varname=(-H \"X-CSRF-Token: \${API_CSRF_TOKEN}\")"
-    else
-        eval "$_varname=()"
+# Panel URLs carry the secret webBasePath and POSTs the session's CSRF token:
+# both reach curl as a config on stdin (`_api_cfg URL [csrf] | curl -K - …`),
+# never as arguments — a command line is visible to every user of the node in
+# `ps` (stand Н-17). Same requests as before: the header only where `csrf`.
+_curl_q() {   # a double-quoted value for a curl config file
+    local s="${1//$'\n'/}"; s="${s//$'\r'/}"
+    s="${s//\\/\\\\}"; s="${s//\"/\\\"}"
+    printf '"%s"' "$s"
+}
+_api_cfg() {  # _api_cfg <url> [csrf]
+    printf 'url = %s\n' "$(_curl_q "$1")"
+    if [ "${2:-}" = csrf ] && [ -n "$API_CSRF_TOKEN" ]; then
+        printf 'header = %s\n' "$(_curl_q "X-CSRF-Token: ${API_CSRF_TOKEN}")"
     fi
 }
 
@@ -65,8 +70,7 @@ setup_api_base() {
     # 3X-UI panel runs HTTP by default (no built-in TLS unless configured)
     # Try HTTPS first (in case panel has TLS enabled), fall back to HTTP
     local code
-    code=$(curl -sk -o /dev/null -w '%{http_code}' \
-        "https://127.0.0.1:${XUI_PORT}${base_path}/" 2>/dev/null) || true
+    code=$(_api_cfg "https://127.0.0.1:${XUI_PORT}${base_path}/" | curl -sk -K - -o /dev/null -w '%{http_code}' 2>/dev/null) || true
     if [ "$code" != "000" ] && [ "$code" != "" ]; then
         API_BASE="https://127.0.0.1:${XUI_PORT}${base_path}"
     else
@@ -82,10 +86,11 @@ wait_for_api() {
 
     while [ "$elapsed" -lt "$timeout" ]; do
         # Try both HTTPS and HTTP — panel protocol depends on config
+        local proto
         for proto in https http; do
             local code
-            code=$(curl -sk -o /dev/null -w '%{http_code}' \
-                "${proto}://127.0.0.1:${XUI_PORT}${base_path}/" 2>/dev/null) || true
+            code=$(_api_cfg "${proto}://127.0.0.1:${XUI_PORT}${base_path}/" \
+                | curl -sk -K - -o /dev/null -w '%{http_code}' 2>/dev/null) || true
             if [ "$code" = "200" ]; then
                 API_BASE="${proto}://127.0.0.1:${XUI_PORT}${base_path}"
                 return 0
@@ -100,37 +105,68 @@ wait_for_api() {
     return 1
 }
 
+# Fetch a session CSRF token from 3X-UI v3.x and persist the updated session
+# cookie. Since 3X-UI v3.12.0, SetLoginUser() calls s.Clear() on POST /login,
+# wiping the pre-login CSRF token from the session cookie and returning 307 on
+# GET / without minting a new token. GET /csrf-token calls EnsureCSRFToken(c)
+# + s.Save(), returning {"success":true,"obj":"<token>"} and updating Set-Cookie.
+# Falls back to GET / (<meta name="csrf-token">) for older builds or test shims;
+# 3X-UI v2.x yields an empty string cleanly.
+_xui_fetch_csrf() {
+    local cookie_file="$1" use_cookie="${2:-0}"
+    local b_args=() resp tok=""
+    [ "$use_cookie" = "1" ] && [ -f "$cookie_file" ] && b_args=(-b "$cookie_file")
+
+    resp=$(_api_cfg "${API_BASE}/csrf-token" | curl -sk -K - ${b_args[@]+"${b_args[@]}"} -c "$cookie_file" 2>/dev/null) || resp=""
+    if [ -n "$resp" ]; then
+        tok=$(printf '%s' "$resp" | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    t = d.get("obj") if isinstance(d, dict) and d.get("success") else ""
+    if isinstance(t, str) and t:
+        print(t)
+except Exception:
+    pass
+' 2>/dev/null) || tok=""
+    fi
+    if [ -z "$tok" ]; then
+        [ -f "$cookie_file" ] && b_args=(-b "$cookie_file")
+        resp=$(_api_cfg "${API_BASE}/" | curl -skL -K - ${b_args[@]+"${b_args[@]}"} -c "$cookie_file" 2>/dev/null) || resp=""
+        tok=$(printf '%s\n' "$resp" | grep -o 'csrf-token" content="[^"]*' | head -1 | sed 's/csrf-token" content="//' 2>/dev/null) || tok=""
+    fi
+    printf '%s' "$tok"
+}
+
 # ── API login (cookie-based) ────────────────────────────────────────────
 api_login() {
     local cookie_file="${1:-/tmp/govless_cookie.txt}"
 
-    # 3X-UI v3.x requires CSRF token from the HTML page for POST requests
-    # Step 1: GET the panel page to obtain session cookie and CSRF token
-    local html
-    html=$(curl -sk -c "$cookie_file" "${API_BASE}/" 2>/dev/null) || true
-    API_CSRF_TOKEN=$(echo "$html" | grep -o 'csrf-token" content="[^"]*' | sed 's/csrf-token" content="//' 2>/dev/null) || true
+    # Start clean so an expired/corrupt cookie file never poisons the handshake.
+    rm -f "$cookie_file" 2>/dev/null || true
 
-    # Step 2: POST login with session cookie and CSRF token
+    # Step 1: Obtain anonymous session cookie + pre-login CSRF token (v3.x)
+    API_CSRF_TOKEN="$(_xui_fetch_csrf "$cookie_file" 0)"
+
+    # Step 2: POST login with session cookie and CSRF token. The login and
+    # password reach curl through pipes (name@/dev/fd/N), never as arguments:
+    # a command line is visible to every user of the node in `ps` (stand Н-10).
     local http_code
-    local csrf_args=(); _csrf_args csrf_args
-    http_code=$(curl -sk -w '%{http_code}' -o /tmp/govless_login_resp.json \
+    http_code=$(_api_cfg "${API_BASE}/login" csrf | curl -sk -K - -w '%{http_code}' -o /tmp/govless_login_resp.json \
         -b "$cookie_file" -c "$cookie_file" \
-        "${csrf_args[@]}" \
-        "${API_BASE}/login" \
-        --data-urlencode "username=${XUI_USER}" \
-        --data-urlencode "password=${XUI_PASS}" 2>/dev/null)
+        --data-urlencode "username@"<(printf '%s' "$XUI_USER") \
+        --data-urlencode "password@"<(printf '%s' "$XUI_PASS") 2>/dev/null)
 
     if [ "$http_code" = "200" ]; then
         # 3X-UI returns 200 even on wrong creds — check JSON success field
         local success
         success=$(python3 -c "import json; d=json.load(open('/tmp/govless_login_resp.json')); print(d.get('success', False))" 2>/dev/null || echo "False")
         if [ "$success" = "True" ]; then
-            # Refresh CSRF token from the login response cookies (may have rotated)
-            local post_html
-            post_html=$(curl -sk -b "$cookie_file" "${API_BASE}/" 2>/dev/null)
-            local new_token
-            new_token=$(echo "$post_html" | grep -o 'csrf-token" content="[^"]*' | sed 's/csrf-token" content="//' 2>/dev/null) || true
-            [ -n "$new_token" ] && API_CSRF_TOKEN="$new_token"
+            # Refresh CSRF token AND persist the updated session cookie (-c):
+            # 3X-UI v3.12+ clears the pre-login CSRF token on SetLoginUser(),
+            # so omitting -c or keeping the pre-login token causes HTTP 403 on
+            # every subsequent POST (/panel/api/inbounds/add, client ops, etc.).
+            API_CSRF_TOKEN="$(_xui_fetch_csrf "$cookie_file" 1)"
             log_success "$(t api_login_ok)"
             return 0
         else
@@ -146,7 +182,7 @@ api_login() {
 # ── API login with retry ───────────────────────────────────────────────
 api_login_with_retry() {
     local cookie_file="${1:-/tmp/govless_cookie.txt}"
-    local attempts="${2:-3}"
+    local attempts="${2:-3}" i
 
     for i in $(seq 1 "$attempts"); do
         if api_login "$cookie_file"; then
@@ -164,6 +200,396 @@ api_login_with_retry() {
 # UPDATE in configure_panel_tls (lib/xui.sh). DO NOT reintroduce a partial
 # POST to /panel/setting/update — always write the full settings payload
 # or use sqlite directly.
+
+
+# ── Pro TLS mode helpers ("1.2-1.3" | "1.2" | "1.3") ────────────────────
+# Pro & Lazy ("Pro — авто") default to "1.2-1.3" (minVersion=1.2, maxVersion=1.3,
+# xtls-rprx-vision flow on TCP) for maximum stealth and speed out of the box.
+# Operators experiencing ISP/TSP drops on TLS 1.3 can switch to "1.2" (or "1.3")
+# in SSH, Telegram bot, or Mini App; TCP Vision flow is removed on "1.2" and
+# restored automatically when switching back to "1.2-1.3" or "1.3".
+normalize_tls_mode() {
+    case "${1:-}" in
+        1.2)               printf '1.2\n'; return 0 ;;
+        1.2-1.3|1.2_1.3)   printf '1.2-1.3\n'; return 0 ;;
+        1.3)               printf '1.3\n'; return 0 ;;
+        *)                 return 1 ;;
+    esac
+}
+
+_pro_tls_mode() {
+    if [ "${KI_ACTIVE:-0}" = "1" ]; then
+        printf '1.2-1.3\n'
+        return 0
+    fi
+    local m=""
+    if [ -n "${XUI_TLS_MODE:-}" ] && m=$(normalize_tls_mode "$XUI_TLS_MODE" 2>/dev/null); then
+        printf '%s\n' "$m"
+        return 0
+    fi
+    local cfg_m=""
+    if declare -F config_get >/dev/null 2>&1 && [ -f "${GOVLESS_CONFIG:-/opt/govless/config.json}" ]; then
+        cfg_m=$(config_get tls_version "" 2>/dev/null || true)
+    fi
+    if [ -n "$cfg_m" ] && m=$(normalize_tls_mode "$cfg_m" 2>/dev/null); then
+        printf '%s\n' "$m"
+        return 0
+    fi
+    printf '1.2-1.3\n'
+}
+
+_pro_tls_has_vision() {
+    case "${1:-1.2-1.3}" in
+        1.2-1.3|1.3) return 0 ;;
+        *)           return 1 ;;
+    esac
+}
+
+get_active_pro_tls_mode() {
+    local db="${XUI_DB:-/etc/x-ui/x-ui.db}" out=""
+    if [ -f "$db" ] && command -v python3 >/dev/null 2>&1; then
+        out=$(python3 - "$db" <<'PYEOF' 2>/dev/null || true
+import json, sqlite3, sys
+try:
+    conn = sqlite3.connect(sys.argv[1], timeout=3)
+    conn.execute("PRAGMA busy_timeout = 3000")
+    rows = conn.execute(
+        "SELECT stream_settings, port, enable FROM inbounds ORDER BY id"
+    ).fetchall()
+    conn.close()
+    for ss_raw, port, enable in rows:
+        if not enable or (port or 443) != 443:
+            continue
+        ss = json.loads(ss_raw or "{}")
+        if ss.get("security") != "tls":
+            continue
+        ts = ss.get("tlsSettings") or {}
+        min_v = str(ts.get("minVersion") or "1.2")
+        max_v = str(ts.get("maxVersion") or "1.3")
+        if max_v == "1.2":
+            print("1.2")
+        elif min_v == "1.3":
+            print("1.3")
+        else:
+            print("1.2-1.3")
+        sys.exit(0)
+except Exception:
+    pass
+PYEOF
+        )
+    fi
+    if [ -n "$out" ]; then
+        printf '%s\n' "$out"
+    else
+        _pro_tls_mode
+    fi
+}
+
+# Sync 3X-UI v3.x normalized `clients` table flow via official API when switching
+# modes (Lite <-> Pro), because v3.12+ keeps client rows across inbound recreate.
+_sync_v3_clients_flow() {
+    [ "${KI_ACTIVE:-0}" = "1" ] && return 0
+    local target_flow="$1"
+    local cookie_file="${2:-/tmp/govless_cookie.txt}"
+    local db="${XUI_DB:-/etc/x-ui/x-ui.db}"
+    [ -f "$db" ] || return 0
+    [ -n "${API_BASE:-}" ] || return 0
+    local tmp_dir
+    tmp_dir=$(mktemp -d /tmp/govless_v3flow.XXXXXX) || return 0
+    python3 - "$db" "$target_flow" "$tmp_dir" <<'PYEOF' 2>/dev/null || { rm -rf "$tmp_dir"; return 0; }
+import json, os, sqlite3, sys, urllib.parse
+db, target_flow, tmp_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+conn = sqlite3.connect(db, timeout=3)
+conn.execute("PRAGMA busy_timeout = 3000")
+tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+if "clients" not in tables:
+    conn.close()
+    sys.exit(0)
+db_flows = {}
+try:
+    for em, fl in conn.execute("SELECT email, flow FROM clients").fetchall():
+        if em:
+            db_flows[str(em)] = str(fl or "")
+except Exception:
+    conn.close()
+    sys.exit(0)
+row = conn.execute("SELECT settings FROM inbounds WHERE port=443 AND enable=1 ORDER BY id DESC LIMIT 1").fetchone()
+conn.close()
+if not row:
+    sys.exit(0)
+st = json.loads(row[0] or "{}")
+def _norm_cli(c):
+    out = dict(c)
+    for k in ("limitIp", "totalGB", "expiryTime", "tgId", "reset"):
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = int(v)
+        elif isinstance(v, int):
+            pass
+        elif isinstance(v, str) and v.strip().lstrip("-").isdigit():
+            out[k] = int(v.strip())
+        else:
+            out[k] = 0
+    en = out.get("enable", True)
+    if isinstance(en, str):
+        out["enable"] = en.strip().lower() not in ("0", "false", "no", "")
+    else:
+        out["enable"] = bool(en)
+    return out
+
+out_lines = []
+for idx, cli in enumerate(st.get("clients") or []):
+    em = str(cli.get("email") or "")
+    if not em:
+        continue
+    cur_inb_fl = str(cli.get("flow") or "")
+    cur_db_fl = db_flows.get(em, cur_inb_fl)
+    if cur_inb_fl == target_flow and cur_db_fl == target_flow:
+        continue
+    obj = _norm_cli(cli)
+    obj["flow"] = target_flow
+    p = os.path.join(tmp_dir, f"c_{idx}.json")
+    with open(p, "w") as f:
+        json.dump(obj, f)
+    out_lines.append(f"{urllib.parse.quote(em, safe='')}\t{p}")
+if out_lines:
+    with open(os.path.join(tmp_dir, "list.txt"), "w") as f:
+        f.write("\n".join(out_lines) + "\n")
+PYEOF
+    if [ -s "${tmp_dir}/list.txt" ]; then
+        local enc_em cpath code
+        while IFS=$'\t' read -r enc_em cpath; do
+            [ -n "$enc_em" ] && [ -f "$cpath" ] || continue
+            code=$(_api_cfg "${API_BASE}/panel/api/clients/update/${enc_em}" csrf \
+                | curl -sk -K - -w '%{http_code}' -o /dev/null -b "$cookie_file" \
+                -X POST -H "Content-Type: application/json" -d @"$cpath" 2>/dev/null) || code=""
+            [ "$code" = "404" ] && break
+        done < "${tmp_dir}/list.txt"
+    fi
+    rm -rf "$tmp_dir"
+    return 0
+}
+
+# Switch TLS mode ("1.2" | "1.2-1.3" | "1.3") on a live Pro :443 VLESS inbound.
+# Updates tlsSettings.minVersion/maxVersion, normalizes TCP clients' Vision flow
+# in both 3X-UI v3 `clients` and `inbounds`, relaunches Xray, persists config,
+# and refreshes SSH cached links.
+apply_pro_tls_version() {
+    local new_mode
+    if ! new_mode=$(normalize_tls_mode "${1:-}"); then
+        log_error "$(tf tls_bad_mode "${1:-}")"
+        return 1
+    fi
+    if [ "$(config_get mode "lite")" != "pro" ]; then
+        log_error "$(t tls_pro_only)"
+        return 1
+    fi
+
+    # Reload credentials from file first so credentials rotated via Bot/WebApp
+    # while SSH was open are picked up without triggering recover_panel_login.
+    if [ -f "${CREDENTIALS_FILE:-/root/.govless_credentials}" ] && declare -F load_credentials >/dev/null 2>&1; then
+        load_credentials 2>/dev/null || true
+    fi
+    [ -z "${XUI_USER:-}" ] && declare -F extract_credentials >/dev/null 2>&1 && extract_credentials >/dev/null 2>&1 || true
+    setup_api_base
+
+    local cookie_file="/tmp/govless_cookie.txt"
+    if ! api_login_with_retry "$cookie_file" 2 >/dev/null 2>&1; then
+        if declare -F recover_panel_login >/dev/null 2>&1 && recover_panel_login >/dev/null 2>&1 \
+                && api_login_with_retry "$cookie_file" 2 >/dev/null 2>&1; then
+            :
+        else
+            log_error "$(t tls_apply_login_fail)"
+            return 1
+        fi
+    fi
+
+    local db="${XUI_DB:-/etc/x-ui/x-ui.db}" inbound_id=""
+    if [ -f "$db" ] && command -v python3 >/dev/null 2>&1; then
+        inbound_id=$(python3 - "$db" <<'PYEOF' 2>/dev/null || true
+import json, sqlite3, sys
+conn = sqlite3.connect(sys.argv[1], timeout=3)
+conn.execute("PRAGMA busy_timeout = 3000")
+rows = conn.execute("SELECT id, stream_settings, port, enable FROM inbounds ORDER BY id").fetchall()
+conn.close()
+for iid, ss_raw, port, enable in rows:
+    if not enable or (port or 443) != 443:
+        continue
+    ss = json.loads(ss_raw or "{}")
+    if ss.get("security") == "tls":
+        print(iid)
+        break
+PYEOF
+        )
+    fi
+    if [ -z "$inbound_id" ]; then
+        log_error "$(t tls_inbound_missing)"
+        return 1
+    fi
+
+    local tmp_dir http_code
+    tmp_dir=$(mktemp -d /tmp/govless_tls_apply.XXXXXX) || return 1
+
+    http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/get/${inbound_id}" \
+        | curl -sk -K - -w '%{http_code}' -o "${tmp_dir}/get.json" -b "$cookie_file" 2>/dev/null) || http_code=""
+    if [ "$http_code" != "200" ] || [ ! -s "${tmp_dir}/get.json" ]; then
+        rm -rf "$tmp_dir"
+        log_error "$(t tls_apply_failed)"
+        return 1
+    fi
+
+    if ! python3 - "$new_mode" "$tmp_dir" <<'PYEOF'
+import json, os, sys, urllib.parse
+
+new_mode, tmp_dir = sys.argv[1], sys.argv[2]
+raw = json.load(open(os.path.join(tmp_dir, "get.json")))
+cur = raw.get("obj") if isinstance(raw, dict) and raw.get("obj") else raw
+if not isinstance(cur, dict) or not cur.get("port") or not cur.get("settings") or not cur.get("streamSettings"):
+    sys.exit(1)
+
+ss_raw = cur["streamSettings"]
+st_raw = cur["settings"]
+ss = json.loads(ss_raw) if isinstance(ss_raw, str) else dict(ss_raw)
+st = json.loads(st_raw) if isinstance(st_raw, str) else dict(st_raw)
+if ss.get("security") != "tls":
+    sys.exit(1)
+
+def _norm_cli(c):
+    out = dict(c)
+    for k in ("limitIp", "totalGB", "expiryTime", "tgId", "reset"):
+        v = out.get(k)
+        if isinstance(v, bool):
+            out[k] = int(v)
+        elif isinstance(v, int):
+            pass
+        elif isinstance(v, str) and v.strip().lstrip("-").isdigit():
+            out[k] = int(v.strip())
+        else:
+            out[k] = 0
+    en = out.get("enable", True)
+    if isinstance(en, str):
+        out["enable"] = en.strip().lower() not in ("0", "false", "no", "")
+    else:
+        out["enable"] = bool(en)
+    return out
+
+network = ss.get("network") or "tcp"
+min_ver = "1.3" if new_mode == "1.3" else "1.2"
+max_ver = "1.2" if new_mode == "1.2" else "1.3"
+target_flow = "xtls-rprx-vision" if (network == "tcp" and max_ver == "1.3") else ""
+
+ts = ss.setdefault("tlsSettings", {})
+ts["minVersion"] = min_ver
+ts["maxVersion"] = max_ver
+
+client_lines = []
+for idx, cli in enumerate(st.get("clients") or []):
+    em = str(cli.get("email") or "")
+    if em:
+        orig_obj = _norm_cli(cli)
+        orig_obj["flow"] = str(cli.get("flow") or "")
+        orig_path = os.path.join(tmp_dir, f"orig_cli_{idx}.json")
+        with open(orig_path, "w") as f:
+            json.dump(orig_obj, f)
+
+        obj = _norm_cli(cli)
+        obj["flow"] = target_flow
+        cpath = os.path.join(tmp_dir, f"cli_{idx}.json")
+        with open(cpath, "w") as f:
+            json.dump(obj, f)
+        client_lines.append(f"{urllib.parse.quote(em, safe='')}\t{cpath}\t{orig_path}")
+    cli["flow"] = target_flow
+
+if client_lines:
+    with open(os.path.join(tmp_dir, "clients.list"), "w") as f:
+        f.write("\n".join(client_lines) + "\n")
+
+upd = dict(cur)
+upd["streamSettings"] = json.dumps(ss)
+upd["settings"] = json.dumps(st)
+for k in ("sniffing", "allocate"):
+    if isinstance(upd.get(k), (dict, list)):
+        upd[k] = json.dumps(upd[k])
+with open(os.path.join(tmp_dir, "inbound.json"), "w") as f:
+    json.dump(upd, f)
+PYEOF
+    then
+        rm -rf "$tmp_dir"
+        log_error "$(t tls_apply_failed)"
+        return 1
+    fi
+
+    local applied_rollbacks=()
+    _rollback_tls_clients() {
+        local _rb _rem _rpath
+        for _rb in "${applied_rollbacks[@]}"; do
+            _rem="${_rb%%$'\t'*}"
+            _rpath="${_rb#*$'\t'}"
+            [ -n "$_rem" ] && [ -f "$_rpath" ] || continue
+            _api_cfg "${API_BASE}/panel/api/clients/update/${_rem}" csrf \
+                | curl -sk -K - -o /dev/null -b "$cookie_file" \
+                -X POST -H "Content-Type: application/json" -d @"$_rpath" 2>/dev/null || true
+        done
+    }
+
+    # 1. Update client flows via v3 clients endpoint (404 on v2 is harmless;
+    #    inbounds/update below writes full settings JSON for v2).
+    if [ -s "${tmp_dir}/clients.list" ]; then
+        local enc_em cpath orig_path ccode c_ok
+        while IFS=$'\t' read -r enc_em cpath orig_path; do
+            [ -n "$enc_em" ] && [ -f "$cpath" ] || continue
+            ccode=$(_api_cfg "${API_BASE}/panel/api/clients/update/${enc_em}" csrf \
+                | curl -sk -K - -w '%{http_code}' -o "${tmp_dir}/cresp.json" -b "$cookie_file" \
+                -X POST -H "Content-Type: application/json" -d @"$cpath" 2>/dev/null) || ccode=""
+            [ "$ccode" = "404" ] && break
+            c_ok=$(python3 -c "import json; print(json.load(open('${tmp_dir}/cresp.json')).get('success', False))" 2>/dev/null || echo "False")
+            if [ "$ccode" != "200" ] || [ "$c_ok" != "True" ]; then
+                _rollback_tls_clients
+                rm -rf "$tmp_dir"
+                log_error "$(t tls_apply_failed)"
+                return 1
+            fi
+            applied_rollbacks+=("${enc_em}"$'\t'"${orig_path}")
+        done < "${tmp_dir}/clients.list"
+    fi
+
+    # 2. Update inbound tlsSettings + settings
+    http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/update/${inbound_id}" csrf \
+        | curl -sk -K - -w '%{http_code}' -o "${tmp_dir}/iresp.json" -b "$cookie_file" \
+        -X POST -H "Content-Type: application/json" -d @"${tmp_dir}/inbound.json" 2>/dev/null) || http_code=""
+    local ok
+    ok=$(python3 -c "import json; print(json.load(open('${tmp_dir}/iresp.json')).get('success', False))" 2>/dev/null || echo "False")
+    if [ "$http_code" != "200" ] || [ "$ok" != "True" ]; then
+        _rollback_tls_clients
+        rm -rf "$tmp_dir"
+        log_error "$(t tls_apply_failed)"
+        return 1
+    fi
+
+    # 3. Relaunch Xray child process so bin/config.json + sub server pick up changes
+    local xr_ok="False"
+    http_code=$(_api_cfg "${API_BASE}/panel/api/server/restartXrayService" csrf \
+        | curl -sk -K - -w '%{http_code}' -o "${tmp_dir}/xresp.json" -b "$cookie_file" \
+        -X POST -H "Content-Type: application/json" -d '{}' 2>/dev/null) || http_code=""
+    if [ "$http_code" = "200" ]; then
+        xr_ok=$(python3 -c "import json; print(json.load(open('${tmp_dir}/xresp.json')).get('success', False))" 2>/dev/null || echo "False")
+    fi
+    rm -rf "$tmp_dir"
+
+    if [ "$xr_ok" = "True" ]; then
+        sleep 1
+    else
+        systemctl reset-failed x-ui 2>/dev/null || true
+        systemctl restart x-ui 2>/dev/null || true
+        sleep 2
+    fi
+
+    config_set "tls_version" "$new_mode"
+    export XUI_TLS_MODE="$new_mode"
+    regenerate_links_from_db >/dev/null 2>&1 || true
+    log_success "$(tf tls_applied "$new_mode")"
+    return 0
+}
 
 
 # ── Create VLESS Reality inbound (Lite mode) ────────────────────────────
@@ -187,18 +613,25 @@ api_create_reality_inbound() {
         return 1
     fi
 
-    # Build the payload using Python (injection-safe)
-    if ! python3 - "$mask_domain" "$REALITY_PRIVATE_KEY" "$REALITY_PUBLIC_KEY" "$transport" "${XUI_FP:-safari}" << 'PYEOF'
-import json, sys
+    # Build the payload using Python (injection-safe). The private key comes on
+    # fd 3, not as an argument — `ps` shows arguments to every user (stand Н-10).
+    if ! python3 - "$mask_domain" "$REALITY_PUBLIC_KEY" "$transport" "${XUI_FP:-safari}" \
+            3<<<"$REALITY_PRIVATE_KEY" << 'PYEOF'
+import json, os, sys
 
 mask_domain = sys.argv[1]
-private_key = sys.argv[2]
-public_key = sys.argv[3]
-transport = sys.argv[4]
-fp = sys.argv[5] if len(sys.argv) > 5 else "safari"
+with os.fdopen(3) as _f:
+    private_key = _f.read().strip()
+public_key = sys.argv[2]
+transport = sys.argv[3]
+fp = sys.argv[4] if len(sys.argv) > 4 else "safari"
 
 with open('/tmp/govless_clients.json') as f:
     clients = json.load(f)
+
+target_flow = "xtls-rprx-vision" if transport == "tcp" else ""
+for c in clients:
+    c["flow"] = target_flow
 
 # Generate short IDs
 import secrets
@@ -290,11 +723,9 @@ PYEOF
 
     # Send the request
     local http_code
-    local csrf_args=(); _csrf_args csrf_args
-    http_code=$(curl -sk -w '%{http_code}' -o /tmp/govless_api_resp.json \
+    http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/add" csrf | curl -sk -K - -w '%{http_code}' -o /tmp/govless_api_resp.json \
         -b "$cookie_file" \
-        "${csrf_args[@]}" \
-        -X POST "${API_BASE}/panel/api/inbounds/add" \
+        -X POST \
         -H "Content-Type: application/json" \
         -d @/tmp/govless_payload.json 2>/dev/null)
 
@@ -302,6 +733,9 @@ PYEOF
     success=$(python3 -c "import json; d=json.load(open('/tmp/govless_api_resp.json')); print(d.get('success', False))" 2>/dev/null || echo "False")
 
     if [ "$success" = "True" ]; then
+        local _rflow=""
+        [ "$transport" = "tcp" ] && _rflow="xtls-rprx-vision"
+        _sync_v3_clients_flow "$_rflow" "$cookie_file"
         log_success "$(t api_inbound_created)"
         return 0
     else
@@ -325,7 +759,9 @@ api_create_tls_inbound() {
     [ -f /tmp/govless_clients.json ] || { log_error "$(t api_clients_file_missing)"; return 1; }
 
     local transport="${XUI_TRANSPORT:-tcp}"
-    if ! python3 - "$domain" "$cert_file" "$key_file" "$transport" "${XUI_FP:-safari}" << 'PYEOF'
+    local tls_mode
+    tls_mode="$(_pro_tls_mode)"
+    if ! python3 - "$domain" "$cert_file" "$key_file" "$transport" "${XUI_FP:-safari}" "$tls_mode" << 'PYEOF'
 import json, sys
 
 domain = sys.argv[1]
@@ -333,9 +769,17 @@ cert_file = sys.argv[2]
 key_file = sys.argv[3]
 transport = sys.argv[4]
 fp = sys.argv[5] if len(sys.argv) > 5 else "safari"
+tls_mode = sys.argv[6] if len(sys.argv) > 6 else "1.2-1.3"
+
+min_ver = "1.3" if tls_mode == "1.3" else "1.2"
+max_ver = "1.2" if tls_mode == "1.2" else "1.3"
+target_flow = "xtls-rprx-vision" if (transport == "tcp" and max_ver == "1.3") else ""
 
 with open('/tmp/govless_clients.json') as f:
     clients = json.load(f)
+
+for c in clients:
+    c["flow"] = target_flow
 
 settings = json.dumps({
     "clients": clients,
@@ -349,8 +793,8 @@ stream = {
     "externalProxy": [],
     "tlsSettings": {
         "serverName": domain,
-        "minVersion": "1.2",
-        "maxVersion": "1.3",
+        "minVersion": min_ver,
+        "maxVersion": max_ver,
         "cipherSuites": "",
         "rejectUnknownSni": True,
         "disableSystemRoot": False,
@@ -415,11 +859,9 @@ PYEOF
     fi
 
     local http_code
-    local csrf_args=(); _csrf_args csrf_args
-    http_code=$(curl -sk -w '%{http_code}' -o /tmp/govless_api_resp.json \
+    http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/add" csrf | curl -sk -K - -w '%{http_code}' -o /tmp/govless_api_resp.json \
         -b "$cookie_file" \
-        "${csrf_args[@]}" \
-        -X POST "${API_BASE}/panel/api/inbounds/add" \
+        -X POST \
         -H "Content-Type: application/json" \
         -d @/tmp/govless_payload.json 2>/dev/null)
 
@@ -427,6 +869,11 @@ PYEOF
     success=$(python3 -c "import json; d=json.load(open('/tmp/govless_api_resp.json')); print(d.get('success', False))" 2>/dev/null || echo "False")
 
     if [ "$success" = "True" ]; then
+        local _tflow=""
+        if [ "$transport" = "tcp" ] && _pro_tls_has_vision "$tls_mode"; then
+            _tflow="xtls-rprx-vision"
+        fi
+        _sync_v3_clients_flow "$_tflow" "$cookie_file"
         log_success "$(t api_inbound_created)"
         return 0
     else
@@ -457,11 +904,18 @@ generate_clients() {
     unset seen_names
 
     # Build JSON array with Python
-    # flow=xtls-rprx-vision only works with TCP; must be empty for gRPC/XHTTP
+    # flow=xtls-rprx-vision requires TCP AND outer TLS 1.3 (Reality or Pro 1.2-1.3 / 1.3);
+    # Pro default TLS 1.2 (maxVersion=1.2) and non-TCP transports use flow="".
     local transport="${XUI_TRANSPORT:-tcp}"
-    local flow="xtls-rprx-vision"
-    if [ "$transport" != "tcp" ]; then
-        flow=""
+    local flow=""
+    if [ "$transport" = "tcp" ]; then
+        if [ "$mode" = "pro" ]; then
+            if _pro_tls_has_vision "$(_pro_tls_mode)"; then
+                flow="xtls-rprx-vision"
+            fi
+        else
+            flow="xtls-rprx-vision"
+        fi
     fi
 
     if ! python3 - "$mode" "$flow" "${names[@]}" << 'PYEOF'
@@ -535,13 +989,17 @@ generate_vless_link_tls() {
     local name="$2"
     local domain="$3"
     local transport="${4:-${XUI_TRANSPORT:-tcp}}"
+    local tls_mode="${5:-$(_pro_tls_mode)}"
 
     local encoded_name
     encoded_name=$(python3 -c "import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))" "$name" 2>/dev/null || echo "$name")
 
     local params="encryption=none&type=${transport}&security=tls&sni=${domain}&fp=${XUI_FP:-safari}"
     if [ "$transport" = "tcp" ]; then
-        params="${params}&alpn=http%2F1.1&flow=xtls-rprx-vision"
+        params="${params}&alpn=http%2F1.1"
+        if _pro_tls_has_vision "$tls_mode"; then
+            params="${params}&flow=xtls-rprx-vision"
+        fi
     elif [ "$transport" = "grpc" ]; then
         params="${params}&alpn=h2&serviceName=govless&mode=multi"
     elif [ "$transport" = "xhttp" ]; then
@@ -580,7 +1038,9 @@ print(sids[0] if sids else '')
 
     # Generate links
     local transport="${XUI_TRANSPORT:-tcp}"
-    if ! python3 - "$mode" "$server" "$mask_domain" "${REALITY_PUBLIC_KEY:-}" "$short_id" "$transport" "${XUI_FP:-safari}" << 'PYEOF'
+    local tls_mode
+    tls_mode="$(_pro_tls_mode)"
+    if ! python3 - "$mode" "$server" "$mask_domain" "${REALITY_PUBLIC_KEY:-}" "$short_id" "$transport" "${XUI_FP:-safari}" "$tls_mode" << 'PYEOF'
 import json, sys
 from urllib.parse import quote
 
@@ -591,6 +1051,8 @@ public_key = sys.argv[4]
 short_id = sys.argv[5]
 transport = sys.argv[6]
 fp = sys.argv[7] if len(sys.argv) > 7 else "safari"
+tls_mode = sys.argv[8] if len(sys.argv) > 8 else "1.2-1.3"
+pro_vision = tls_mode in ("1.2-1.3", "1.3")
 
 with open('/tmp/govless_users_map.json') as f:
     users = json.load(f)
@@ -618,7 +1080,9 @@ for name, uuid in users.items():
         # Pro mode: VLESS+TLS over chosen transport
         params = f"encryption=none&type={transport}&security=tls&sni={server}&fp={fp}"
         if transport == "tcp":
-            params += "&alpn=http%2F1.1&flow=xtls-rprx-vision"
+            params += "&alpn=http%2F1.1"
+            if pro_vision:
+                params += "&flow=xtls-rprx-vision"
         elif transport == "xhttp":
             # XHTTP requires h2 ALPN (http/1.1 can't multiplex)
             params += "&alpn=h2&path=%2F&mode=auto"
@@ -783,7 +1247,7 @@ for row in rows:
         key = name if name not in links else f"{name}#inb{inb_id}"
         enc_name = quote(key)
         # Read flow from DB (P2 #2)
-        flow = cli.get("flow", "")
+        flow = cli.get("flow") or ""
 
         params = f"encryption=none&type={network}&{common}"
 
@@ -864,7 +1328,7 @@ init_state_db() {
     local state_db="${GOVLESS_DIR}/state.db"
     mkdir -p "${GOVLESS_DIR}"
     command -v sqlite3 >/dev/null 2>&1 || return 1
-    sqlite3 "$state_db" >/dev/null <<SQL
+    sqlite3 -init /dev/null -batch "$state_db" >/dev/null <<SQL
 PRAGMA journal_mode = WAL;
 PRAGMA busy_timeout = 5000;
 PRAGMA foreign_keys = ON;
@@ -1070,26 +1534,20 @@ check_client_online() {
     local cookie_file="${2:-/tmp/govless_cookie.txt}"
 
     # ── Layer 1: live online set ────────────────────────────────────────
-    local csrf_args=(); _csrf_args csrf_args
     local resp http_code
-    http_code=$(curl -sk -b "$cookie_file" -o /tmp/govless_onlines.json \
-        -w '%{http_code}' \
-        "${csrf_args[@]}" \
-        -X POST "${API_BASE}/panel/api/inbounds/onlines" 2>/dev/null)
+    http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/onlines" csrf | curl -sk -K - -b "$cookie_file" \
+        -o /tmp/govless_onlines.json -w '%{http_code}' -X POST 2>/dev/null)
     resp=$(cat /tmp/govless_onlines.json 2>/dev/null)
 
     # ── Layer 2: cookie expired? re-login and retry once ───────────────
     # Gated to auth-failure codes only (Codex 022 P2): empty body alone
     # can mean "no online clients", not auth failure — re-logging in that
     # case would spam the panel up to N times per wait window.
-    if [ "$http_code" = "401" ] || [ "$http_code" = "403" ]; then
+    if [ "$http_code" = "401" ] || [ "$http_code" = "403" ] || [ "$http_code" = "307" ] || [ "$http_code" = "302" ]; then
         api_login "$cookie_file" >/dev/null 2>&1 || true
-        # Rebuild csrf_args — api_login may have rotated API_CSRF_TOKEN
-        csrf_args=(); _csrf_args csrf_args
-        http_code=$(curl -sk -b "$cookie_file" -o /tmp/govless_onlines.json \
-            -w '%{http_code}' \
-            "${csrf_args[@]}" \
-            -X POST "${API_BASE}/panel/api/inbounds/onlines" 2>/dev/null)
+        # _api_cfg reads API_CSRF_TOKEN anew — api_login may have rotated it
+        http_code=$(_api_cfg "${API_BASE}/panel/api/inbounds/onlines" csrf | curl -sk -K - -b "$cookie_file" \
+            -o /tmp/govless_onlines.json -w '%{http_code}' -X POST 2>/dev/null)
         resp=$(cat /tmp/govless_onlines.json 2>/dev/null)
     fi
 

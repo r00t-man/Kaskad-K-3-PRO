@@ -2,7 +2,7 @@
 
 **Универсальный скрипт для настройки каскадных соединений, переадресации трафика (NAT) и ускорения сети на Linux.**
 
-Идеальное решение от автора канала Honest VPN для создания "мостов" к VPN (AmneziaWG, WireGuard), Proxy (VLESS, XRay) и мессенджерам (MTProto/TProxy).
+Идеальное решение от автора канала anten-ka для создания "мостов" к VPN (AmneziaWG, WireGuard), Proxy (VLESS, XRay) и мессенджерам (MTProto/TProxy).
 
 ![Bash](https://img.shields.io/badge/Language-Bash-green)
 ![System](https://img.shields.io/badge/OS-Ubuntu%20%7C%20Debian-orange)
@@ -16,15 +16,15 @@
 * **⚡ High Speed Core:** Работает через **Iptables (Kernel NAT)**. Никаких лишних процессов, скорость ограничена только каналом сервера.
 * **🏎 BBR Turbo:** Автоматически включает алгоритм **Google BBR** для максимального ускорения TCP соединений.
 * **🔀 Мультипротокольность:**
- * Поддержка **UDP** (AmneziaWG, WireGuard).
- * Поддержка **TCP** (VLESS, VMess, Reality).
- * Поддержка **MTProto / TProxy** (Telegram).
+    * Поддержка **UDP** (AmneziaWG, WireGuard).
+    * Поддержка **TCP** (VLESS, VMess, Reality).
+    * Поддержка **MTProto / TProxy** (Telegram).
 * **🛠 Кастомные правила:** Возможность указывать разные порты для входа и выхода (проброс SSH, RDP и нестандартных сервисов).
 * **🌐 Мульти-туннелирование:** Создавайте 2, 5, 10 соединений на разных портах одновременно.
 * **🧠 Умная настройка:**
- * Автоматическое открытие портов в UFW.
- * Умное удаление правил `FORWARD` (файрвол остается чистым даже при разных портах).
- * Сохранение правил после перезагрузки (`netfilter-persistent`).
+    * Автоматическое открытие портов в UFW.
+    * Умное удаление правил `FORWARD` (файрвол остается чистым даже при разных портах).
+    * Сохранение правил после перезагрузки (`netfilter-persistent`).
 * **📱 Удобное меню:** Просмотр списка правил, удаление по одному, полный сброс настроек.
 
 ---
@@ -34,7 +34,7 @@
 Подключитесь к вашему VPS (Ubuntu/Debian) под пользователем `root` и выполните одну команду:
 
 ```bash
-wget -O install.sh https://raw.githubusercontent.com/ Honest VPN /kaskad/main/install.sh && chmod +x install.sh && ./install.sh
+wget -O install.sh https://raw.githubusercontent.com/anten-ka/kaskad/main/install.sh && chmod +x install.sh && ./install.sh
 ```
 
 ### ⚡ Последующие запуски
@@ -68,22 +68,22 @@ gokaskad
 
 ---
 
-## 🤝 Рекомендуемые VPS-провайдеры
+## 🤝 Партнеры и Промокоды
 
 Хостинги, которые мы рекомендуем для создания каскадных серверов:
 
 **🌍 Локации: РФ и Европа**
-* **Ссылка для регистрации:** [https://t.me/centhost_bot?start=r_8126922538](https://t.me/centhost_bot?start=r_8126922538)
+* **Ссылка для регистрации:** [https://vk.cc/ct29NQ](https://vk.cc/ct29NQ)
 
 | Промокод | Описание бонуса |
 | :--- | :--- |
 | `OFF60` | **60% скидка** на первый месяц аренды |
-| `Honest VPN` | Буст **+20%** к балансу (+3% при оплате за 3 мес) |
-| `Honest VPN` | Буст **+15%** к балансу (+5% при оплате за 6 мес) |
-| `Honest VPN` | Буст **+5%** к балансу (+5% при оплате за 12 мес) |
+| `antenka20` | Буст **+20%** к балансу (+3% при оплате за 3 мес) |
+| `antenka6` | Буст **+15%** к балансу (+5% при оплате за 6 мес) |
+| `antenka12` | Буст **+5%** к балансу (+5% при оплате за 12 мес) |
 
 **🇧🇾 Локация: Беларусь**
-* **Ссылка для регистрации:** [https://serv.host/?from=18028](https://serv.host/?from=18028)
+* **Ссылка для регистрации:** [https://vk.cc/cUxAhj](https://vk.cc/cUxAhj)
 
 | Промокод | Описание бонуса |
 | :--- | :--- |
@@ -93,9 +93,9 @@ gokaskad
 
 ## 🔗 Полезные ссылки
 
-* **YouTube канал:** [https://status.h0nest.men/@Honest_vpn_8_bot](https://status.h0nest.men/@Honest_vpn_8_bot)
-* **Инструкции (Boosty):** [https://t.me/Honest_vpn_8_bot](https://t.me/Honest_vpn_8_bot)
-* **Все ссылки (Taplink):** [https://status.h0nest.men](https://status.h0nest.men)
+* **YouTube канал:** [https://www.youtube.com/@antenkaru](https://www.youtube.com/@antenkaru)
+* **Инструкции (Boosty):** [https://boosty.to/anten-ka](https://boosty.to/anten-ka)
+* **Все ссылки (Taplink):** [https://antenka.taplink.ws](https://antenka.taplink.ws)
 * **Поддержка (Tribute):** [https://web.tribute.tg/p/cJu](https://web.tribute.tg/p/cJu)
 
-> 💰 **Поддержать автора донатом:** [CloudTips (pay.cloudtips.ru)](https://pirs.host/?ref=05Z7SHZN)
+> 💰 **Поддержать автора донатом:** [CloudTips (pay.cloudtips.ru)](https://pay.cloudtips.ru/p/7410814f)

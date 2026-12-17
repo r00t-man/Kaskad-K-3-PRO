@@ -24,7 +24,7 @@
 
 **Как установить**
 
-Нужен ключ на чтение, он лежит в ветке goinstall в Honest VPN. Запускать по SSH от root на Ubuntu или Debian:
+Нужен ключ на чтение, он лежит в ветке goinstall в anten-ka club. Запускать по SSH от root на Ubuntu или Debian:
 
 ```bash
 GH_TOKEN=КЛЮЧ bash <(curl -fsSL -H "Authorization: token КЛЮЧ" https://raw.githubusercontent.com/anten-ka/goInstaller/main/go-installer.sh)
@@ -48,4 +48,4 @@ goinstall
 
 Если ключ перестанет работать, установщик скажет об этом сам и попросит новый.
 
-Нет доступа к клубу? Подписка здесь: https://t.me/Honest_vpn_8_bot
+Нет доступа к клубу? Подписка здесь: https://boosty.to/anten-ka/purchase/3134076?ssource=DIRECT&share=subscription_link

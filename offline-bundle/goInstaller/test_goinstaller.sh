@@ -3327,6 +3327,41 @@ out=$(nf 'sleep 30 & bg=$!; t0=$SECONDS; TOKEN=t; token_check >/dev/null 2>&1; e
 check [ "${out#waited=}" -lt 10 ]
 # Опрос в фоне делит журнал повторов и метку «сети нет» на весь заход.
 check has "$(code | sed -n '/^ui_poll_start()/,/^}/p')" 'GH_DOWN_FILE="$UI_POLLDIR/down"'
+# Slow DNS returning multiple IPv4 addresses joins them with commas in curl resolve config (no broken newlines).
+out=$(nf 'GOINST_PIN_TEST=1; _net_resolve() { sleep 1.1; printf "185.199.108.133\n185.199.109.133\n"; }; gh_cfg_net')
+check has "$out" 'resolve = "api.github.com:443:185.199.108.133,185.199.109.133"'
+check has "$out" 'resolve = "raw.githubusercontent.com:443:185.199.108.133,185.199.109.133"'
+# IPv4 config option emitted when IPv4 default route exists without IPv6; omitted on dual-stack or IPv6-only.
+check has "$(GOINST_NET_V4_TEST=1 nf 'ip() { [ "$1" = "-4" ] && echo "default via 1.2.3.1"; }; gh_cfg_net')" 'ipv4'
+check hasnt "$(GOINST_NET_V4_TEST=1 nf 'ip() { echo "default via fe80::1"; }; gh_cfg_net')" 'ipv4'
+check hasnt "$(GOINST_NET_V4_TEST=1 nf 'ip() { [ "$1" = "-6" ] && echo "default via fe80::1"; }; gh_cfg_net')" 'ipv4'
+# gh_curl falls back to -4 on network failure when IPv4 is available, remembers it across subshells via .down.v4, and never uses -4 on IPv6-only.
+mkdir -p "$NF/v4bin"
+cat > "$NF/v4bin/curl" <<'FAKE4'
+#!/bin/bash
+of="" url="" v4=0
+for a in "$@"; do
+    case "$a" in -4) v4=1 ;; http*) url="$a" ;; esac
+done
+while [ $# -gt 0 ]; do case "$1" in -o) of="$2"; shift ;; esac; shift; done
+printf '%s v4=%s\n' "$url" "$v4" >> "$NFD/calls"
+if [ "$v4" = 0 ]; then printf '000'; exit 28; fi
+[ -n "$of" ] && [ "$of" != /dev/null ] && printf '#!/bin/bash\nX_VERSION="1.2.3"\n' > "$of"
+printf '200'; exit 0
+FAKE4
+chmod +x "$NF/v4bin/curl"
+out=$(nf 'PATH="$NF/v4bin:$PATH"; GH_DOWN_FILE="$NFD/down"; r1=$(gh_curl -o /dev/null -w "%{http_code}" https://api.github.com/a); rc1=$?; r2=$(gh_curl -o /dev/null -w "%{http_code}" https://raw.githubusercontent.com/b); rc2=$?; echo "r1=$r1/$rc1 r2=$r2/$rc2"; cat "$NFD/calls"')
+check has "$out" 'r1=200/0 r2=200/0'
+check [ "$(grep -c ' v4=0$' <<<"$out")" = 1 ]
+check [ "$(grep -c ' v4=1$' <<<"$out")" = 2 ]
+out=$(GOINST_GH_V4=0 nf 'PATH="$NF/v4bin:$PATH"; GH_DOWN_FILE="$NFD/down"; r1=$(gh_curl -o /dev/null -w "%{http_code}" https://api.github.com/a); rc1=$?; echo "r1=$r1/$rc1"; cat "$NFD/calls"')
+check has "$out" 'r1=000/28'
+check hasnt "$out" 'v4=1'
+out=$(GH_FORCE_V4=1 nf 'PATH="$NF/v4bin:$PATH"; GH_DOWN_FILE="$NFD/down"; r1=$(gh_curl -o /dev/null -w "%{http_code}" https://api.github.com/a); echo "r1=$r1/$?"; cat "$NFD/calls"')
+check has "$out" 'r1=200/0'
+check has "$out" 'https://api.github.com/a v4=0'
+check has "$out" 'https://api.github.com/a v4=1'
+rm -rf "$NF/v4bin"
 
 echo "── компоненты: пакеты apt продуктов, обновление только стоящего"
 # Система не трогается: dpkg-query, apt-cache, apt-mark и apt-get — заглушки в
@@ -5928,6 +5963,7 @@ check [ "$(stat -f %Lp "$SF/units/goinstall-shield.timer" 2>/dev/null || stat -c
 check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
 check [ "$(stat -f %Lp "$SF/dir/runner.sh" 2>/dev/null || stat -c %a "$SF/dir/runner.sh")" = 700 ]
 check grep -qx "ExecStart=/bin/bash $SF/dir/runner.sh --shield tick" "$SF/units/goinstall-shield.service"
+check grep -qx 'Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' "$SF/units/goinstall-shield.service"
 check grep -qx "ConditionPathExists=$SF/dir/runner.sh" "$SF/units/goinstall-shield.service"
 # Загрузке сеть не нужна (REVIEW-2 №6): network-online только порядком, не Wants.
 check neg grep -q '^Wants=' "$SF/units/goinstall-shield.service"
@@ -5953,6 +5989,55 @@ check [ "$(sed -n 1p "$SF/d/urls")" = "https://api.github.com/repos/C24Be/AS_Net
 check [ "$(sed -n 2p "$SF/d/urls")" = "https://raw.githubusercontent.com/C24Be/AS_Network_List/0123456789abcdef0123456789abcdef01234567/blacklists/blacklist-v4.txt" ]
 check grep -qx 'proto = "=https"' "$SF/d/curl.cfg"
 check [ ! -e "$SF/dir/.curl" ]
+# Fallback to IPv4 in shield_fetch when GitHub IPv6 hangs: first request retries with -4, remaining files use -4 immediately, .down.v4 is cleaned up.
+mkdir -p "$SF/d/v6dl"; : > "$SF/d/urls"; : > "$SF/d/curl.args"
+out=$(CURL_HOOK='case " $* " in *" -4 "*) ;; *) printf "000"; exit 28 ;; esac' sh_run 'shield_fetch "$SFD/v6dl"; echo "rc=$? err=$SHIELD_ERR"')
+check has "$out" 'rc=0 err='
+check [ "$(wc -l < "$SF/d/curl.args" | tr -d " ")" = 7 ]
+check [ "$(wc -l < "$SF/d/urls" | tr -d " ")" = 6 ]
+check [ "$(grep -c -- ' -4$' "$SF/d/curl.args")" = 6 ]
+check [ ! -e "$SF/d/v6dl/.down.v4" ]
+# nft lookup finds /usr/sbin/nft or /sbin/nft when PATH lacks sbin; shield_apt_nft & _ensure_sbin_path include sbin outside GOINST_TEST.
+mkdir -p "$SF/d/empty" "$SF/d/sbin"
+printf '#!/bin/sh\nexit 0\n' > "$SF/d/sbin/nft"; chmod +x "$SF/d/sbin/nft"
+check [ "$(GOINST_SHIELD_SBIN="$SF/d/sbin" sh_run 'PATH="$SFD/empty"; _shield_nft_bin')" = "$SF/d/sbin/nft" ]
+check [ "$(GOINST_SHIELD_SBIN="$SF/d/empty" sh_run 'PATH="$SFD/empty"; _shield_nft_bin; echo "rc=$?"')" = "rc=1" ]
+printf '#!/bin/sh\necho "$PATH" > "%s/apt.path"; exit 0\n' "$SF/d" > "$SF/d/empty/apt-get"; chmod +x "$SF/d/empty/apt-get"
+( export GOINST_SOURCE_ONLY=1 GOINST_LANG=ru PATH="$SF/d/empty:/usr/bin:/bin"
+  unset GOINST_TEST
+  . "$SCRIPT"
+  shield_apt_nft
+  _ensure_sbin_path
+  echo "MAINPATH=$PATH" > "$SF/d/main.path" )
+check has "$(cat "$SF/d/apt.path")" '/usr/sbin'
+check has "$(cat "$SF/d/apt.path")" '/sbin'
+check has "$(cat "$SF/d/main.path")" '/usr/sbin'
+check has "$(cat "$SF/d/main.path")" '/sbin'
+check hasnt "$(sh_run 'PATH="$SFD/empty"; _ensure_sbin_path; printf "%s" "$PATH"')" '/usr/sbin'
+mkdir -p "$SF/d/gw"
+cat > "$SF/d/gw/ip" <<'FAKEIP'
+#!/bin/sh
+case "$*" in
+    "-4 route show default") echo "default via 198.51.100.1 dev eth0" ;;
+    "-6 route show default") echo "default via 2001:db8::1 dev eth0" ;;
+    "-o addr show") echo "2: eth0 inet 198.51.100.10/24 scope global eth0" ;;
+esac
+FAKEIP
+chmod +x "$SF/d/gw/ip"
+out=$( export GOINST_SOURCE_ONLY=1 GOINST_LANG=ru PATH="$SF/d/gw:/usr/bin:/bin"
+  unset GOINST_TEST
+  . "$SCRIPT"
+  shield_addrs )
+check has "$out" '198.51.100.10'
+check has "$out" '198.51.100.1'
+check has "$out" '2001:db8::1'
+printf '#!/bin/sh\nexit 0\n' > "$SF/d/gw/ip"; chmod +x "$SF/d/gw/ip"
+out=$( export GOINST_SOURCE_ONLY=1 GOINST_LANG=ru PATH="$SF/d/gw:/usr/bin:/bin"
+  unset GOINST_TEST
+  . "$SCRIPT"
+  shield_addrs >/dev/null; echo "rc=$?" )
+check [ "$out" = "rc=0" ]
+rm -rf "$SF/d/empty" "$SF/d/sbin" "$SF/d/apt.path" "$SF/d/main.path" "$SF/d/v6dl" "$SF/d/gw"
 # Такт через копию: goinstall здесь без --shield, а таймер работает.
 sh_cmd() {  # sh_cmd <аргументы> — копия скрипта как из юнита (main, без source)
     ( export PATH="$SF/bin:$PATH" SFD="$SF/d" SFS="${SFS:-$SF/src}" GOINST_LANG=ru GOINST_TEST=1 GOINST_OS_RELEASE="$T/os-ubuntu2604"
@@ -6212,37 +6297,37 @@ sh_mk() {  # sh_mk <сетей /24 в ВК v4> <общий v6> <ВК v6> — с�
 sh_meta='grep -E "^u(vk)?[46]=" "$SHIELD_DIR/lists/meta" | tr "\n" " "'
 # ВК проверяется отдельно от общего (REVIEW-2 №2): ВК не прошёл — остаётся
 # прежний ВК, общий принимается, причина — в журнал, status, меню, «Аркаду».
-# ВК v4 вне общего (такой ВК отрезал бы исходящие сервера).
+# ВК v4 с повреждённой широкой сетью (44.0.0.0/12 > /14).
 cp "$SF/src/blacklist-v4.txt" "$SF/src2/blacklist-v4.txt"
 cp "$SF/dir/lists/vk4" "$SF/d/vk4.before"; cp "$SF/dir/lists/vk6" "$SF/d/vk6.before"
-{ cat "$SF/src/blacklist-vk-v4.txt"; echo "140.82.112.0/20"; } > "$SF/src2/blacklist-vk-v4.txt"
+{ cat "$SF/src/blacklist-vk-v4.txt"; echo "44.0.0.0/12"; } > "$SF/src2/blacklist-vk-v4.txt"
 out=$(SFS="$SF/src2" SHA=4444444444444444444444444444444444444443 sh_run 'shield_update; echo "rc=$?"')
-check has "$out" 'rc=0'; check has "$out" 'Новый список ВК не прошёл проверку: в списке ВК v4 сеть 140.82.112.0/20 вне общего списка'
+check has "$out" 'rc=0'; check has "$out" 'Новый список ВК не прошёл проверку: blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 check has "$out" 'Списки обновлены'
 check grep -qx 'sha=4444444444444444444444444444444444444443' "$SF/dir/lists/meta"
 check cmp -s "$SF/dir/lists/vk4" "$SF/d/vk4.before"
-check grep -q 'список ВК отклонён: в списке ВК v4 сеть 140.82.112.0/20 вне общего списка — похоже на порчу источника; работает прежний ВК' "$SF/dir/shield.log"
+check grep -q 'список ВК отклонён: blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12 — похоже на порчу источника; работает прежний ВК' "$SF/dir/shield.log"
 check grep -q 'список принят: .*ВК 10+1 (прежний)' "$SF/dir/shield.log"
 out=$(sh_run 'shield_status_print' | sed $'s/\033\\[[0-9;]*m//g')
 # ВК выключен — заметка серая, без «!» (REVIEW-3 №5): закрывать нечего.
-check has "$out" 'ℹ  Последний список ВК отклонён, оставлен прежний (ВК выключен): в списке ВК v4 сеть 140.82.112.0/20'
+check has "$out" 'ℹ  Последний список ВК отклонён, оставлен прежний (ВК выключен): blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 out=$(sh_run 'shield_state; menu_items_shield >/dev/null 2>&1; printf "%s\n" "${MENU_ITEMS[@]}"')
 check has "$out" '-||||  ! список ВК отклонён, оставлен прежний (ВК выключен):'
 sh_ui='shield_state; GOINST_UI_COLS=80; GOINST_UI_LINES=24; ui_detect; UI_BODY=(); ui_scr_shield 0; printf "%s\n" "${UI_BODY[@]}"'
 # В «Аркаде» заметка — в карточке справа (1.2.4), по словам в её ширину.
 out=$(sh_run "$sh_ui" | tr '\037\036' '|#')
-check has "$out" 'muted|Список ВК отклонён, оставлен прежний'; check has "$out" 'muted|(ВК выключен): в списке ВК v4 сеть'
+check has "$out" 'muted|Список ВК отклонён, оставлен прежний'; check has "$out" 'muted|(ВК выключен): blacklist-vk-v4.txt:'
 # ВК включён — заметка жёлтая, без пометки.
 sh_vk1='_shield_paths; cp "$SHIELD_DIR/settings" "$SFD/set.bak"; _shield_set "$SHIELD_DIR/settings" vk=1; '
 out=$(sh_run "$sh_vk1"'shield_status_print; cp "$SFD/set.bak" "$SHIELD_DIR/settings"' | sed $'s/\033\\[[0-9;]*m//g')
-check has "$out" '!  Последний список ВК отклонён, оставлен прежний: в списке ВК v4 сеть 140.82.112.0/20'
+check has "$out" '!  Последний список ВК отклонён, оставлен прежний: blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 out=$(sh_run "$sh_vk1"'shield_state; menu_items_shield >/dev/null 2>&1; printf "%s\n" "${MENU_ITEMS[@]}"; cp "$SFD/set.bak" "$SHIELD_DIR/settings"')
 check has "$out" '-||||y:  ! список ВК отклонён, оставлен прежний:'
 out=$(sh_run "$sh_vk1$sh_ui"'; cp "$SFD/set.bak" "$SHIELD_DIR/settings"' | tr '\037\036' '|#')
-check has "$out" 'warn|! Список ВК отклонён, оставлен'; check has "$out" 'warn|прежний: в списке ВК v4 сеть'
+check has "$out" 'warn|! Список ВК отклонён, оставлен'; check has "$out" 'warn|прежний: blacklist-vk-v4.txt:'
 # Хеш тот же (качать нечего) — причина ВК остаётся: список тот же.
 out=$(SFS="$SF/src2" SHA=4444444444444444444444444444444444444443 sh_run 'shield_update >/dev/null; shield_state; echo "vk=$SHS_VKREJ"')
-check has "$out" 'vk=в списке ВК v4 сеть 140.82.112.0/20'
+check has "$out" 'vk=blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 # ВК v6 шире потолка.
 cp "$SF/src/blacklist-vk-v4.txt" "$SF/src2/blacklist-vk-v4.txt"
 printf '2a00:2::/32\n2a00::/16\n' > "$SF/src2/blacklist-vk-v6.txt"
@@ -6306,15 +6391,15 @@ check grep -qx 'ghhit=45.1.3.0/24 45.1.3.7' "$SF/dir/status"
 check has "$(sh_run 'shield_cli vk off; echo "rc=$?"')" 'rc=0'
 check grep -qx 'ghhit=' "$SF/dir/status"; check grep -qx 'result=ok' "$SF/dir/status"
 check [ "$(sh_run 'shield_cli check >/dev/null 2>&1; echo $?')" = 0 ]
-# Повтор проверяльщика: ВК выключен, общий вырос на 50 /24, в ВК v4 сеть
-# вне общего — общий принят (n4 450), ВК прежний.
+# Повтор проверяльщика: ВК выключен, общий вырос на 50 /24, в ВК v4 повреждённая
+# широкая сеть — общий принят (n4 450), ВК прежний.
 sh_mk 1 2a00:1::/32 2a00:1::/48
 sh_acc 'shield_accept "$SFD/dl"' >/dev/null
 for i in $(seq 0 49); do echo "46.1.$i.0/24"; done >> "$SF/d/dl/blacklist-v4.txt"
-echo "93.186.224.0/24" >> "$SF/d/dl/blacklist-vk-v4.txt"
+echo "44.0.0.0/13" >> "$SF/d/dl/blacklist-vk-v4.txt"
 out=$(sh_acc 'printf "scan=1\nvk=0\n" > "$SHIELD_DIR/settings"; shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; grep -E "^(n4|vk4)=" "$SHIELD_DIR/lists/meta" | tr "\n" " "')
-check has "$out" 'rc=0 vkerr=в списке ВК v4 сеть 93.186.224.0/24 вне общего'
-check has "$out" 'n4=450 vk4=1 '; check grep -qx '45.10.0.0/24' "$SF/d/acc/lists/vk4"; check neg grep -q '93.186' "$SF/d/acc/lists/vk4"
+check has "$out" 'rc=0 vkerr=blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/13'
+check has "$out" 'n4=450 vk4=1 '; check grep -qx '45.10.0.0/24' "$SF/d/acc/lists/vk4"; check neg grep -q '44.0.0.0' "$SF/d/acc/lists/vk4"
 # ВК не прошёл, а прежнего нет (первая установка) — ВК пуст, общий принят.
 rm -rf "$SF/d/acc"
 out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$?"; wc -c < "$SHIELD_DIR/lists/vk4"; grep -E "^(n4|vk4)=" "$SHIELD_DIR/lists/meta" | tr "\n" " "')
@@ -6334,6 +6419,86 @@ sh_mk 100 2a00::/26 2a00:1::/40
 out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? $SHIELD_ERR"; '"$sh_meta")
 check has "$out" 'rc=1 охват списка общий v6 вырос больше чем втрое: 4194304 против 65536 сетей /48'
 check has "$out" 'u6=65536 '
+# Valid VK v4 prefixes outside blacklist-v4.txt and blacklist_with_comments.txt (like 31.177.104.0/22) are accepted,
+# including when vk4 is completely disjoint from scan4.
+sh_mk 10 2a00:1::/32 2a00:1::/48
+printf '31.177.104.0/22\n160.5.208.0/20\n212.233.72.0/21\n' > "$SF/d/dl/blacklist-vk-v4.txt"
+rm -rf "$SF/d/acc"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; '"$sh_meta")
+check has "$out" 'rc=0 vkerr='
+check has "$out" 'uvk4=28 '
+check grep -qx '31.177.104.0/22' "$SF/d/acc/lists/vk4"
+# VK v4 corruption bounds: over-ceiling (>8192 /24), >3x growth, sudden shrink (>3x from >=100 /24), and private-only list are rejected.
+for i in $(seq 0 8); do echo "44.$(( i * 4 )).0.0/14"; done > "$SF/d/dl/blacklist-vk-v4.txt"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"')
+check has "$out" 'rc=0'; check has "$out" 'больше потолка 8192'
+check grep -qx '31.177.104.0/22' "$SF/d/acc/lists/vk4"
+# >3x growth from floor (512 * 3 = 1536): 1600 /24s rejected.
+: > "$SF/d/dl/blacklist-vk-v4.txt"
+for i in $(seq 0 1599); do echo "44.$(( 10 + i / 200 )).$(( i % 200 )).0/24"; done > "$SF/d/dl/blacklist-vk-v4.txt"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"')
+check has "$out" 'rc=0'; check has "$out" 'охват списка ВК v4 вырос больше чем втрое: 1600 против 28'
+# Establish 200 /24s in vk4, then reject sudden shrink to 10 /24s or empty, and reject private-only list.
+: > "$SF/d/dl/blacklist-vk-v4.txt"
+for i in $(seq 0 199); do echo "45.10.$i.0/24"; done > "$SF/d/dl/blacklist-vk-v4.txt"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; '"$sh_meta")
+check has "$out" 'rc=0 vkerr='; check has "$out" 'uvk4=200 '
+sh_mk 10 2a00:1::/32 2a00:1::/48
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; '"$sh_meta")
+check has "$out" 'сжался больше чем втрое: 10 против 200'
+check has "$out" 'uvk4=200 '
+: > "$SF/d/dl/blacklist-vk-v4.txt"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; '"$sh_meta")
+check has "$out" 'сжался больше чем втрое: 0 против 200'
+printf '192.168.0.0/16\n10.20.0.0/16\n' > "$SF/d/dl/blacklist-vk-v4.txt"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"')
+check has "$out" 'в списке только частные или служебные сети'
+check has "$out" 'rc=0'
+# Mixed stray RFC1918 + public VK networks is accepted and private network is stripped on render.
+printf '31.177.104.0/22\n10.20.0.0/16\n' > "$SF/d/dl/blacklist-vk-v4.txt"
+rm -rf "$SF/d/acc"
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"')
+check has "$out" 'rc=0 vkerr='
+check grep -qx '31.177.104.0/22' "$SF/d/acc/lists/vk4"
+# Recovery from empty/zero prior VK coverage (uvk4=0, uvk6=0) allows up to ceiling (e.g. 1600 /24s and 2a00::/26) instead of capping at 3x floor.
+: > "$SF/d/dl/blacklist-vk-v4.txt"
+for i in $(seq 0 1599); do echo "44.$(( 10 + i / 200 )).$(( i % 200 )).0/24"; done > "$SF/d/dl/blacklist-vk-v4.txt"
+printf '2a00::/26\n' > "$SF/d/dl/blacklist-vk-v6.txt"
+sh_acc '_shield_set "$SHIELD_DIR/lists/meta" uvk4=0 uvk6=0' >/dev/null
+out=$(sh_acc 'shield_accept "$SFD/dl"; echo "rc=$? vkerr=$SHIELD_VKERR"; '"$sh_meta")
+check has "$out" 'rc=0 vkerr='
+check has "$out" 'uvk4=1600 '
+check has "$out" 'uvk6=4194304 '
+# Recovery of existing installs stuck on stale within rejection (both cached vk=1 and empty-VK vk=0 states, at the SAME upstream SHA).
+cp -a "$SF/dir" "$SF/d/dir.recbak"; cp -p "$SF/d/live" "$SF/d/live.recbak" 2>/dev/null || true
+cp "$SF/src/blacklist-vk-v4.txt" "$SF/src2/blacklist-vk-v4.txt"
+echo "31.177.104.0/22" >> "$SF/src2/blacklist-vk-v4.txt"
+SH_SAME="9999999999999999999999999999999999999999"
+sh_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'" "date=$(_shield_now)"; _shield_set "$SHIELD_DIR/settings" vk=1; _shield_set "$SHIELD_DIR/status" "vkwhy=в списке ВК v4 сеть 31.177.104.0/22 вне общего списка — похоже на порчу источника"' >/dev/null
+out=$(SFS="$SF/src2" SHA="$SH_SAME" sh_run 'shield_update; echo "rc=$? vkerr=$SHIELD_VKERR"; shield_state; echo "vk=$SHS_VKREJ"')
+check has "$out" 'rc=0 vkerr='
+check has "$out" 'Списки обновлены'
+check has "$out" 'vk='
+check grep -qx '31.177.104.0/22' "$SF/dir/lists/vk4"
+check grep -q '31.177.104.0/22' "$SF/dir/shield.nft"
+check neg grep -q '^vkwhy=.' "$SF/dir/status"
+# Also recovers automatically in shield_tick even when age < 86400 (English stale vkwhy) and when previous VK was empty (vk=0 stays vk=0, vk on works).
+sh_run '_shield_paths; : > "$SHIELD_DIR/lists/vk4"; : > "$SHIELD_DIR/lists/vk6"; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'" "date=$(( $(_shield_now) - 60 ))" vk4=0 vk6=0 uvk4=0 uvk6=0; _shield_set "$SHIELD_DIR/settings" vk=0; _shield_set "$SHIELD_DIR/status" "vkwhy=the VK v4 list has 31.177.104.0/22 outside the general list — looks like a corrupted source"' >/dev/null
+SFS="$SF/src2" SHA="$SH_SAME" sh_run 'shield_tick' >/dev/null
+check grep -qx '31.177.104.0/22' "$SF/dir/lists/vk4"
+check grep -qx 'vk=0' "$SF/dir/settings"
+check neg grep -q '^vkwhy=.' "$SF/dir/status"
+check has "$(sh_run 'shield_cli vk on; echo "rc=$?"')" 'rc=0'
+check grep -q '31.177.104.0/22' "$SF/dir/shield.nft"
+# Contrast: current non-within vkwhy does NOT trigger premature shield_tick network fetch when age < 86400.
+: > "$SF/d/urls"
+sh_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "date=$(( $(_shield_now) - 60 ))"; _shield_set "$SHIELD_DIR/status" "vkwhy=blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12 — похоже на порчу источника"' >/dev/null
+SFS="$SF/src2" SHA="$SH_SAME" sh_run 'shield_tick' >/dev/null
+check [ ! -s "$SF/d/urls" ]
+# Restore pre-recovery snapshot and $SF/src2 for subsequent tests.
+rm -rf "$SF/dir"; mv "$SF/d/dir.recbak" "$SF/dir"
+if [ -e "$SF/d/live.recbak" ]; then mv "$SF/d/live.recbak" "$SF/d/live"; fi
+cp "$SF/src/"* "$SF/src2/"
 # Хеша нет (403 от API) — качаем по ветке, не падаем.
 : > "$SF/d/urls"
 out=$(API_CODE=403 sh_run 'shield_update; echo "rc=$?"')
@@ -7248,20 +7413,20 @@ rm -f "$SF/bin/apt-get"
 # отказывает; ВК не включается и при умолчании «вкл» (1.2.2) — сказано словами.
 sh_reset
 mkdir -p "$SF/src3" "$SF/dir"; cp "$SF/src/"* "$SF/src3/"
-echo "140.82.112.0/20" >> "$SF/src3/blacklist-vk-v4.txt"
+echo "44.0.0.0/12" >> "$SF/src3/blacklist-vk-v4.txt"
 out=$(SFS="$SF/src3" sh_run 'shield_install; echo "rc=$?"' | sed $'s/\033\\[[0-9;]*m//g')
 check has "$out" 'rc=0'
-check has "$out" 'Список ВК не прошёл проверку: в списке ВК v4 сеть 140.82.112.0/20 вне общего списка'
+check has "$out" 'Список ВК не прошёл проверку: blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 check has "$out" 'Прежнего нет — ВК пуст: «ВК: не выпускать» оставляю выключенным. Включить — пункт 2 в меню «Защита от сканеров», когда придёт исправный список.'
 check hasnt "$out" 'Сети ВК закрыты'
-check grep -q '^vkwhy=в списке ВК v4 сеть 140.82.112.0/20 вне общего списка' "$SF/dir/status"
-check grep -q 'список ВК отклонён: в списке ВК v4 сеть 140.82.112.0/20 вне общего списка — похоже на порчу источника; прежнего нет — ВК пуст' "$SF/dir/shield.log"
+check grep -q '^vkwhy=blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12' "$SF/dir/status"
+check grep -q 'список ВК отклонён: blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12 — похоже на порчу источника; прежнего нет — ВК пуст' "$SF/dir/shield.log"
 check grep -q 'список принят: .*(пуст: прежнего нет)' "$SF/dir/shield.log"
 check grep -qx 'vk=0' "$SF/dir/settings"; check [ ! -s "$SF/dir/lists/vk4" ]
 check neg grep -q 'vk_forward' "$SF/d/live"
 out=$(sh_run 'shield_cli vk on; echo "rc=$?"' | sed $'s/\033\\[[0-9;]*m//g')
 check has "$out" 'rc=1'
-check has "$out" 'ВК не включаю: список ВК пуст — последний не прошёл проверку (в списке ВК v4 сеть 140.82.112.0/20'
+check has "$out" 'ВК не включаю: список ВК пуст — последний не прошёл проверку (blacklist-vk-v4.txt: слишком широкая сеть 44.0.0.0/12'
 # Не обещает включиться сам: после update ВК остаётся, как был (REVIEW-5 №5).
 check has "$out" 'Включить можно, когда придёт исправный список: goinstall --shield update, затем goinstall --shield vk on.'
 check hasnt "$out" 'Включится, когда'
@@ -7271,11 +7436,21 @@ out=$(sh_run '_shield_paths; shield_do_vk </dev/null; echo "rc=$?"' | sed $'s/\0
 check has "$out" 'rc=1'; check has "$out" 'список ВК пуст'; check hasnt "$out" 'Включить «ВК: не выпускать»'
 # status, меню, «Аркада»: «прежнего нет — ВК пуст», а не «оставлен прежний».
 out=$(sh_run 'shield_status_print' | sed $'s/\033\\[[0-9;]*m//g')
-check has "$out" 'Последний список ВК отклонён, прежнего нет — ВК пуст (ВК выключен): в списке ВК v4'
+check has "$out" 'Последний список ВК отклонён, прежнего нет — ВК пуст (ВК выключен): blacklist-vk-v4.txt:'
 check hasnt "$out" 'оставлен прежний'
 check has "$(sh_run 'shield_state; menu_items_shield >/dev/null 2>&1; printf "%s\n" "${MENU_ITEMS[@]}"')" 'список ВК отклонён, прежнего нет — ВК пуст (ВК выключен):'
 out=$(sh_run 'shield_state; GOINST_UI_COLS=80; GOINST_UI_LINES=24; ui_detect; ui_scr_shield 0; ui_compose; ui_dump')
-check has "$out" 'Список ВК отклонён, прежнего нет — ВК'; check has "$out" 'пуст (ВК выключен): в списке ВК v4'
+check has "$out" 'Список ВК отклонён, прежнего нет — ВК'; check has "$out" 'пуст (ВК выключен):'; check has "$out" 'blacklist-vk-v4.txt: слишком широкая'
+# Fresh install with 31.177.104.0/22 outside blacklist-v4.txt succeeds and enables vk=1 with 31.177.104.0/22 in @vk4.
+sh_reset
+mkdir -p "$SF/src3"; rm -f "$SF/src3/"*; cp "$SF/src/"* "$SF/src3/"
+echo "31.177.104.0/22" >> "$SF/src3/blacklist-vk-v4.txt"
+out=$(SFS="$SF/src3" sh_run 'shield_install; echo "rc=$?"' | sed $'s/\033\\[[0-9;]*m//g')
+check has "$out" 'rc=0'; check hasnt "$out" 'Список ВК не прошёл проверку'
+check grep -qx 'vk=1' "$SF/dir/settings"
+check grep -qx '31.177.104.0/22' "$SF/dir/lists/vk4"
+check grep -q '31.177.104.0/22' "$SF/dir/shield.nft"
+check neg grep -q '^vkwhy=.' "$SF/dir/status"
 # Список ВК принят, но пуст (в источнике пусто) — ВК не включается и при
 # умолчании «вкл»; сказано словами, цепочек ВК нет.
 sh_reset
@@ -7539,10 +7714,12 @@ check has "$out" 'Защита от сканеров включена'; check [ 
 # «Да» включает и ВК (умолчание 1.2.2): в настройках и в правилах.
 check grep -qx 'vk=1' "$SF/dir/settings"; check grep -q 'chain vk_output {' "$SF/dir/shield.nft"
 check has_ml "$out" "${vkh_}"$'\n'"${vkl_}"$'\n'
-# Стоит — не спрашивает, а приводит копию для таймера к этой версии.
+# Стоит — не спрашивает, а приводит копию для таймера к этой версии (и обновляет списки).
 printf 'shield_cli() { :; }\nGOINST_VERSION="1.1.0"\n' > "$SF/dir/runner.sh"
 out=$(GOINST_SHIELD_TEST=1 GOINST_SHIELD_TTY=1 sh_run 'shield_offer </dev/null; echo "said=$SHIELD_SAID"')
-check [ "$out" = "said=" ]
+check grep -qx 'said=' <<<"$out"
+check hasnt "$out" 'Защита от сканеров'
+check has "$out" 'Списки обновлены'
 check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
 # После установщика продукта — проверка; правила пропали — восстановлены.
 rm -f "$SF/d/live"
@@ -9155,6 +9332,96 @@ out=$(SCRIPT="$SELFD/raw.$S11" SELF_LIST=branches7.json si_run 'self_install')
 check has "$out" 'Команда goinstall установлена: версия 9.9.9 из ветки main.'
 check cmp -s "$SELFD/raw.$S11" "$GI"; check [ ! -e "$SF/gd/.self-ref" ]
 rm -f "$SELFD/sha.test-shield" "$SELFD/raw.$S10" "$SELFD/raw.$S11"
+
+echo "── защита от сканеров: принудительное обновление списков (--force и после самообновления)"
+SH_SAME="9999999999999999999999999999999999999999"
+# (1) --shield update --force / shield_update --force скачивает все 5 файлов при том же SHA;
+# без --force при том же SHA — 0 скачиваний; неизвестный флаг даёт rc 64.
+si_reset; SI0="$SCRIPT" si_run 'shield_install' >/dev/null 2>&1
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'" "date=$(_shield_now)"' >/dev/null
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$SCRIPT" si_run 'shield_update; echo "rc=$?"')
+check has "$out" 'rc=0'; check has "$out" 'Списки не менялись'
+check [ "$(grep -c '/blacklists/' "$SF/d/urls")" = 0 ]
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$SCRIPT" si_run 'shield_cli update --force; echo "rc=$?"')
+check has "$out" 'rc=0'; check has "$out" 'Списки обновлены'
+check [ "$(grep -c '/blacklists/' "$SF/d/urls")" = 5 ]
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$SCRIPT" si_run 'shield_update --quiet --force; echo "rc=$?"')
+check [ "$out" = 'rc=0' ]
+check [ "$(grep -c '/blacklists/' "$SF/d/urls")" = 5 ]
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$SCRIPT" si_run 'shield_update --force --quiet; echo "rc=$?"')
+check [ "$out" = 'rc=0' ]
+check [ "$(grep -c '/blacklists/' "$SF/d/urls")" = 5 ]
+out=$(SI0="$SCRIPT" si_run 'shield_cli update --bogus; echo "rc=$?"')
+check has "$out" 'rc=64'
+check has "$(si_run usage)" '--shield [status|check|update [--force]|'
+
+# (2) self_update при стоящей защите и том же SHA в lists/meta обновляет goinstall,
+# runner.sh и принудительно перекачивает все 5 списков (сохраняя vk=0).
+si_reset; sed "s/^GOINST_VERSION=\"$GIV\"\$/GOINST_VERSION=\"1.2.4\"/" "$SCRIPT" > "$GI"; chmod 755 "$GI"
+SI0="$SCRIPT" si_run 'shield_install; shield_toggle vk 0' >/dev/null 2>&1; cp "$GI" "$SF/dir/runner.sh"
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'" "date=$(( $(_shield_now) - 60 ))"' >/dev/null
+printf '%s' "$S3" > "$SELFD/sha.test-shield"
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$GI" si_run 'ensure_token() { :; }; self_fetch_versions() { :; }; self_update test-shield; echo "rc=$?"')
+check has "$out" 'rc=0'; check has "$out" 'Обновлено. Запустите goinstall заново.'
+check has "$out" 'Скачиваю списки AS_Network_List…'; check has "$out" 'Списки обновлены'
+check cmp -s "$SCRIPT" "$GI"; check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
+check [ "$(grep -c '/blacklists/' "$SF/d/urls")" = 5 ]
+check grep -qx 'vk=0' "$SF/dir/settings"
+
+# (3) Стойкость self_update при RAW_FAIL=1: goinstall и runner.sh обновлены,
+# self_update возвращает 0, прежние списки целы, ошибка записана в журнал.
+si_reset; sed "s/^GOINST_VERSION=\"$GIV\"\$/GOINST_VERSION=\"1.2.4\"/" "$SCRIPT" > "$GI"; chmod 755 "$GI"
+SI0="$SCRIPT" si_run 'shield_install' >/dev/null 2>&1; cp "$GI" "$SF/dir/runner.sh"
+cp "$SF/dir/lists/scan4" "$SF/d/scan4.keep"
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'"' >/dev/null
+out=$(RAW_FAIL=1 SHA="$SH_SAME" SI0="$GI" si_run 'ensure_token() { :; }; self_fetch_versions() { :; }; self_update test-shield; echo "rc=$?"')
+check has "$out" 'rc=0'; check has "$out" 'Обновлено. Запустите goinstall заново.'
+check has "$out" 'Списки не скачались'
+check cmp -s "$SCRIPT" "$GI"; check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
+check cmp -s "$SF/dir/lists/scan4" "$SF/d/scan4.keep"
+check grep -q 'списки не скачались:' "$SF/dir/shield.log"
+check grep -q '^upderr=.' "$SF/dir/status"
+
+# (4) self_install, заменяющий существующий goinstall (в том числе same=1 — та же версия,
+# другая сборка), при стоящей защите перекачивает все 5 файлов при том же SHA,
+# а последующий shield_offer повторно ничего не качает.
+si_reset; { cat "$SCRIPT"; echo '# прежняя сборка того же номера'; } > "$GI"; chmod 755 "$GI"
+si_run 'shield_install' >/dev/null 2>&1
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'"' >/dev/null
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$SCRIPT" si_run 'GOINST_SHIELD_TEST=1; self_install; echo "mid=$(grep -c "/blacklists/" "$SFD/urls")"; shield_offer; echo "after=$(grep -c "/blacklists/" "$SFD/urls")"')
+check has "$out" "та же версия ${GIV}, другая сборка"; check has "$out" 'Списки обновлены'
+check has "$out" 'mid=5'; check has "$out" 'after=5'
+check cmp -s "$SCRIPT" "$GI"; check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
+
+si_reset; sed "s/^GOINST_VERSION=\"$GIV\"\$/GOINST_VERSION=\"1.2.4\"/" "$SCRIPT" > "$GI"; chmod 755 "$GI"
+SI0="$SCRIPT" si_run 'shield_install' >/dev/null 2>&1; cp "$GI" "$SF/dir/runner.sh"
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'"' >/dev/null
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" si_run 'GOINST_SHIELD_TEST=1; self_install; echo "mid=$(grep -c "/blacklists/" "$SFD/urls")"; shield_offer; echo "after=$(grep -c "/blacklists/" "$SFD/urls")"')
+check has "$out" 'Списки обновлены'; check has "$out" 'mid=5'; check has "$out" 'after=5'
+check cmp -s "$SCRIPT" "$GI"; check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
+
+# (5) Переход со старой версии goinstall (осталась старая runner.sh): shield_offer
+# видит SHIELD_RUNNER_UPDATED=1, обновляет runner.sh и принудительно качает все 5 файлов;
+# повторный shield_offer при уже свежей runner.sh списки не перекачивает.
+si_reset; SI0="$SCRIPT" si_run 'shield_install' >/dev/null 2>&1
+cp "$SCRIPT" "$GI"; chmod 755 "$GI"
+sed "s/^GOINST_VERSION=\"$GIV\"\$/GOINST_VERSION=\"1.3.4\"/" "$SCRIPT" > "$SF/dir/runner.sh"
+si_run '_shield_paths; _shield_set "$SHIELD_DIR/lists/meta" "sha='"$SH_SAME"'"' >/dev/null
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$GI" si_run 'GOINST_SHIELD_TEST=1 GOINST_SHIELD_TTY=1; shield_offer </dev/null; echo "upd=$SHIELD_RUNNER_UPDATED urls=$(grep -c "/blacklists/" "$SFD/urls")"')
+check has "$out" 'upd=1'; check has "$out" 'urls=5'; check has "$out" 'Списки обновлены'
+check cmp -s "$SCRIPT" "$SF/dir/runner.sh"
+: > "$SF/d/urls"
+out=$(SHA="$SH_SAME" SI0="$GI" si_run 'GOINST_SHIELD_TEST=1 GOINST_SHIELD_TTY=1; shield_offer </dev/null; echo "upd=$SHIELD_RUNNER_UPDATED urls=$(grep -c "/blacklists/" "$SFD/urls")"')
+check has "$out" 'upd= urls=0'
+rm -f "$SELFD/sha.test-shield"
 
 echo "── 1.3.1: ветки main, test, dev — список, вопрос, переход, без терминала, своя ветка"
 # Решение владельца 11.11: test — штатная ветка. Порядок — по зрелости:

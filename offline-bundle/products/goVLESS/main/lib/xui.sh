@@ -462,7 +462,16 @@ install_3xui() {
     local tarball="/tmp/x-ui-linux-${arch}.tar.gz"
 
     local download_ok=false
+    # Install by install key: the release archive came in the Kaskad package and
+    # its checksum was verified against gopack.json — no GitHub at all (K5.3).
+    if [ -n "${XUI_LOCAL_TARBALL:-}" ]; then
+        rm -f "$tarball" 2>/dev/null
+        if cp "$XUI_LOCAL_TARBALL" "$tarball" 2>/dev/null && _is_gzip "$tarball"; then
+            download_ok=true
+        fi
+    fi
     for attempt in 1 2 3; do
+        [ -n "${XUI_LOCAL_TARBALL:-}" ] && break
         rm -f "$tarball" 2>/dev/null
         if gv_step "$(tf xui_downloading "$version" "$arch")" gv_fetch "$tarball_url" "$tarball" 300; then
             # Verify the tarball is a valid gzip. Do NOT depend on the `file`
@@ -518,10 +527,19 @@ install_3xui() {
 
     # ── 4. Generate random credentials ────────────────────────────────
     local rand_user rand_pass rand_port rand_webpath
-    rand_user=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 10)
-    rand_pass=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 10)
-    rand_port=$(shuf -i 10000-65000 -n 1)
-    rand_webpath="/$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 18)"
+    rand_user=$(random_string 10)
+    rand_pass=$(random_string 10)
+    rand_port=$(random_port 10000 65000)
+    local _ptry
+    for _ptry in 1 2 3 4 5 6 7 8; do
+        [ "$rand_port" != "10808" ] && [ "$rand_port" != "10851" ] && [ "$rand_port" != "62789" ] \
+            && [ -z "$(check_port "$rand_port")" ] && break
+        rand_port=$(random_port 10000 65000)
+    done
+    # Install by install key: the panel port is the one from the task, already
+    # checked free against `ss` and /etc/go-ports.d (contract K11).
+    [[ "${XUI_PANEL_PORT:-}" =~ ^[0-9]{4,5}$ ]] && rand_port="$XUI_PANEL_PORT"
+    rand_webpath="/$(random_string 18)"
 
     # ── 5. Configure via x-ui CLI ─────────────────────────────────────
     # The x-ui binary supports these setting commands:
@@ -532,9 +550,20 @@ install_3xui() {
     log_dim "$(t xui_creds_cfg)"
 
     # Run setting commands — the binary initializes its DB on first run
-    "$XUI_BIN" setting -username "$rand_user" -password "$rand_pass" >>"$install_log" 2>&1
-    "$XUI_BIN" setting -port "$rand_port" >>"$install_log" 2>&1
-    "$XUI_BIN" setting -webBasePath "$rand_webpath" >>"$install_log" 2>&1
+    if [ "${KI_ACTIVE:-0}" = 1 ]; then
+        # Install by install key (K0 п. 8, stand Н-10): the login, password and
+        # panel path never go on a command line (`ps` shows it to every user of
+        # the node) — they are written into x-ui.db through stdin.
+        "$XUI_BIN" setting -port "$rand_port" >>"$install_log" 2>&1
+        ki_xui_login "$rand_user" "$rand_pass" "$rand_webpath" || {
+            log_error "$(t xui_install_failed) — panel login"
+            return 1
+        }
+    else
+        "$XUI_BIN" setting -username "$rand_user" -password "$rand_pass" >>"$install_log" 2>&1
+        "$XUI_BIN" setting -port "$rand_port" >>"$install_log" 2>&1
+        "$XUI_BIN" setting -webBasePath "$rand_webpath" >>"$install_log" 2>&1
+    fi
 
     # Write credentials to install log in the same format as the official installer
     # (extract_credentials will parse this)
@@ -710,10 +739,13 @@ extract_credentials() {
     # v3.x is a bcrypt HASH — use it ONLY if it is NOT a hash (older v2.x may store
     # plaintext). We MUST NOT persist a hash as the login password.
     if [ -f "$XUI_DB" ] && command -v sqlite3 &>/dev/null; then
-        [ -z "$username" ] && username=$(sqlite3 "$XUI_DB" "SELECT username FROM users LIMIT 1;" 2>/dev/null)
+        # Always pass -init /dev/null -batch -noheader -list: hoster images with
+        # `.headers on` / `.mode column` in /root/.sqliterc otherwise inject
+        # header lines and `-----` into .govless_credentials -> HTTP 000 on login.
+        [ -z "$username" ] && username=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" "SELECT username FROM users LIMIT 1;" 2>/dev/null | head -1 | tr -d '\r\n')
         if [ -z "$password" ]; then
             local _dbpass
-            _dbpass=$(sqlite3 "$XUI_DB" "SELECT password FROM users LIMIT 1;" 2>/dev/null)
+            _dbpass=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" "SELECT password FROM users LIMIT 1;" 2>/dev/null | head -1 | tr -d '\r\n')
             case "$_dbpass" in
                 '$2a$'*|'$2b$'*|'$2y$'*|'') : ;;
                 *) password="$_dbpass" ;;
@@ -723,9 +755,9 @@ extract_credentials() {
         # must NEVER override them, or we'd wait_for_api on a dead port after a
         # re-install (empty inbound, no keys). Always take them from x-ui.db.
         local _dbport _dbpath
-        _dbport=$(sqlite3 "$XUI_DB" "SELECT value FROM settings WHERE key='webPort';" 2>/dev/null)
-        _dbpath=$(sqlite3 "$XUI_DB" "SELECT value FROM settings WHERE key='webBasePath';" 2>/dev/null)
-        [ -n "$_dbport" ] && port="$_dbport"
+        _dbport=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" "SELECT value FROM settings WHERE key='webPort';" 2>/dev/null | head -1 | tr -d '[:space:]')
+        _dbpath=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" "SELECT value FROM settings WHERE key='webBasePath';" 2>/dev/null | head -1 | tr -d '\r\n')
+        [[ "$_dbport" =~ ^[0-9]{1,5}$ ]] && port="$_dbport"
         [ -n "$_dbpath" ] && web_path="$_dbpath"
     fi
 
@@ -748,17 +780,40 @@ extract_credentials() {
 # fresh known value via the x-ui CLI, persist it, and restart so it applies.
 recover_panel_login() {
     local u p bin
-    bin="${XUI_BIN:-}"; [ -x "$bin" ] || bin="$(command -v x-ui 2>/dev/null || echo /usr/local/x-ui/x-ui)"
+    # Never resolve via `command -v x-ui` (/usr/bin/x-ui is the management shell
+    # wrapper, which ignores `setting -username -password` and exits 0).
+    bin="${XUI_BIN:-/usr/local/x-ui/x-ui}"
     [ -x "$bin" ] || return 1
-    u=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 10)
-    p=$(tr -dc 'a-zA-Z0-9' < /dev/urandom 2>/dev/null | head -c 12)
+    u=$(random_string 10)
+    p=$(random_string 12)
     [ -n "$u" ] && [ -n "$p" ] || return 1
     log_info "$(t creds_resetting)"
-    "$bin" setting -username "$u" -password "$p" >/dev/null 2>&1 || return 1
+    if [ "${KI_ACTIVE:-0}" = 1 ]; then
+        ki_xui_login "$u" "$p" || return 1     # stdin, not argv (stand Н-10)
+    else
+        "$bin" setting -username "$u" -password "$p" >/dev/null 2>&1 || return 1
+    fi
+    # Rotate panel session-signing key (`settings.secret`) and clear 2FA so old
+    # or forged session cookies are revoked and automated api_login succeeds.
+    if [ -f "$XUI_DB" ] && command -v python3 >/dev/null 2>&1; then
+        python3 - "$XUI_DB" <<'PYEOF' 2>/dev/null || true
+import secrets, sqlite3, sys
+con = sqlite3.connect(sys.argv[1], timeout=5.0)
+try:
+    con.execute("PRAGMA busy_timeout = 5000")
+    con.execute("DELETE FROM settings WHERE key IN ('secret','twoFactorEnable','twoFactorToken')")
+    con.execute("INSERT INTO settings(key, value) VALUES ('secret', ?)", (secrets.token_hex(32),))
+    con.commit()
+finally:
+    con.close()
+PYEOF
+    fi
+    systemctl reset-failed x-ui 2>/dev/null || true
     systemctl restart x-ui 2>/dev/null || true
     XUI_USER="$u"; XUI_PASS="$p"
     save_credentials
     wait_for_api 60 >/dev/null 2>&1 || sleep 3
+    systemctl try-restart govlessctl 2>/dev/null || true
     return 0
 }
 
@@ -849,6 +904,7 @@ xui_status() {
 }
 
 start_xui() {
+    systemctl reset-failed "$XUI_SERVICE" 2>/dev/null || true
     systemctl start "$XUI_SERVICE" 2>/dev/null
     sleep 2
     if systemctl is-active --quiet "$XUI_SERVICE" 2>/dev/null; then
@@ -871,6 +927,7 @@ stop_xui() {
 }
 
 restart_xui() {
+    systemctl reset-failed "$XUI_SERVICE" 2>/dev/null || true
     systemctl restart "$XUI_SERVICE" 2>/dev/null
     sleep 2
     if systemctl is-active --quiet "$XUI_SERVICE" 2>/dev/null; then
@@ -893,15 +950,15 @@ xui_logs() {
 
 # ── Generate x25519 keypair for Reality ─────────────────────────────────
 generate_reality_keypair() {
-    local output
-    if [ -f "$XRAY_BIN" ]; then
-        output=$("$XRAY_BIN" x25519 2>/dev/null)
+    local output=""
+    if [ -n "${XRAY_BIN:-}" ] && [ -f "$XRAY_BIN" ]; then
+        output=$("$XRAY_BIN" x25519 2>/dev/null || true)
     else
-        # Try common paths
+        # Try common paths (incl. arm64-v8a)
         local xray_path
-        for xray_path in /usr/local/x-ui/bin/xray-linux-amd64 /usr/local/x-ui/bin/xray-linux-arm64; do
+        for xray_path in /usr/local/x-ui/bin/xray-linux-amd64 /usr/local/x-ui/bin/xray-linux-arm64-v8a /usr/local/x-ui/bin/xray-linux-arm64 /usr/local/x-ui/bin/xray; do
             if [ -f "$xray_path" ]; then
-                output=$("$xray_path" x25519 2>/dev/null)
+                output=$("$xray_path" x25519 2>/dev/null || true)
                 break
             fi
         done
@@ -912,8 +969,10 @@ generate_reality_keypair() {
         return 1
     fi
 
-    REALITY_PRIVATE_KEY=$(echo "$output" | grep -i "private" | awk '{print $NF}' || true)
-    REALITY_PUBLIC_KEY=$(echo "$output" | grep -i "public" | awk '{print $NF}' || true)
+    # Xray <=25.8 printed `Private key:` + `Public key:`; Xray 25.9+ (incl.
+    # Xray 26.11.9 in 3X-UI v3.12.0) prints `PrivateKey:` + `Password:` + `Hash32:`.
+    REALITY_PRIVATE_KEY=$(printf '%s\n' "$output" | grep -iE '^[[:space:]]*private' | head -1 | awk '{print $NF}' | tr -d '\r' || true)
+    REALITY_PUBLIC_KEY=$(printf '%s\n' "$output" | grep -iE '^[[:space:]]*(public|password)' | head -1 | awk '{print $NF}' | tr -d '\r' || true)
 
     if [ -z "$REALITY_PRIVATE_KEY" ] || [ -z "$REALITY_PUBLIC_KEY" ]; then
         log_error "$(t xui_x25519_parse_fail)"
@@ -1082,17 +1141,18 @@ configure_sub_server() {
     if [ -z "$sub_port" ] || ! [[ "$sub_port" =~ ^[0-9]+$ ]]; then
         # Random port 20000-65000, retry up to 5x if collides with panel
         local panel_port
-        panel_port=$(sqlite3 "$XUI_DB" "SELECT value FROM settings WHERE key='webPort';" 2>/dev/null | head -1)
+        panel_port=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" "SELECT value FROM settings WHERE key='webPort';" 2>/dev/null | head -1 | tr -d '[:space:]')
         local try
-        for try in 1 2 3 4 5; do
-            sub_port=$((RANDOM % 45000 + 20000))
-            [ "$sub_port" != "$panel_port" ] && [ "$sub_port" != "443" ] && break
+        for try in 1 2 3 4 5 6 7 8; do
+            sub_port=$(random_port 20000 65000)
+            [ "$sub_port" != "$panel_port" ] && [ "$sub_port" != "443" ] && [ "$sub_port" != "62789" ] \
+                && [ -z "$(check_port "$sub_port")" ] && break
         done
         config_set "sub_port" "$sub_port"
     fi
     if [ -z "$sub_path" ]; then
         # Random 16-char path, leading + trailing slash
-        sub_path="/$(tr -dc 'a-zA-Z0-9' </dev/urandom 2>/dev/null | head -c 16)/"
+        sub_path="/$(random_string 16)/"
         config_set "sub_path" "$sub_path"
     fi
 
@@ -1116,7 +1176,9 @@ configure_sub_server() {
     # stale/empty row — e.g. an empty subCertFile makes the sub server run plain
     # HTTP while the URL is https:// -> client TLS-cert error. Delete these keys
     # first, then insert exactly one row each.
-    sqlite3 "$XUI_DB" <<SQL
+    sqlite3 -init /dev/null -batch "$XUI_DB" >/dev/null <<SQL
+PRAGMA busy_timeout = 5000;
+BEGIN IMMEDIATE;
 DELETE FROM settings WHERE key IN ('subEnable','subPort','subPath','subListen','subCertFile','subKeyFile','subUpdates');
 INSERT INTO settings(key, value) VALUES
   ('subEnable', 'true'),
@@ -1126,6 +1188,7 @@ INSERT INTO settings(key, value) VALUES
   ('subCertFile', '${sub_cert}'),
   ('subKeyFile',  '${sub_key}'),
   ('subUpdates', '12');
+COMMIT;
 SQL
     if [ $? -ne 0 ]; then
         log_warning "$(t xui_subsrv_save_warn)"
@@ -1164,14 +1227,15 @@ backup_govless() {
 
     # 1. WAL checkpoint — flush pending writes into the main DB file
     if [ -f "$XUI_DB" ] && command -v sqlite3 >/dev/null 2>&1; then
-        sqlite3 "$XUI_DB" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 ||             log_warning "$(t xui_ckpt_xui_warn)"
+        sqlite3 -init /dev/null -batch "$XUI_DB" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || \
+            log_warning "$(t xui_ckpt_xui_warn)"
     fi
     # Both paths: /var/lib/govless/state.db is the live one (Rule 3a), the
     # /opt one only exists on installs that predate the move — backing up just
     # the legacy path archived an empty DB (QA BUG-15).
     for _sdb in /var/lib/govless/state.db /opt/govless/state.db; do
         if [ -f "$_sdb" ] && command -v sqlite3 >/dev/null 2>&1; then
-            sqlite3 "$_sdb" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || \
+            sqlite3 -init /dev/null -batch "$_sdb" "PRAGMA wal_checkpoint(TRUNCATE);" >/dev/null 2>&1 || \
                 log_warning "$(t xui_ckpt_state_warn): $_sdb"
         fi
     done
@@ -1221,27 +1285,93 @@ restore_govless() {
 
     log_step "$(tf xui_restoring "$backup")"
 
-    # 1. Stop services
-    systemctl stop govless-bot govlessctl 2>/dev/null || true
+    # 1. Stop services (when invoked via govlessctl backup.restore, the daemon
+    # already closed state.db/XuiClient and sits in govlessctl.service's cgroup —
+    # stopping govlessctl here would SIGTERM/SIGKILL our own restore process!)
+    if [ "${GOVLESS_FROM_DAEMON:-0}" = "1" ]; then
+        systemctl stop govless-bot 2>/dev/null || true
+    else
+        systemctl stop govless-bot govlessctl 2>/dev/null || true
+    fi
     systemctl stop "$XUI_SERVICE" 2>/dev/null || true
 
-    # 2. Validate the archive, drop any stale live WAL (else SQLite would replay
-    #    it on top of the restored DB), then unpack (paths in tar are absolute).
-    tar tzf "$backup" >/dev/null 2>&1 || { log_error "$(t xui_restore_corrupt)"; systemctl start "$XUI_SERVICE" 2>/dev/null || true; return 1; }
-    rm -f "${XUI_DB}-wal" "${XUI_DB}-shm" /opt/govless/state.db-wal /opt/govless/state.db-shm 2>/dev/null
-    tar xzf "$backup" -C / 2>&1 || { log_error "$(t xui_restore_tar_fail)"; return 1; }
+    _restore_restart_services() {
+        systemctl reset-failed "$XUI_SERVICE" govlessctl govless-bot 2>/dev/null || true
+        systemctl start "$XUI_SERVICE" 2>/dev/null || true
+        sleep 2
+        if [ "${GOVLESS_FROM_DAEMON:-0}" != "1" ]; then
+            systemctl cat govlessctl.service >/dev/null 2>&1 && systemctl start govlessctl 2>/dev/null || true
+        fi
+        if systemctl cat govless-bot.service >/dev/null 2>&1 && grep -qE '^BOT_TOKEN=[^[:space:]]+' /etc/govless/bot.env 2>/dev/null; then
+            systemctl start govless-bot 2>/dev/null || true
+        fi
+    }
 
-    # 3. Restore permissions
-    [ -f /etc/govless/bot.env ] && chmod 600 /etc/govless/bot.env
+    # 2. Validate the archive, save a rollback copy of live DBs, drop any stale
+    #    live WAL (else SQLite would replay it on top of the restored DB), then unpack.
+    tar tzf "$backup" >/dev/null 2>&1 || { log_error "$(t xui_restore_corrupt)"; _restore_restart_services; return 1; }
+    local _db_bak=""
+    _db_bak=$(mktemp -d) 2>/dev/null || _db_bak=""
+    if [ -n "$_db_bak" ]; then
+        mkdir -p "$_db_bak/xui" "$_db_bak/var" "$_db_bak/opt"
+        [ -f "$XUI_DB" ] && cp -a "$XUI_DB" "$_db_bak/xui/" 2>/dev/null || true
+        [ -f "${XUI_DB}-wal" ] && cp -a "${XUI_DB}-wal" "$_db_bak/xui/" 2>/dev/null || true
+        [ -f "${XUI_DB}-shm" ] && cp -a "${XUI_DB}-shm" "$_db_bak/xui/" 2>/dev/null || true
+        for _sf in /var/lib/govless/state.db /var/lib/govless/state.db-wal /var/lib/govless/state.db-shm; do
+            [ -f "$_sf" ] && cp -a "$_sf" "$_db_bak/var/" 2>/dev/null || true
+        done
+        for _sf in /opt/govless/state.db /opt/govless/state.db-wal /opt/govless/state.db-shm; do
+            [ -f "$_sf" ] && cp -a "$_sf" "$_db_bak/opt/" 2>/dev/null || true
+        done
+    fi
+    rm -f "${XUI_DB}-wal" "${XUI_DB}-shm" \
+          /var/lib/govless/state.db-wal /var/lib/govless/state.db-shm \
+          /opt/govless/state.db-wal /opt/govless/state.db-shm 2>/dev/null
+    if ! tar xzf "$backup" -C / 2>&1; then
+        log_error "$(t xui_restore_tar_fail)"
+        if [ -n "$_db_bak" ]; then
+            if [ -f "$_db_bak/xui/$(basename "$XUI_DB")" ]; then
+                rm -f "${XUI_DB}-wal" "${XUI_DB}-shm" 2>/dev/null
+                cp -a "$_db_bak/xui/." "$(dirname "$XUI_DB")/" 2>/dev/null || true
+            fi
+            if [ -f "$_db_bak/var/state.db" ]; then
+                rm -f /var/lib/govless/state.db-wal /var/lib/govless/state.db-shm 2>/dev/null
+                mkdir -p /var/lib/govless 2>/dev/null && cp -a "$_db_bak/var/." /var/lib/govless/ 2>/dev/null || true
+            fi
+            if [ -f "$_db_bak/opt/state.db" ]; then
+                rm -f /opt/govless/state.db-wal /opt/govless/state.db-shm 2>/dev/null
+                mkdir -p /opt/govless 2>/dev/null && cp -a "$_db_bak/opt/." /opt/govless/ 2>/dev/null || true
+            fi
+            rm -rf "$_db_bak" 2>/dev/null
+        fi
+        _restore_restart_services
+        return 1
+    fi
+    [ -n "$_db_bak" ] && rm -rf "$_db_bak" 2>/dev/null
+
+    # 3. Restore permissions (/etc/govless must be 0755 so User=govless can read 0640 bot.env)
+    [ -d /etc/govless ] && chmod 755 /etc/govless 2>/dev/null || true
+    if [ -f /etc/govless/bot.env ]; then
+        if getent group govless >/dev/null 2>&1; then
+            chown root:govless /etc/govless/bot.env 2>/dev/null || true
+            chmod 640 /etc/govless/bot.env
+        else
+            chmod 600 /etc/govless/bot.env
+        fi
+    fi
     [ -f /root/.govless_credentials ] && chmod 600 /root/.govless_credentials
-    [ -f /opt/govless/state.db ] && chmod 640 /opt/govless/state.db
+    for _sdb in /var/lib/govless/state.db /opt/govless/state.db; do
+        if [ -f "$_sdb" ]; then
+            id govless >/dev/null 2>&1 && chown govless:govless "$_sdb" 2>/dev/null || true
+            chmod 640 "$_sdb"
+        fi
+    done
     chown -R x-ui:x-ui /etc/x-ui 2>/dev/null || true
 
-    # 4. Restart
-    systemctl start "$XUI_SERVICE" 2>/dev/null || true
-    sleep 3
-    systemctl start govlessctl 2>/dev/null || true
-    systemctl start govless-bot 2>/dev/null || true
+    # 4. Restart services + reload active session credentials
+    _restore_restart_services
+    type load_credentials >/dev/null 2>&1 && load_credentials 2>/dev/null || true
+    type setup_api_base >/dev/null 2>&1 && setup_api_base 2>/dev/null || true
 
     log_success "$(t xui_restore_done)"
     return 0
@@ -1310,7 +1440,7 @@ remove_site_only() {
     # Guard 1: would deleting the cert break a live VPN?
     if [ "$cur_mode" = "pro" ] && [ -n "$pro_domain" ] && [ -f "$XUI_DB" ]; then
         local cert_in_use
-        cert_in_use=$(sqlite3 "$XUI_DB" \
+        cert_in_use=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" \
             "SELECT 1 FROM inbounds WHERE enable=1 AND stream_settings LIKE '%letsencrypt/live/${pro_domain}/%' LIMIT 1;" \
             2>/dev/null)
         if [ -n "$cert_in_use" ]; then
@@ -1343,6 +1473,28 @@ remove_site_only() {
     if [ "$webroot_kept" = "true" ]; then
         log_warning "$(t remove_site_cert_kept)"
     elif [ -n "$pro_domain" ] && [ -d "/etc/letsencrypt/live/$pro_domain" ]; then
+        # If panel TLS or subscription server still points at this LE cert
+        # (e.g. legacy state or disabled inbound), re-point them to the IP cert
+        # BEFORE deleting the LE files so x-ui does not fail to start on reboot.
+        if [ -f "$XUI_DB" ] && command -v sqlite3 >/dev/null 2>&1; then
+            local _panel_uses_le
+            _panel_uses_le=$(sqlite3 -init /dev/null -batch -noheader -list "$XUI_DB" \
+                "SELECT 1 FROM settings WHERE key IN ('webCertFile','subCertFile') AND value LIKE '%letsencrypt/live/${pro_domain}/%' LIMIT 1;" \
+                2>/dev/null || true)
+            if [ -n "$_panel_uses_le" ]; then
+                if ! configure_panel_tls "${LANG_CODE:-en}" "" "" 2>/dev/null; then
+                    sqlite3 -init /dev/null -batch "$XUI_DB" \
+                        "PRAGMA busy_timeout=5000; DELETE FROM settings WHERE key IN ('webCertFile','webKeyFile');" \
+                        >/dev/null 2>&1 || true
+                fi
+                if ! configure_sub_server "lite" "" 2>/dev/null; then
+                    sqlite3 -init /dev/null -batch "$XUI_DB" \
+                        "PRAGMA busy_timeout=5000; DELETE FROM settings WHERE key IN ('subCertFile','subKeyFile');" \
+                        >/dev/null 2>&1 || true
+                fi
+                systemctl restart "$XUI_SERVICE" 2>/dev/null || true
+            fi
+        fi
         if command -v certbot &>/dev/null; then
             certbot delete --cert-name "$pro_domain" --non-interactive 2>&1 | tail -3
         else
@@ -1377,6 +1529,11 @@ remove_panel_only() {
 remove_everything() {
     log_step "$(t remove_all_step)"
     : > "$_REMOVE_FAIL_LOG"  # reset failure log for this run
+    # A rollback of an install by install key (lib/keyinstall.sh) keeps our
+    # command, its code and the key-install state: it removes them itself,
+    # last, only once nothing else is left (K0 п. 11) — an incomplete rollback
+    # is then run again by that same command. The menu removes everything.
+    local keep_self="${KI_RM_KEEP_SELF:-0}"
 
     # 1a. «Прокси для API Telegram»: отдельный xray (govless-egress), ноги
     # AmneziaWG (govless-awg@kawgN + govless-awg-reconcile.timer) и пробник
@@ -1447,7 +1604,7 @@ remove_everything() {
     # keep the previous owner's Telegram id (admin_claimed) and the audit log, so
     # the new owner got "Admin is already claimed" (QA BUG-15, P1).
     rm -rf /var/lib/govless
-    rm -rf /opt/govless-installer  # bootstrap.sh clone path
+    [ "$keep_self" = 1 ] || rm -rf /opt/govless-installer  # bootstrap.sh clone path
     rm -rf /etc/govless            # bot.env, tunnel.url
     rm -f "$CREDENTIALS_FILE" 2>/dev/null   # /root/.govless_credentials — иначе следующая установка возьмёт старый порт/путь
     # install.sh uses ${HOME}/goVLESS (typically /root/goVLESS under sudo) —
@@ -1466,7 +1623,13 @@ remove_everything() {
     fi
 
     # 7. CLI symlinks
-    rm -f /usr/local/bin/govless /usr/local/bin/govlessctl
+    rm -f /usr/local/bin/govlessctl
+    [ "$keep_self" = 1 ] || rm -f /usr/local/bin/govless
+
+    # 7b. Install by install key: the port registry entry (K11.2 — the owner
+    # removes it on removal) and the key-install state. Absent on menu installs.
+    rm -f "${KI_PORTS_DIR:-/etc/go-ports.d}/govless.json" 2>/dev/null
+    [ "$keep_self" = 1 ] || rm -rf "${KI_STATE_DIR:-/var/lib/govless-keyinstall}" 2>/dev/null
 
     # 8. nginx WebApp config (Phase A)
     rm -f /etc/nginx/sites-enabled/govless-webapp.conf           /etc/nginx/sites-available/govless-webapp.conf
@@ -1518,7 +1681,10 @@ configure_panel_tls() {
     # Pro mode: the panel should be reachable at https://<domain>:<port> with a
     # browser-valid certificate. Param 3 (or config domain) selects the domain's
     # Let's Encrypt cert; otherwise (Lite / no cert yet) fall back to IP self-signed.
-    local domain="${3:-$(config_get domain 2>/dev/null || true)}"
+    # Use ${3-...} (unset-only), NOT ${3:-...}: switch_mode (Pro -> Lite) passes
+    # an explicit empty string "" in $3 to force the IP cert branch while domain
+    # is still present in config.json.
+    local domain="${3-$(config_get domain 2>/dev/null || true)}"
     [ -z "$server_ip" ] && server_ip=$(get_server_ip 2>/dev/null) || true
 
     local lang_panel="en-US"
@@ -1549,6 +1715,18 @@ configure_panel_tls() {
             fi
         fi
 
+        # Install by install key: no acme.sh (it comes from GitHub) — straight
+        # to the self-signed cert, the same one the fallback below makes (K0 п. 2).
+        if $need_issue && [ "${GOVLESS_PANEL_CERT_SELFSIGNED:-0}" = "1" ]; then
+            openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+                -keyout "$key" -out "$crt" \
+                -subj "/CN=goVLESS-panel" \
+                -addext "subjectAltName=IP:${server_ip},IP:127.0.0.1,DNS:localhost" \
+                2>/dev/null || { log_error "$(t panel_cert_failed_all)"; return 1; }
+            chmod 600 "$key"
+            chmod 644 "$crt"
+            need_issue=false
+        fi
         if $need_issue; then
             # Try the Let's Encrypt shortlived IP cert (the same browser-valid
             # ~6-day auto-renewing cert 3X-UI issues via ssl_cert_issue_for_ip) up
@@ -1591,7 +1769,7 @@ configure_panel_tls() {
     # REPLACE APPENDS duplicate rows instead of updating, and x-ui may then read
     # a stale/empty row (e.g. empty webCertFile => panel stays HTTP). Delete
     # these keys first, then insert exactly one row each.
-    sqlite3 "$XUI_DB" <<SQL
+    sqlite3 -init /dev/null -batch "$XUI_DB" >/dev/null <<SQL
 PRAGMA busy_timeout = 5000;
 BEGIN IMMEDIATE;
 DELETE FROM settings WHERE key IN ('webCertFile', 'webKeyFile', 'webLang');
@@ -1605,6 +1783,7 @@ SQL
     # post-install QR/subscription flow reads regenerated links.
     configure_sub_server 2>/dev/null || log_warning "$(t xui_subsrv_skipped)"
 
+    systemctl reset-failed x-ui 2>/dev/null || true
     systemctl restart x-ui 2>/dev/null || true
     sleep 2
 
@@ -1716,6 +1895,7 @@ repair_user_facing() {
     # 2. Ensure subscription server is enabled with random port + path
     if command -v sqlite3 >/dev/null 2>&1 && [ -f "$XUI_DB" ]; then
         if configure_sub_server; then
+            systemctl reset-failed x-ui 2>/dev/null || true
             systemctl restart x-ui 2>/dev/null || log_warning "$(t xui_restart_after_subsrv_warn)"
             sleep 2
         fi

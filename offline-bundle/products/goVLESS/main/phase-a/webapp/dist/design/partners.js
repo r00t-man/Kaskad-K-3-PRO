@@ -34,11 +34,11 @@ const PART = {
       d: "60% скидка",
       badge: "−60%"
     }, {
-      code: "@Honest_vpn_8_bot",
+      code: "antenka20",
       d: "+20% к балансу и 3% скидка при оплате за 3 мес.",
       badge: "+20% / +3%"
     }, {
-      code: "@Honest_vpn_8_bot",
+      code: "antenka6",
       d: "+15% к балансу и 5% скидка при оплате за 6 мес.",
       badge: "+15% / +5%"
     }],
@@ -93,11 +93,11 @@ const PART = {
       d: "60% off",
       badge: "−60%"
     }, {
-      code: "@Honest_vpn_8_bot",
+      code: "antenka20",
       d: "+20% balance & 3% off the 3-month plan",
       badge: "+20% / +3%"
     }, {
-      code: "@Honest_vpn_8_bot",
+      code: "antenka6",
       d: "+15% balance & 5% off the 6-month plan",
       badge: "+15% / +5%"
     }],
@@ -129,7 +129,7 @@ const PART = {
 const HOSTS = [{
   id: "h1",
   url: "vk.cc/ct29NQ",
-  full: "https://t.me/centhost_bot?start=r_8126922538",
+  full: "https://vk.cc/ct29NQ",
   hue: 160,
   flag: "🇷🇺",
   juris: "РФ",
@@ -141,7 +141,7 @@ const HOSTS = [{
 }, {
   id: "h2",
   url: "vk.cc/cUxAhj",
-  full: "https://serv.host/?from=18028",
+  full: "https://vk.cc/cUxAhj",
   hue: 250,
   flag: "🇧🇾",
   juris: "Беларусь",

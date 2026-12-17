@@ -110,11 +110,33 @@ def _is_loopback_url(url: str) -> bool:
     return host in ("127.0.0.1", "localhost", "::1")
 
 
+def _creds_file_sig(path: str = CREDS_PATH) -> tuple[int, int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
 class XuiClient:
     """Minimal async client. Single instance reused across requests."""
 
     def __init__(self, creds: dict[str, str] | None = None):
-        self.creds = creds or load_credentials()
+        self._creds_from_disk = creds is None
+        self._creds_sig = _creds_file_sig() if self._creds_from_disk else None
+        self.creds: dict[str, str] = {}
+        self.url = "http://127.0.0.1:2053"
+        self.username = ""
+        self.password = ""
+        self._apply_creds(creds or load_credentials())
+        self._session: aiohttp.ClientSession | None = None
+        self._csrf: str | None = None
+        self._cookie_jar: aiohttp.CookieJar | None = None
+        self._login_lock = asyncio.Lock()
+        self._logged_in_at: float = 0.0
+
+    def _apply_creds(self, creds: dict[str, str]) -> None:
+        self.creds = dict(creds)
         # Accept several key names for forward compat.
         # Prefer the loopback URL built from x-ui.db: the URL= in the creds
         # file is the PUBLIC one (domain/IP), which breaks the moment the panel
@@ -147,11 +169,6 @@ class XuiClient:
             or self.creds.get("PASS")
             or ""
         )
-        self._session: aiohttp.ClientSession | None = None
-        self._csrf: str | None = None
-        self._cookie_jar: aiohttp.CookieJar | None = None
-        self._login_lock = asyncio.Lock()
-        self._logged_in_at: float = 0.0
 
     async def _ensure_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -175,18 +192,57 @@ class XuiClient:
             # If we logged in <2 min ago, assume cookie is still valid.
             if self._logged_in_at and (time.time() - self._logged_in_at) < 120:
                 return
+            if self._creds_from_disk:
+                sig = _creds_file_sig()
+                if sig != self._creds_sig:
+                    self._creds_sig = sig
+                    fresh = load_credentials()
+                    if fresh:
+                        self._apply_creds(fresh)
+                else:
+                    creds_url = (
+                        self.creds.get("PANEL_URL")
+                        or self.creds.get("XUI_URL")
+                        or self.creds.get("URL")
+                        or ""
+                    )
+                    if not _is_loopback_url(creds_url):
+                        db_url = _local_panel_url_from_db()
+                        if db_url:
+                            self.url = db_url.rstrip("/")
             session = await self._ensure_session()
+            if self._cookie_jar is not None:
+                self._cookie_jar.clear()
             data = {"username": self.username, "password": self.password}
             headers: dict[str, str] = {}
 
-            # 3X-UI v3 requires a session cookie + CSRF token from the panel
-            # HTML before POST /login. v2 accepts the extra GET harmlessly.
-            async with session.get(f"{self.url}/") as resp:
-                html = await resp.text()
-                if resp.status >= 500:
-                    raise XuiError(503, f"panel HTTP {resp.status}: {html[:200]}")
-                self._csrf = _extract_csrf_token(html)
-            login_csrf = self._csrf
+            async def _fetch_csrf() -> str | None:
+                # 3X-UI v3.0+ exposes GET /csrf-token which calls EnsureCSRFToken(c)
+                # + s.Save(), returning {"success": true, "obj": "<token>"} and
+                # persisting the CSRF token inside the 3x-ui session cookie.
+                try:
+                    async with session.get(f"{self.url}/csrf-token") as cresp:
+                        ctext = await cresp.text()
+                        if cresp.status >= 500:
+                            raise XuiError(503, f"panel HTTP {cresp.status}: {ctext[:200]}")
+                        if cresp.status == 200 and ctext:
+                            cpayload = json.loads(ctext)
+                            if isinstance(cpayload, dict) and cpayload.get("success"):
+                                obj = cpayload.get("obj")
+                                if isinstance(obj, str) and obj:
+                                    return obj
+                except XuiError:
+                    raise
+                except Exception:
+                    pass
+                # Fallback for older builds (<meta name="csrf-token">) and v2.x.
+                async with session.get(f"{self.url}/") as resp:
+                    html = await resp.text()
+                    if resp.status >= 500:
+                        raise XuiError(503, f"panel HTTP {resp.status}: {html[:200]}")
+                    return _extract_csrf_token(html)
+
+            self._csrf = await _fetch_csrf()
             if self._csrf:
                 headers["X-CSRF-Token"] = self._csrf
 
@@ -200,7 +256,9 @@ class XuiClient:
                     raise XuiError(503, f"login non-JSON response: {text[:200]}")
                 if not payload.get("success"):
                     raise XuiError(401, f"login failed: {payload.get('msg', 'no msg')}")
-            # CSRF token: header X-Csrf-Token or cookie name csrf_token (3X-UI varies).
+            # Since 3X-UI v3.12.0, SetLoginUser() calls s.Clear() on POST /login,
+            # wiping the pre-login CSRF token from the session cookie. Mint and
+            # fetch a fresh post-login session CSRF token so POSTs do not 403.
             self._csrf = None
             if self._cookie_jar is not None:
                 for cookie in self._cookie_jar:
@@ -208,7 +266,7 @@ class XuiClient:
                         self._csrf = cookie.value
                         break
             if self._csrf is None:
-                self._csrf = login_csrf
+                self._csrf = await _fetch_csrf()
             self._logged_in_at = time.time()
 
     async def _request(
@@ -226,18 +284,23 @@ class XuiClient:
             try:
                 await self._login()  # idempotent if recent
                 session = await self._ensure_session()
-                headers = {}
+                headers = {"X-Requested-With": "XMLHttpRequest"}
                 if self._csrf:
                     headers["X-CSRF-Token"] = self._csrf
                 url = f"{self.url}{path}"
                 async with session.request(
-                    method, url, json=json_body, data=data, headers=headers
+                    method,
+                    url,
+                    json=json_body,
+                    data=data,
+                    headers=headers,
+                    allow_redirects=False,
                 ) as resp:
                     text = await resp.text()
                     if resp.status >= 500:
                         raise XuiError(503, f"3X-UI {resp.status}: {text[:200]}")
-                    if resp.status == 401 or resp.status == 403:
-                        # Cookie probably expired — force re-login on next attempt.
+                    if resp.status in (401, 403) or (300 <= resp.status < 400):
+                        # Cookie expired or panel redirected to /login — re-login next attempt.
                         self._logged_in_at = 0.0
                         raise XuiError(401, f"3X-UI auth: {resp.status} {text[:200]}")
                     if resp.status >= 400:
@@ -254,6 +317,8 @@ class XuiClient:
                     return payload
             except (aiohttp.ClientConnectionError, asyncio.TimeoutError, XuiError) as e:
                 last_err = e
+                if isinstance(e, (aiohttp.ClientConnectionError, asyncio.TimeoutError)):
+                    self._logged_in_at = 0.0
                 # Retry transient / 5xx and one expired-cookie auth failure.
                 if isinstance(e, XuiError) and e.code in (401, 403):
                     if "3X-UI auth:" in e.message and attempt < retries - 1:
@@ -310,14 +375,23 @@ class XuiClient:
         }
         return await self._request("POST", "/panel/api/inbounds/addClient", data=body)
 
-    async def update_client(self, inbound_id: int, uuid: str, client_obj: dict) -> dict:
+    async def update_client(
+        self,
+        inbound_id: int,
+        uuid: str,
+        client_obj: dict,
+        *,
+        old_email: str | None = None,
+    ) -> dict:
         client_obj = _normalize_client_payload(client_obj)
-        email = str(client_obj.get("email") or "")
-        if email:
+        # 3X-UI v3 POST /panel/api/clients/update/:email looks up :email as the
+        # EXISTING email before renaming; pass old_email when renaming a client.
+        target_email = str(old_email or client_obj.get("email") or "")
+        if target_email:
             try:
                 return await self._request(
                     "POST",
-                    f"/panel/api/clients/update/{_quote_path(email)}",
+                    f"/panel/api/clients/update/{_quote_path(target_email)}",
                     json_body=client_obj,
                 )
             except XuiError as exc:
@@ -375,12 +449,131 @@ class XuiClient:
             raise XuiError(404, f"inbound {inbound_id} not found or empty; refusing to toggle")
         body = dict(cur)
         body["enable"] = bool(enable)
-        # settings/streamSettings/sniffing/allocate come back from GET as JSON
-        # strings; the update endpoint expects that same string form, so the
-        # round-trip is byte-faithful.
+        # 3X-UI v2 returns settings/streamSettings/sniffing/allocate as JSON
+        # strings; v3.12+ returns dicts from GET while POST /inbounds/update
+        # accepts stringified JSON across both v2 and v3.
+        for k in ("settings", "streamSettings", "sniffing", "allocate"):
+            if isinstance(body.get(k), (dict, list)):
+                body[k] = json.dumps(body[k])
         return await self._request(
             "POST", f"/panel/api/inbounds/update/{int(inbound_id)}", json_body=body
         )
+
+    async def restart_xray(self) -> dict:
+        """Relaunch the Xray child process without restarting x-ui.service."""
+        try:
+            return await self._request(
+                "POST", "/panel/api/server/restartXrayService", json_body={}
+            )
+        except XuiError as exc:
+            if exc.code != 404:
+                raise
+            return await self._request("POST", "/panel/xray/restart", json_body={})
+
+    async def update_inbound_tls_version(
+        self, inbound_id: int, min_ver: str, max_ver: str
+    ) -> dict:
+        """Switch TLS min/max version on a Pro VLESS TLS inbound and sync TCP Vision flow.
+
+        3X-UI v3.12+ stores client `flow` in a separate `clients` table and
+        rebuilds `inbounds.settings` from it on inbound update, so we update
+        every client via `update_client` first, then update `streamSettings` +
+        `settings` on the inbound, and finally relaunch Xray so `bin/config.json`
+        and the subscription server immediately serve the updated settings.
+        """
+        cur = await self.get_inbound(int(inbound_id))
+        if (
+            not isinstance(cur, dict)
+            or not cur.get("port")
+            or not cur.get("settings")
+            or not cur.get("streamSettings")
+        ):
+            raise XuiError(404, f"inbound {inbound_id} not found or empty; refusing to update TLS")
+
+        ss_raw = cur["streamSettings"]
+        st_raw = cur["settings"]
+        ss = json.loads(ss_raw) if isinstance(ss_raw, str) else dict(ss_raw)
+        st = json.loads(st_raw) if isinstance(st_raw, str) else dict(st_raw)
+        if ss.get("security") != "tls":
+            raise XuiError(409, f"inbound {inbound_id} is not a TLS inbound")
+
+        network = str(ss.get("network") or "tcp")
+        target_flow = "xtls-rprx-vision" if (network == "tcp" and max_ver == "1.3") else ""
+
+        ts = dict(ss.get("tlsSettings") or {})
+        ts["minVersion"] = str(min_ver)
+        ts["maxVersion"] = str(max_ver)
+        ss["tlsSettings"] = ts
+
+        clients = list(st.get("clients") or [])
+        db_flows: dict[str, str] = {}
+        if os.path.exists(XUI_DB_PATH):
+            try:
+                conn = sqlite3.connect(f"file:{XUI_DB_PATH}?mode=ro", uri=True, timeout=3.0)
+                try:
+                    tables = {
+                        r[0]
+                        for r in conn.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        ).fetchall()
+                    }
+                    if "clients" in tables:
+                        for em, fl in conn.execute("SELECT email, flow FROM clients").fetchall():
+                            if em:
+                                db_flows[str(em)] = str(fl or "")
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                pass
+
+        updated_originals: list[tuple[int, str, dict]] = []
+        try:
+            for cli in clients:
+                em = str(cli.get("email") or "")
+                inb_fl = str(cli.get("flow") or "")
+                db_fl = db_flows.get(em, inb_fl)
+                if inb_fl != target_flow or db_fl != target_flow:
+                    orig_cli = dict(cli)
+                    orig_cli["flow"] = db_fl if em in db_flows else inb_fl
+                    updated_cli = dict(cli)
+                    updated_cli["flow"] = target_flow
+                    uid = str(updated_cli.get("id") or "")
+                    if uid:
+                        await self.update_client(int(inbound_id), uid, updated_cli)
+                        updated_originals.append((int(inbound_id), uid, orig_cli))
+                cli["flow"] = target_flow
+            st["clients"] = clients
+
+            body = dict(cur)
+            body["streamSettings"] = json.dumps(ss)
+            body["settings"] = json.dumps(st)
+            for k in ("sniffing", "allocate"):
+                if isinstance(body.get(k), (dict, list)):
+                    body[k] = json.dumps(body[k])
+            await self._request(
+                "POST", f"/panel/api/inbounds/update/{int(inbound_id)}", json_body=body
+            )
+        except Exception:
+            for rb_ib, rb_uid, rb_cli in reversed(updated_originals):
+                try:
+                    await self.update_client(rb_ib, rb_uid, rb_cli)
+                except Exception:  # noqa: BLE001 — best-effort rollback
+                    pass
+            raise
+        restarted = False
+        try:
+            await self.restart_xray()
+            restarted = True
+        except XuiError:
+            restarted = False
+        return {
+            "inbound_id": int(inbound_id),
+            "network": network,
+            "min_version": str(min_ver),
+            "max_version": str(max_ver),
+            "flow": target_flow,
+            "xray_restarted": restarted,
+        }
 
     async def get_onlines(self) -> list[str]:
         try:
@@ -404,15 +597,18 @@ def read_inbounds_from_db(db_path: str = XUI_DB_PATH) -> list[dict]:
     """
     if not os.path.exists(db_path):
         return []
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
-    conn.row_factory = sqlite3.Row
     try:
-        rows = conn.execute(
-            "SELECT id, port, protocol, remark, enable, settings, stream_settings, sniffing, listen "
-            "FROM inbounds ORDER BY id"
-        ).fetchall()
-    finally:
-        conn.close()
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT id, port, protocol, remark, enable, settings, stream_settings, sniffing, listen "
+                "FROM inbounds ORDER BY id"
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
     out: list[dict] = []
     for r in rows:
         d = dict(r)
@@ -432,18 +628,18 @@ def read_client_traffics_from_db(db_path: str = XUI_DB_PATH) -> dict[str, dict]:
     """Return dict keyed by client email of {up, down, total, enable, expiry_time}."""
     if not os.path.exists(db_path):
         return {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
-    conn.row_factory = sqlite3.Row
     try:
-        # Schema name varies across 3X-UI versions: client_traffics is canonical.
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
+        conn.row_factory = sqlite3.Row
         try:
+            # Schema name varies across 3X-UI versions: client_traffics is canonical.
             rows = conn.execute(
                 "SELECT email, up, down, total, enable, expiry_time FROM client_traffics"
             ).fetchall()
-        except sqlite3.OperationalError:
-            return {}
-    finally:
-        conn.close()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
     return {r["email"]: dict(r) for r in rows}
 
 
@@ -451,14 +647,14 @@ def read_xui_settings_from_db(db_path: str = XUI_DB_PATH) -> dict[str, str]:
     """Return 3X-UI settings key/value pairs from sqlite."""
     if not os.path.exists(db_path):
         return {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
     try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5.0)
         try:
             rows = conn.execute("SELECT key, value FROM settings").fetchall()
-        except sqlite3.OperationalError:
-            return {}
-    finally:
-        conn.close()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return {}
     return {str(k): "" if v is None else str(v) for k, v in rows}
 
 
@@ -520,7 +716,7 @@ def build_vless_links(
             name = cli.get("email") or f"user-{uuid[:8]}"
             enc_name = quote(name)
             params = f"encryption=none&type={network}&{common}"
-            flow = cli.get("flow", "")
+            flow = cli.get("flow") or ""
 
             if network == "tcp":
                 if flow:
@@ -553,7 +749,7 @@ def build_vless_links(
                     "link": link,
                     "network": network,
                     "security": security,
-                    "flow": cli.get("flow", ""),
+                    "flow": cli.get("flow") or "",
                 }
             )
     return out

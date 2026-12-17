@@ -28,6 +28,11 @@ NGINX_SRC="${SYSTEMD_SRC}/nginx"
 
 CONFIG_FILE="${GOVLESS_CONFIG:-/opt/govless/config.json}"
 MODE="lite"  # default; overridden from config.json if present.
+# GOVLESS_PHASEA_CTL_ONLY=1 — install by install key (contract v1): the control
+# daemon govlessctl only. No Telegram bot, no cloudflared tunnel, no Mini App
+# front-end and no nginx snippet for it: a Kaskad exit node is managed by the
+# Kaskad node, and those parts would open ports and talk to the outside world.
+CTL_ONLY="${GOVLESS_PHASEA_CTL_ONLY:-0}"
 
 # --- detect mode ---
 if [ -r "$CONFIG_FILE" ]; then
@@ -75,8 +80,19 @@ _apt_lock_wait() {
 }
 _apt_lock_wait || true
 apt-get -o DPkg::Lock::Timeout=300 update -qq >/dev/null 2>&1 || true
+if [ "$CTL_ONLY" = "1" ]; then
+    # Install by install key (K0 п. 8, stand Н-11): nothing from PyPI. govlessctl
+    # needs only aiohttp — the distribution's package (Ubuntu 24.04 / Debian 12,
+    # versions fixed by the OS release). No venv, no pip, no bot dependencies:
+    # the daemon wrappers below fall back to /usr/bin/python3 without a venv.
+    apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-aiohttp >/dev/null 2>&1 || \
+        { echo "install_phase_a.sh: FATAL: apt-get install python3-aiohttp failed" >&2; exit 1; }
+    /usr/bin/python3 -I -c 'import aiohttp' >/dev/null 2>&1 || \
+        { echo "install_phase_a.sh: FATAL: python3-aiohttp is not importable" >&2; exit 1; }
+else
 apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-venv python3-pip >/dev/null 2>&1 || \
     echo "install_phase_a.sh: WARN: apt-get install python3-venv python3-pip failed (see apt lock / repo state)" >&2
+fi
 
 install -d -m 0755 /opt/govless
 install -d -m 0755 /opt/govless/bin
@@ -99,12 +115,13 @@ if [ -f "$CATALOG_SRC" ] && ! cmp -s "$CATALOG_SRC" /opt/govless/templates_catal
     echo "install_phase_a.sh: templates catalog synced to /opt/govless/templates_catalog.json"
 fi
 
+if [ "$CTL_ONLY" != "1" ]; then
 # Pick the best Python to build the control-plane venv: prefer an already-installed
 # interpreter >= 3.9; otherwise fall back to the system python3 — the code stays 3.8-safe,
 # so Ubuntu 20.04 is supported. We NEVER replace/upgrade the system python3 itself (apt/OS
 # depend on it); we only choose which interpreter builds our isolated venv.
 GOVLESS_PYBIN=""
-for _py in python3.13 python3.12 python3.11 python3.10 python3.9 python3; do
+for _py in python3.13 python3.12 python3.11 python3.10 python3.9 python3.14 python3; do
     command -v "$_py" >/dev/null 2>&1 || continue
     _v="$("$_py" -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null || echo 0)"
     if [ "${_v:-0}" -ge 309 ]; then GOVLESS_PYBIN="$_py"; break; fi
@@ -120,6 +137,35 @@ if ! "$GOVLESS_PYBIN" -c 'import ensurepip' >/dev/null 2>&1; then
     apt-get -o DPkg::Lock::Timeout=300 install -y -qq "python${_pyver_tag}-venv" >/dev/null 2>&1 || \
         echo "install_phase_a.sh: WARN: apt-get install python${_pyver_tag}-venv failed" >&2
 fi
+if ! "$GOVLESS_PYBIN" -c 'import ensurepip' >/dev/null 2>&1; then
+    # e.g. Ubuntu 24.04 -> 26.04 left a bare python3.12 binary without ensurepip
+    # while python3.14 / python3 has ensurepip available.
+    for _alt_py in python3.14 python3.13 python3.12 python3.11 python3.10 python3.9 python3; do
+        command -v "$_alt_py" >/dev/null 2>&1 || continue
+        _alt_v="$("$_alt_py" -c 'import sys;print(sys.version_info[0]*100+sys.version_info[1])' 2>/dev/null || echo 0)"
+        [ "${_alt_v:-0}" -ge 309 ] || continue
+        if "$_alt_py" -c 'import ensurepip' >/dev/null 2>&1; then
+            GOVLESS_PYBIN="$_alt_py"
+            _pyver_tag="$("$GOVLESS_PYBIN" -c 'import sys;print("%d.%d"%sys.version_info[:2])' 2>/dev/null || echo 3)"
+            echo "install_phase_a.sh: switched venv python to ${GOVLESS_PYBIN} (ensurepip available)"
+            break
+        fi
+    done
+fi
+# Detect stale / broken venvs across OS upgrades (e.g. Ubuntu 24.04 -> 26.04
+# removes python3.12 and leaves a dangling symlink or 3.12 site-packages under
+# a 3.14 interpreter). Rebuild cleanly whenever the active interpreter or its
+# lib/pythonX.Y directory does not match the chosen GOVLESS_PYBIN.
+if [ -e /opt/govless/venv ] || [ -L /opt/govless/venv/bin/python ]; then
+    _existing_vtag="$(/opt/govless/venv/bin/python -c 'import sys;print("%d.%d"%sys.version_info[:2])' 2>/dev/null || echo "")"
+    if [ ! -x /opt/govless/venv/bin/python ] \
+        || [ "$_existing_vtag" != "$_pyver_tag" ] \
+        || [ ! -d "/opt/govless/venv/lib/python${_pyver_tag}" ] \
+        || ! /opt/govless/venv/bin/python -c 'import pip, aiohttp, aiogram, aiohttp_socks' >/dev/null 2>&1; then
+        echo "install_phase_a.sh: rebuilding /opt/govless/venv (was '${_existing_vtag:-broken}', target '${_pyver_tag}')"
+        rm -rf /opt/govless/venv
+    fi
+fi
 if [ ! -x /opt/govless/venv/bin/python ]; then
     if ! "$GOVLESS_PYBIN" -m venv /opt/govless/venv 2>/dev/null; then
         # Retry once after force-installing the versioned venv package; fail loud if still broken.
@@ -134,6 +180,7 @@ fi
     -r "${PHASE_A_SRC}/govlessctl/requirements.txt" \
     -r "${PHASE_A_SRC}/bot/requirements.txt"
 chmod -R a+rX /opt/govless/venv
+fi   # CTL_ONLY: no venv (see above)
 
 # --- step 1c: Python 3.8 / old-Ubuntu (20.04) compatibility guard (runs on every update) ---
 # The control-plane targets Python 3.8+. If this box's venv runs an interpreter older than
@@ -176,14 +223,16 @@ chmod 0755 /opt/govless/bin/govlessctl-daemon /usr/local/bin/govlessctl
 chown root:root /opt/govless/bin/govlessctl-daemon /usr/local/bin/govlessctl
 
 # --- step 2: cloudflared (Lite only) ---
-if [ "$MODE" = "lite" ]; then
+if [ "$MODE" = "lite" ] && [ "$CTL_ONLY" != "1" ]; then
     bash "${SELF_DIR}/install_cloudflared.sh" || true
 fi
 
 # --- step 3: copy scripts to /usr/local/bin ---
 install -d -m 0755 /usr/local/bin
-for s in govless-bot govless-tunnel-url-extract govless-tunnel-health-check \
-         govless-tunnel-escalation-check govless-audit-prune; do
+BIN_LIST=(govless-bot govless-tunnel-url-extract govless-tunnel-health-check
+          govless-tunnel-escalation-check govless-audit-prune)
+[ "$CTL_ONLY" = "1" ] && BIN_LIST=(govless-audit-prune)
+for s in "${BIN_LIST[@]}"; do
     if [ -f "${BIN_SRC}/${s}" ]; then
         install -m 0755 "${BIN_SRC}/${s}" "/usr/local/bin/${s}"
     else
@@ -210,6 +259,10 @@ LITE_UNITS=(
     webapp-frontend.service
 )
 
+if [ "$CTL_ONLY" = "1" ]; then
+    BASE_UNITS=(govlessctl.service govless-audit-prune.service govless-audit-prune.timer)
+    LITE_UNITS=()
+fi
 for u in "${BASE_UNITS[@]}" "${LITE_UNITS[@]}"; do
     if [ -f "${SYSTEMD_SRC}/${u}" ]; then
         install -m 0644 "${SYSTEMD_SRC}/${u}" "${UNIT_DST}/${u}"
@@ -218,11 +271,13 @@ for u in "${BASE_UNITS[@]}" "${LITE_UNITS[@]}"; do
     fi
 done
 
-# --- step 5: nginx snippet (Pro only) ---
-if [ "$MODE" = "pro" ] && command -v nginx >/dev/null 2>&1; then
+# --- step 5: nginx snippet (installed whenever nginx exists so Lite -> Pro has it ready) ---
+if [ "$CTL_ONLY" != "1" ] && command -v nginx >/dev/null 2>&1; then
     SNIP_DST=/etc/nginx/snippets
     install -d -m 0755 "$SNIP_DST"
     install -m 0644 "${NGINX_SRC}/govless-webapp.conf" "${SNIP_DST}/govless-webapp.conf"
+fi
+if [ "$MODE" = "pro" ] && [ "$CTL_ONLY" != "1" ] && command -v nginx >/dev/null 2>&1; then
 
     # Try to wire the include into the existing Pro site, if not present already.
     if [ -n "${GOVLESS_NGINX_SITE:-}" ]; then
@@ -286,7 +341,7 @@ systemctl daemon-reload
 
 # Base units: enable (do NOT start govless-bot — needs BOT_TOKEN).
 systemctl enable govlessctl.service >/dev/null 2>&1 || true
-systemctl enable govless-bot.service >/dev/null 2>&1 || true
+[ "$CTL_ONLY" = "1" ] || systemctl enable govless-bot.service >/dev/null 2>&1 || true
 systemctl enable govless-audit-prune.timer >/dev/null 2>&1 || true
 
 # Redeployed code must actually RUN. `systemctl start` is a no-op on an active
@@ -303,12 +358,19 @@ for _u in govlessctl.service govless-bot.service webapp-frontend.service; do
     fi
 done
 
-# Start what we can start safely now.
+# Start what we can start safely now. Clear any prior StartLimitBurst failure
+# (e.g. after Ubuntu Python 3.12 -> 3.14 upgrade crashed the services before
+# this venv rebuild), and start govless-bot too if BOT_TOKEN is already set.
+systemctl reset-failed govlessctl.service govless-bot.service webapp-frontend.service >/dev/null 2>&1 || true
 systemctl start govlessctl.service >/dev/null 2>&1 || \
     echo "install_phase_a.sh: WARN: govlessctl.service did not start (check /opt/govless/bin/govlessctl-daemon)" >&2
+if [ "$CTL_ONLY" != "1" ] && grep -qE '^BOT_TOKEN=[^[:space:]]+' /etc/govless/bot.env 2>/dev/null; then
+    systemctl start govless-bot.service >/dev/null 2>&1 || \
+        echo "install_phase_a.sh: WARN: govless-bot.service did not start" >&2
+fi
 systemctl start govless-audit-prune.timer >/dev/null 2>&1 || true
 
-if [ "$MODE" = "lite" ]; then
+if [ "$MODE" = "lite" ] && [ "$CTL_ONLY" != "1" ]; then
     systemctl enable webapp-frontend.service >/dev/null 2>&1 || true
     systemctl enable cloudflared-quick.service >/dev/null 2>&1 || true
     systemctl enable cloudflared-url.path >/dev/null 2>&1 || true
@@ -330,7 +392,7 @@ if [ "$MODE" = "lite" ]; then
 fi
 
 # Friendly reminder about BOT_TOKEN.
-if grep -qE '^BOT_TOKEN=[[:space:]]*$' /etc/govless/bot.env 2>/dev/null; then
+if [ "$CTL_ONLY" != "1" ] && grep -qE '^BOT_TOKEN=[[:space:]]*$' /etc/govless/bot.env 2>/dev/null; then
     cat <<EOF
 
 ────────────────────────────────────────────────────────────────────

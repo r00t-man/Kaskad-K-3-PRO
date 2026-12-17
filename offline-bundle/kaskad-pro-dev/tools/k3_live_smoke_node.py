@@ -292,6 +292,26 @@ def parse_failed(text):
     return out
 
 
+_PRODUCT_FAILED_RE = re.compile(
+    r"^(kaskad|xray|nginx|wg-quick|strongswan|charon|ipsec|ocserv|openvpn|dnsmasq|accel-ppp|nftables|ufw|certbot)"
+    r"($|[.@_-])",
+    re.I,
+)
+
+
+def failed_verdict(units):
+    """``parse_failed`` units → (status, detail): any Kaskad/gateway/network dependency unit failed → FAIL;
+    unrelated OS/cloud-image units (e.g. Ubuntu 26.04 ``grub2-common.service``, ``systemd-networkd-wait-online.service``)
+    → WARN."""
+    if not units:
+        return PASS, "0 failed"
+    ours = [u for u in units if _PRODUCT_FAILED_RE.search(u)]
+    other = [u for u in units if not _PRODUCT_FAILED_RE.search(u)]
+    if ours:
+        return FAIL, "%d failed: %s" % (len(units), ", ".join(units))
+    return WARN, "%d OS unit(s) failed (non-Kaskad): %s" % (len(other), ", ".join(other))
+
+
 def journal_verdict(boot_warn, hour_warn, hour_err, top):
     """Counts of warning+ lines of the Kaskad units since boot and in the last hour: errors in the last hour — WARN."""
     detail = "since boot %d warn+, last hour %d warn+ (%d err+)" % (boot_warn, hour_warn, hour_err)
@@ -335,15 +355,18 @@ def exits_verdict(exits_doc, groups_doc):
     for e in sorted(rows, key=lambda x: (x.get("index") or 0)):
         label = "#%s %s" % (e.get("index", "?"), e.get("country") or e.get("name_short") or "")
         rtt = e.get("rtt_ms")
-        rtt_s = ("%d ms" % round(rtt)) if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) else "no RTT"
+        source = {"http": "HTTP", "tcp": "TCP", "route": "path"}.get(e.get("rtt_kind"), "RTT")
+        rtt_s = ("%s %d ms" % (source, round(rtt))) if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) else "no RTT"
+        if source == "TCP" and isinstance(e.get("http_ms"), (int, float)):
+            rtt_s += ", HTTP %d ms" % round(e["http_ms"])
         st = e.get("state") or "?"
         desc = "%s, %s, group %s/%s, %s" % (st, rtt_s, e.get("group") or "-", e.get("tier") or "-", e.get("kind") or "")
         if e.get("enabled") is False:
             out.append(check("exits.exit.%s" % e.get("id"), "Exits", "Exit " + label.strip(), PASS,
                              "off for the gateway; " + desc))
         elif st == "alive" and e.get("usable", True) is not False:
-            status = PASS if rtt_s != "no RTT" else WARN
-            out.append(check("exits.exit.%s" % e.get("id"), "Exits", "Exit " + label.strip(), status, desc))
+            # A missing TCP sample is not a failed route check (e.g. UDP or an idle exit).
+            out.append(check("exits.exit.%s" % e.get("id"), "Exits", "Exit " + label.strip(), PASS, desc))
         else:
             out.append(check("exits.exit.%s" % e.get("id"), "Exits", "Exit " + label.strip(), WARN,
                              desc + ("; " + str(e.get("text"))[:120] if e.get("text") else "")))
@@ -659,8 +682,8 @@ def node_checks(ctx):
     out.append(check("node.units", "Node", "Key units active", status, detail, units=units))
     _, failed, _ = sh(["systemctl", "--failed", "--no-legend", "--plain", "--no-pager"])
     fl = parse_failed(failed)
-    out.append(check("node.failed", "Node", "systemctl --failed", FAIL if fl else PASS,
-                     ("%d failed: %s" % (len(fl), ", ".join(fl))) if fl else "0 failed"))
+    f_status, f_detail = failed_verdict(fl)
+    out.append(check("node.failed", "Node", "systemctl --failed", f_status, f_detail))
     for cid, name, argv in (("node.netcheck", "kaskadctl net check", ["kaskadctl", "net", "check", "--json"]),
                             ("node.gwcheck", "kaskadctl gw check", ["kaskadctl", "gw", "check", "--json"])):
         rc, doc, err = sh_json(argv, timeout=90)

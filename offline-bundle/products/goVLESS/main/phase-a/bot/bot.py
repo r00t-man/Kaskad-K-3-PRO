@@ -144,6 +144,7 @@ async def _set_default_commands(bot: "Bot") -> None:
         BotCommand(command="addclient", description="Add a client"),
         BotCommand(command="setlimit", description="Set client traffic limit"),
         BotCommand(command="setexpiry", description="Set client expiry"),
+        BotCommand(command="tls", description="TLS mode (Pro: 1.2-1.3 / 1.2 / 1.3)"),
         BotCommand(command="site", description="Cover site template (Pro): status / search"),
         BotCommand(command="siteurl", description="Deploy a custom site template from a git URL"),
         BotCommand(command="help", description="Help"),
@@ -185,7 +186,10 @@ async def _async_main() -> int:
         return 2
 
     if Bot is None or Dispatcher is None:
-        sys.stderr.write("aiogram is not installed. `pip install aiogram>=3`\n")
+        sys.stderr.write(
+            f"aiogram is not installed in {sys.executable} (broken or mismatched venv after OS Python upgrade). "
+            "Run `govless` in SSH to rebuild /opt/govless/venv automatically.\n"
+        )
         return 3
 
     default_props = (

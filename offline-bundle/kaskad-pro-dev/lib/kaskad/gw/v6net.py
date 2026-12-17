@@ -138,7 +138,7 @@ HOOK_POST = "type nat hook postrouting priority 100; policy accept;"
 SETS6 = ((NETS6, "set", "type ipv6_addr; flags interval;"), (LIVE6, "set", "type ipv6_addr;"),
          (PRIV6, "set", "type ipv6_addr; flags interval;"), (OPEN6, "set", "type mark;"),
          (ROUTE6, "map", "type ipv6_addr : mark;"), (RD6, "set", "type ipv6_addr;"),
-         (RU6, "set", "type ipv6_addr . inet_proto; flags interval;"),
+         (RU6, "set", "type ipv6_addr; flags interval; auto-merge;"),
          (RU_DNS6, "set", "type ipv6_addr; flags timeout; timeout 6h;"),
          (FORCE6, "set", "type ipv6_addr; flags timeout; timeout 6h;"), (RX6, "map", "type ipv6_addr : mark;"))
 DYNAMIC6 = (LIVE6, OPEN6, ROUTE6, RD6, RX6)         # refilled with gw_route; gw_ru6 — its loader, the two timeout sets —
@@ -619,6 +619,12 @@ def plan6(st, p, runner=None, now=None):
            "out6": o6, "open6": opened, "aaaa": sorted(aaaa, key=lambda x: int(ipaddress.IPv4Address(x))),
            "reach": reach, "vless": vless, "dns6": c["dns6"], "bt": rules_apply.torrent_on(st),
            "bt6": rules_apply.trackers.ip_ports("ip6") if rules_apply.torrent_on(st) else []}      # TORRENT-2
+    if rules_apply.doh_block_on(st):
+        out["doh"] = True
+    prio6 = rules_apply.nft_priority_sets_and_rules(st, "ip6", decision=p.get("prio_dec"),
+                                                    leases=p.get("prio_leases") or ())
+    if prio6["customized"]:
+        out["prio6"] = prio6
     p[KEY] = out
     return out
 
@@ -678,16 +684,20 @@ def tun_rules(p6):
     if p6.get("bt"):            # TORRENT-1 (rules.apply): the protocol; DNS — the gateway has none by IPv6, IPv4 asks it
         out += rules_apply.nft_bt_rules() + ["meta l4proto { tcp, udp } th dport 53 drop"] \
             + rules_apply.nft_dns_guard("ip6") + rules_apply.nft_tracker_ip_rules("ip6", pairs=p6.get("bt6") or ())
+    elif p6.get("doh"):
+        out += ["meta l4proto { tcp, udp } th dport 53 drop"] + rules_apply.nft_dns_guard("ip6")
     out += ["ct state established,related ct mark %s 0xffff == %s meta l4proto udp meta mark set %s tproxy to [%s]:%d "
             "accept" % (A, _hex(m), _hex(m), TPROXY6_ADDR, port) for m, port in tp]
     out += ["ct state established,related meta mark set ct mark %s 0xffff return" % A,
             "meta mark set %s" % _hex(exits.MARK_BLOCK), "meta mark set ip6 saddr map @%s" % ROUTE6]
     tail = "ip6 daddr != @%s meta mark set" % FORCE6
-    out += ["ip6 saddr @%s ip6 daddr . meta l4proto @%s %s %s" % (RD6, RU6, tail, _hex(exits.MARK_DIRECT)),
+    out += ["ip6 saddr @%s ip6 daddr @%s %s %s" % (RD6, RU6, tail, _hex(exits.MARK_DIRECT)),
             "ip6 saddr @%s ip6 daddr @%s %s %s" % (RD6, RU_DNS6, tail, _hex(exits.MARK_DIRECT))]
     if p6.get("rx6") is not None:
-        out += ["ip6 daddr . meta l4proto @%s %s ip6 saddr map @%s" % (RU6, tail, RX6),
+        out += ["ip6 daddr @%s %s ip6 saddr map @%s" % (RU6, tail, RX6),
                 "ip6 daddr @%s %s ip6 saddr map @%s" % (RU_DNS6, tail, RX6)]
+    if (p6.get("prio6") or {}).get("jump"):
+        out.append(p6["prio6"]["jump"])
     out += ["meta mark != @%s meta mark != %s meta mark set %s" % (OPEN6, _hex(exits.MARK_BLOCK), _hex(MARK_CLOSED)),
             "ct mark set meta mark %s %s" % (O, nft.MARK)]
     out += ["meta mark %s meta l4proto { tcp, udp } tproxy to [%s]:%d accept" % (_hex(m), TPROXY6_ADDR, port)
@@ -743,6 +753,10 @@ def _elements6(p6):
             OPEN6: ", ".join(_hex(m) for m in p6["open6"]), ROUTE6: route, RD6: ", ".join(p6["rd6"]), RX6: rx}
 
 
+def _is_prio6_set(name):
+    return name in ("gw_block_cidr6", "gw_ru_custom6", "gw_ru_cdns6") or str(name).startswith("gw_pr6_")
+
+
 def table6(st, p, runner=None):
     """The pieces of IPv6 for ``net._table6_text`` (the boot file, a re-creation, the repair): {"sets": [lines],
     "fwd": [head rules of gw_fwd6], "out": [rules of gw_out6], "chains": [(name, hook, rules)]}; None while off."""
@@ -757,8 +771,12 @@ def table6(st, p, runner=None):
         if el.get(name):
             sets.append("\telements = { %s }" % el[name])
         sets.append("}")
-    return {"sets": sets, "fwd": fwd_rules(st, p6), "out": out_rules(p6),
-            "chains": [(CHAIN_TUN, HOOK_TUN, tun_rules(p6)), (CHAIN_POST, HOOK_POST, post_rules(p6))]}
+    prio6 = p6.get("prio6") or {}
+    sets += list(prio6.get("set_blocks") or [])
+    chains = [(CHAIN_TUN, HOOK_TUN, tun_rules(p6)), (CHAIN_POST, HOOK_POST, post_rules(p6))]
+    if prio6.get("rules"):
+        chains.insert(0, (prio6["chain"], "", prio6["rules"]))  # create the jump target before gw_tun6
+    return {"sets": sets, "fwd": fwd_rules(st, p6), "out": out_rules(p6), "chains": chains}
 
 
 def refill6(p6, static=False):
@@ -803,13 +821,39 @@ def ip_lines(st, p, info):
     return ["delete set %s %s" % (nft.TABLE, AAAA)] if AAAA in (info or {}) else []
 
 
-def ip6_head(st, p):
-    """``update_lines`` of ip6 kaskad6 before the rules of gw_fwd6/gw_out6: the sets made, refilled (static too)."""
+def _ru6_type_ok(info):
+    """Live gw_ru6 uses plain ``ipv6_addr`` (Ubuntu 6.8.0-151 / 7.0.0-44 reject concat+interval); unknown shape keeps
+    it intact."""
+    t = (info or {}).get("type")
+    if isinstance(t, list):
+        t = " . ".join(str(x) for x in t)
+    return not isinstance(t, str) or " ".join(t.split()) == "ipv6_addr"
+
+
+def ip6_head(st, p, live6=None):
+    """``update_lines`` of ip6 kaskad6 before the rules of gw_fwd6/gw_out6: the sets made, refilled (static too).
+    Migrates an old concat ``gw_ru6`` after flushing ``gw_tun6``."""
     from . import net as gnet
     p6 = plan6(st, p)
     if p6 is None:
         return []
-    out = ["add %s %s %s { %s }" % (kind, gnet.TABLE6, name, spec) for name, kind, spec in SETS6]
+    info = (live6 or {}).get("set_info6") or {}
+    chains = (live6 or {}).get("chains6") or {}
+    migrate = RU6 in info and not _ru6_type_ok(info[RU6])
+    out = []
+    if migrate:
+        if CHAIN_TUN in chains:
+            out.append("flush chain %s %s" % (gnet.TABLE6, CHAIN_TUN))
+        out.append("delete set %s %s" % (gnet.TABLE6, RU6))
+    out += ["add %s %s %s { %s }" % (kind, gnet.TABLE6, name, spec) for name, kind, spec in SETS6]
+    prio6 = p6.get("prio6") or {}
+    for sname in sorted(prio6.get("sets") or {}):
+        srec = prio6["sets"][sname]
+        out.append("add set %s %s { %s }" % (gnet.TABLE6, sname, srec["spec"]))
+        if not srec.get("dynamic"):
+            out.append("flush set %s %s" % (gnet.TABLE6, sname))
+            if srec.get("elements"):
+                out.append("add element %s %s { %s }" % (gnet.TABLE6, sname, ", ".join(srec["elements"])))
     return out + refill6(p6, static=True)
 
 
@@ -820,19 +864,29 @@ def ip6_tail(st, p, live6=None):
     from . import net as gnet
     T = gnet.TABLE6
     t = table6(st, p)
+    live6 = live6 or {}
     if t is not None:
         out = []
+        want_chains = set(name for name, _, _ in t["chains"])
         for name, hook, rules in t["chains"]:
-            out += ["add chain %s %s { %s }" % (T, name, hook), "flush chain %s %s" % (T, name)]
+            out += ["add chain %s %s { %s }" % (T, name, hook) if hook else "add chain %s %s" % (T, name),
+                    "flush chain %s %s" % (T, name)]
             out += ["add rule %s %s %s" % (T, name, r) for r in rules]
+        if "gw_prio6" not in want_chains and "gw_prio6" in (live6.get("chains6") or {}):
+            out += ["flush chain %s gw_prio6" % T, "delete chain %s gw_prio6" % T]
+        p6 = plan6(st, p) or {}
+        want_p6_sets = (p6.get("prio6") or {}).get("sets") or {}
+        for sname in sorted(live6.get("sets6") or {}):
+            if _is_prio6_set(sname) and sname not in want_p6_sets:
+                out.append("delete set %s %s" % (T, sname))
         return out
-    live6 = live6 or {}
     out = []
-    for name in (CHAIN_TUN, CHAIN_POST):
+    for name in (CHAIN_TUN, CHAIN_POST, "gw_prio6"):
         if name in (live6.get("chains6") or {}):
             out += ["flush chain %s %s" % (T, name), "delete chain %s %s" % (T, name)]
     have = live6.get("sets6") or {}
-    for name, kind, _ in SETS6:
+    prio6_sets = tuple((n, have[n], "") for n in sorted(have) if _is_prio6_set(n))
+    for name, kind, _ in SETS6 + prio6_sets:
         if name in have:
             out.append("delete %s %s %s" % (have[name], T, name))
     return out
@@ -920,7 +974,7 @@ def probe_text(table="kaskad6_gwprobe"):
                              v6={"sets": sets, "fwd": fwd, "out": out_rules(p6),
                                  "chains": [(CHAIN_TUN, HOOK_TUN, tun_rules(p6)),
                                             (CHAIN_POST, HOOK_POST, post_rules(p6))]})
-    return text + "add element ip6 %s %s { 2a00:1450::/32 . 0-255 }\n" % (table, RU6) + \
+    return text + "add element ip6 %s %s { 2a00:1450::/32 }\n" % (table, RU6) + \
         "add element ip6 %s %s { 2a00:1450::1 }\n" % (table, RU_DNS6)
 
 
@@ -941,10 +995,10 @@ def read6(out, it):
     if not isinstance(it, dict):
         return
     ch = it.get("chain")
-    if isinstance(ch, dict) and ch.get("name") in (CHAIN_TUN, CHAIN_POST):
+    if isinstance(ch, dict) and ch.get("name") in (CHAIN_TUN, CHAIN_POST, "gw_prio6"):
         out["chains6"].setdefault(ch["name"], {"n": 0})["hook"] = (ch.get("type"), ch.get("hook"), ch.get("prio"))
     r = it.get("rule")
-    if isinstance(r, dict) and r.get("chain") in (CHAIN_TUN, CHAIN_POST):
+    if isinstance(r, dict) and r.get("chain") in (CHAIN_TUN, CHAIN_POST, "gw_prio6"):
         c = out["chains6"].setdefault(r["chain"], {"n": 0, "hook": None})
         c["n"] += 1
         for e in r.get("expr") or []:
@@ -985,14 +1039,20 @@ def problems6(st, live6, p):
     probs = []
     for name, hook, rules in t["chains"]:
         ci = chains.get(name)
-        if ci is None or tuple(ci.get("hook") or ()) != gnet._hook_of(hook) or ci.get("n") != len(rules):
+        hook_bad = (tuple(ci.get("hook") or ()) != gnet._hook_of(hook)) if (ci is not None and hook) else \
+            bool(ci is not None and ci.get("hook") not in (None, (None, None, None)))
+        if ci is None or hook_bad or ci.get("n") != len(rules):
             probs.append(tr("gw_v6.ip6.chain", chain=name, n=(ci or {}).get("n") or 0, want=len(rules)))
     p6 = plan6(st, p)
     got = (chains.get(CHAIN_POST) or {}).get("snat") or []
     if CHAIN_POST in chains and got != ([p6["out6"]] if p6["out6"] else []):        # Р-11: the address, not the number
         probs.append(tr("gw_v6.ip6.snat", got=", ".join(got) or "—", want=p6["out6"] or "—"))
     have = (live6 or {}).get("sets6") or {}
-    missing = [n for n, _, _ in SETS6 if n not in have]
+    info6 = (live6 or {}).get("set_info6") or {}
+    want_p6_sets = sorted(((p6.get("prio6") or {}).get("sets") or {}).keys())
+    missing = [n for n, _, _ in SETS6 if n not in have] + [n for n in want_p6_sets if n not in have]
+    if RU6 in info6 and not _ru6_type_ok(info6[RU6]) and RU6 not in missing:
+        missing.append(RU6)
     if missing:
         probs.append(tr("gw_v6.ip6.sets", sets=", ".join(missing)))
     for name, want in ((ROUTE6, p6["elems6"]), (LIVE6, dict((a, None) for a in p6["live6"])),
@@ -1047,7 +1107,9 @@ def run_map(runner, script, six):
     if not lines:
         return runner.run([nft.NFT, "-f", nft.STDIN], input=script)
     from . import net as gnet
-    res = runner.run([nft.NFT, "-f", nft.STDIN], input=script + "\n".join(lines) + "\n")
+    # Replacements refer to live handles and are one-shot, not part of the cached map snapshot.
+    batch = lines + (six.get("prio") or [])
+    res = runner.run([nft.NFT, "-f", nft.STDIN], input=script + "\n".join(batch) + "\n")
     if res.ok:
         was, was_out = _LAST["open6"], _LAST["out6"]
         _LAST["lines"], _LAST["open6"], _LAST["out6"], _LAST["err"] = list(lines), list(six["open6"]), six.get("out6"), \
@@ -1076,10 +1138,10 @@ def forget():
     _LAST["lines"] = _LAST["open6"] = _LAST["out6"] = _LAST["err"] = None
 
 
-def live_left(st, live, ctx):
-    """``update_lines`` while IPv6 is off: what ip6 kaskad6 still has of V6T (``net.read_ip6``, read once per apply
-    through ``ctx``) — only when gw_aaaa is still in ip kaskad (both are written in one transaction), None otherwise."""
-    if on(st) or AAAA not in ((live or {}).get("set_info") or {}) or not isinstance(ctx, dict):
+def live_state(st, live, ctx):
+    """What ``ip6 kaskad6`` holds when ``gw_aaaa`` is already in ``ip kaskad`` or V6T is on (read once per apply via
+    ``ctx``): used both to tear down V6T when off and to migrate ``gw_ru6`` when on."""
+    if (not on(st) and AAAA not in ((live or {}).get("set_info") or {})) or not isinstance(ctx, dict):
         return None
     from . import net as gnet
     if "ip6_live" not in ctx:
@@ -1608,6 +1670,7 @@ def _steps(runner, st, sec, up, names, prev=None, done=None, errors=None, warns=
             raise KaskadError(str(res["error"]))
 
     def s_dns():
+        from . import net as gnet
         pe = pool()
         if not up and prev is not None and on(prev) and conf(prev)["dns6"]:
             mid = copy.deepcopy(prev)                       # the DNAT of gw_aaaa away while both still run
@@ -1617,6 +1680,10 @@ def _steps(runner, st, sec, up, names, prev=None, done=None, errors=None, warns=
         res = dns.apply(st, runner, via_pool=xray.dns_via_pool(st, pe),
                         direct=exits.direct_needed(st, (dec or {}).get("policy")))
         if not on(st):
+            try:
+                gnet.sync_dnsru_gate(runner, st, res)
+            except KaskadError:
+                pass
             return
         err = (res.get("aaaa") or {}).get("error")
         if err:
@@ -1625,6 +1692,10 @@ def _steps(runner, st, sec, up, names, prev=None, done=None, errors=None, warns=
             raise KaskadError(tr("gw_v6.err.dns6"))
         rec(st)["dns6"] = True                              # Зм-8: only now the DNAT of gw_aaaa
         knft.apply(st, runner)
+        try:
+            gnet.sync_dnsru_gate(runner, st, res)
+        except KaskadError:
+            pass
 
     fns = {"sys": s_sys, "nft": s_nft, "inbounds": s_inbounds, "xray": s_xray, "dns": s_dns}
     for name in (STEPS if up else tuple(reversed(STEPS))):

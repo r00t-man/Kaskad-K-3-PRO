@@ -1,5 +1,5 @@
 #!/bin/bash
-# goVLESS — Copyright (c) 2025-2026 Honest VPN. All rights reserved.
+# goVLESS — Copyright (c) 2025-2026 anten-ka. All rights reserved.
 # Licensed under the goVLESS Source-Available License (see the LICENSE file).
 # Redistribution, mirroring, or republishing in any form — whole or partial,
 # modified or not — is prohibited without prior written permission.
@@ -9,13 +9,27 @@
 # ║  Lite: VLESS + Reality (masquerade as popular site)          ║
 # ║  Pro:  VLESS + TLS (your domain + real website)              ║
 # ║                                                               ║
-# ║  github.com/Honest VPN • YouTube: Honest VPN                     ║
+# ║  github.com/anten-ka • YouTube: anten-ka                     ║
 # ╚═══════════════════════════════════════════════════════════════╝
 
 set -euo pipefail
 
 # ── Resolve script directory ────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+# ── Install by install key: paths come from the environment in the tests only
+# The key install and its rollback remove files by these paths (rm -rf). Outside
+# the test mode — GOVLESS_KI_TEST=1 and not root — they are dropped before any
+# module reads them, so a stray variable cannot point a run at another place.
+for _ki_arg in "$@"; do
+    case "$_ki_arg" in --action=*)
+        if [ "${GOVLESS_KI_TEST:-}" != 1 ] || [ "${EUID:-0}" -eq 0 ]; then
+            unset GOVLESS_DIR GOVLESS_CONFIG GOVLESS_BACKUP_DIR GOVLESS_KI_STATE_DIR GOVLESS_PORTS_DIR \
+                  GOVLESS_KI_LOCK GOVLESS_INSTALL_DIR GOVLESS_SHORTCUT GOVLESS_KI_RUN GOVLESS_KI_LE_DIR \
+                  GOVLESS_KI_ACME_DIR GOVLESS_KI_LELOG_DIR GOVLESS_KI_LELIB_DIR GOVLESS_KI_NGINX_DEFAULT
+        fi ;;
+    esac
+done
 
 # ── Source modules ──────────────────────────────────────────────────────
 source "${SCRIPT_DIR}/lib/common.sh"
@@ -28,9 +42,18 @@ source "${SCRIPT_DIR}/lib/templates_catalog.sh"
 source "${SCRIPT_DIR}/lib/mode_switch.sh"
 source "${SCRIPT_DIR}/lib/egress.sh"
 source "${SCRIPT_DIR}/lib/migrate.sh"
+source "${SCRIPT_DIR}/lib/keyinstall.sh"
 
 # ── Cleanup trap ────────────────────────────────────────────────────────
 trap cleanup_temp_files EXIT
+
+# ── Install by install key (Kaskad exit node, contract v1) ──────────────
+# Machine mode: task JSON on stdin, one result line on stdout, no terminal and
+# no menu. Before the root check — a non-root call gets E_NOT_ROOT as JSON.
+for _ki_arg in "$@"; do
+    case "$_ki_arg" in --action=*) keyinstall_main "$@"; exit $? ;; esac
+done
+unset _ki_arg
 
 # ── Root check ──────────────────────────────────────────────────────────
 if [ "$(id -u)" -ne 0 ]; then
@@ -122,11 +145,6 @@ install_lite() {
 
     # 8. Install 3X-UI (critical — must succeed)
     install_3xui || return 1
-    # Свежая установка панели останавливает govlessctl/govless-bot (чтобы не
-    # подхватить старые креды) и не поднимала их обратно (QA S-13).
-    for _u in govlessctl govless-bot; do
-        systemctl cat "$_u" >/dev/null 2>&1 && systemctl start "$_u" >/dev/null 2>&1 || true
-    done
 
     # B1/B2/B3 fix: enable panel TLS + bind sub server + lang via sqlite
     configure_panel_tls "${LANG_CODE:-en}" || log_warning "$(t panel_tls_warn)"
@@ -151,6 +169,12 @@ install_lite() {
         log_warning "$(t api_login_fail_manual)"
         auto_ok=false
     fi
+    # Restart govlessctl/govless-bot AFTER panel TLS + credentials are finalized
+    # so XuiClient loads the real HTTPS URL and fresh credentials (QA S-13+).
+    systemctl cat govlessctl.service >/dev/null 2>&1 && systemctl restart govlessctl >/dev/null 2>&1 || true
+    if systemctl cat govless-bot.service >/dev/null 2>&1 && grep -qE '^BOT_TOKEN=[^[:space:]]+' /etc/govless/bot.env 2>/dev/null; then
+        systemctl start govless-bot >/dev/null 2>&1 || true
+    fi
 
     # 11. Generate Reality keypair + users + inbound
     if $auto_ok; then
@@ -169,6 +193,7 @@ install_lite() {
             # xray is actually serving Reality on :443 (retry — v2 can be slow).
             local _serve=false _try
             for _try in 1 2 3; do
+                systemctl reset-failed x-ui 2>/dev/null || true
                 systemctl restart x-ui 2>/dev/null || true
                 sleep 3
                 if reality_inbound_serving; then _serve=true; break; fi
@@ -257,11 +282,15 @@ install_pro() {
     done
 
     # 2. DNS check — interactive menu with wait+countdown option.
-    # Lazy: do not block on a prompt; warn and continue (operator pointed the
-    # A-record just before; cert step will report clearly if it isn't ready).
+    # Lazy: do not block on a missing A-record yet (operator pointed the
+    # A-record just before; cert step will report clearly if it isn't ready),
+    # EXCEPT when an AAAA record points to a foreign server — Let's Encrypt
+    # always prefers AAAA over A and is guaranteed to fail HTTP-01 with 404.
     if ! check_dns "$domain" "$server_ip"; then
-        if [ "${GOVLESS_LAZY:-0}" = "1" ]; then
+        if [ "${GOVLESS_LAZY:-0}" = "1" ] && [ -z "${DNS_BAD_AAAA:-}" ]; then
             log_warning "$(tf lazy_dns_warn "$domain" "$server_ip")"
+        elif [ "${GOVLESS_LAZY:-0}" = "1" ] && [ ! -t 0 ]; then
+            log_warning "$(tf pro_dns_aaaa_mismatch "$domain" "$DNS_BAD_AAAA")"
         else
             dns_wait_or_choose "$domain" "$server_ip" || return 0
         fi
@@ -414,11 +443,6 @@ install_pro() {
 
     # 10. Install 3X-UI (critical — must succeed)
     install_3xui || return 1
-    # Свежая установка панели останавливает govlessctl/govless-bot (чтобы не
-    # подхватить старые креды) и не поднимала их обратно (QA S-13).
-    for _u in govlessctl govless-bot; do
-        systemctl cat "$_u" >/dev/null 2>&1 && systemctl start "$_u" >/dev/null 2>&1 || true
-    done
 
     # Panel TLS is configured AFTER the domain is written to config (below), so
     # configure_panel_tls uses the domain LE cert directly and skips issuing a
@@ -453,6 +477,12 @@ install_pro() {
         log_warning "$(t api_login_fail_manual)"
         auto_ok=false
     fi
+    # Restart govlessctl/govless-bot AFTER panel TLS + credentials are finalized
+    # so XuiClient loads the real HTTPS URL and fresh credentials (QA S-13+).
+    systemctl cat govlessctl.service >/dev/null 2>&1 && systemctl restart govlessctl >/dev/null 2>&1 || true
+    if systemctl cat govless-bot.service >/dev/null 2>&1 && grep -qE '^BOT_TOKEN=[^[:space:]]+' /etc/govless/bot.env 2>/dev/null; then
+        systemctl start govless-bot >/dev/null 2>&1 || true
+    fi
 
     # 13. Generate users + TLS inbound
     if $auto_ok; then
@@ -463,12 +493,15 @@ install_pro() {
                 # Переустановка поверх рабочей панели: наш TLS-inbound уже отдаёт :443.
                 # НЕ пересоздаём (иначе панель вернёт "port 443 already used" и юзер
                 # увидит пугающую красную ошибку) — переиспользуем существующий.
+                XUI_TLS_MODE="$(get_active_pro_tls_mode)"
                 log_dim "$(t auto_config_reuse)"
                 log_info "$(tf users_creating "$users_count")"
+                systemctl reset-failed x-ui 2>/dev/null || true
                 systemctl restart x-ui 2>/dev/null || true
                 sleep 2
             elif api_create_tls_inbound "$domain" "$cert_file" "$key_file"; then
                 log_info "$(tf users_creating "$users_count")"
+                systemctl reset-failed x-ui 2>/dev/null || true
                 systemctl restart x-ui 2>/dev/null || true
                 sleep 2
             else
@@ -492,6 +525,7 @@ install_pro() {
     config_set "server_ip" "$server_ip"
     config_set "email" "$email"
     config_set "transport" "$XUI_TRANSPORT"
+    config_set "tls_version" "$(get_active_pro_tls_mode)"
     config_set "fingerprint" "$XUI_FP"
     config_set fp_offer_done "1"   # fresh install already chose fp — skip the post-update offer
     config_set_int "port" 443
@@ -688,6 +722,16 @@ show_dashboard() {
     echo -e "  $(t net_mode)    ${CYAN}${mode}${NC}"
     [ -n "$xui_ver" ] && echo -e "  $(t dashboard_xui_ver)  ${CYAN}${xui_ver}${NC}"
     [ -n "$transport_cfg" ] && echo -e "  $(t config_transport) ${CYAN}${transport_cfg^^}${NC}"
+    if [ "$mode" = "pro" ]; then
+        local _tls_cur _tls_disp
+        _tls_cur=$(get_active_pro_tls_mode)
+        case "$_tls_cur" in
+            1.2) _tls_disp="$(t tls_short_12)" ;;
+            1.3) [ "${transport_cfg:-tcp}" = "tcp" ] && _tls_disp="$(t tls_short_13)" || _tls_disp="TLS 1.3" ;;
+            *)   [ "${transport_cfg:-tcp}" = "tcp" ] && _tls_disp="$(t tls_short_12_13)" || _tls_disp="TLS 1.2–1.3" ;;
+        esac
+        echo -e "  $(t dashboard_tls_mode) ${CYAN}${_tls_disp}${NC}"
+    fi
     [ -n "$ip" ] && echo -e "  $(t net_ip)      ${CYAN}${ip}${NC}"
     [ -n "$domain" ] && echo -e "  $(t net_domain)  ${CYAN}${domain}${NC}"
     # Домен маскировки относится только к Lite (Reality). В Pro поле остаётся
@@ -707,8 +751,13 @@ BOT_ENV_FILE="/etc/govless/bot.env"
 # а systemctl enable/restart молча падал на несуществующем юните → бот не работал.
 _bot_installed() {
     [ -d /opt/govless/govlessctl ] && [ -d /opt/govless/bot ] \
-        && [ -x /opt/govless/venv/bin/python ] \
+        && { [ -x /opt/govless/venv/bin/python ] || [ -L /opt/govless/venv/bin/python ] || [ -d /opt/govless/venv ]; } \
         && systemctl cat govless-bot >/dev/null 2>&1
+}
+
+_bot_venv_healthy() {
+    [ -x /opt/govless/venv/bin/python ] \
+        && /opt/govless/venv/bin/python -c 'import aiohttp, aiogram, aiohttp_socks' >/dev/null 2>&1
 }
 
 _bot_env_get() {  # $1=key -> value on stdout
@@ -771,6 +820,10 @@ bot_set_token() {
     fi
     _bot_env_set BOT_TOKEN "$tok"
     log_success "$(t bot_token_saved)"
+    if _bot_installed && ! _bot_venv_healthy; then
+        log_info "$(t bot_venv_rebuilding)"
+        bot_install_phasea || true
+    fi
     if systemctl restart govless-bot 2>/dev/null; then log_success "$(t bot_restarted)"
     else log_info "$(t bot_reload_note)"; fi
 }
@@ -797,6 +850,9 @@ bot_show_status() {
     tok="$(_bot_env_get BOT_TOKEN)"; ids="$(_bot_env_get ADMIN_IDS)"
     if [ -n "$tok" ]; then echo -e "  ${GREEN}✓${NC} $(t bot_token_current_set)"; else echo -e "  ${YELLOW}—${NC} $(t bot_token_current_empty)"; fi
     if [ -n "$ids" ]; then echo -e "  $(tf bot_admins_current "$ids")"; else echo -e "  ${DIM}$(t bot_admins_none)${NC}"; fi
+    if ! _bot_venv_healthy; then
+        log_warning "$(t bot_venv_broken)"
+    fi
     # In Pro the WebApp is served by nginx (proxying /api/rpc to the daemon), so the
     # standalone webapp-frontend service is intentionally unused; listing it here would
     # show a misleading red ✗. Show it only in Lite (its real home); in Pro show a note.
@@ -818,6 +874,10 @@ bot_show_status() {
 
 bot_restart() {
     if ! _bot_installed; then log_warning "$(t bot_not_installed)"; return 1; fi
+    if ! _bot_venv_healthy; then
+        log_info "$(t bot_venv_rebuilding)"
+        bot_install_phasea || return 1
+    fi
     log_info "$(t bot_restarting)"
     local ok=1 svc
     for svc in govlessctl govless-bot; do systemctl restart "$svc" 2>/dev/null || ok=0; done
@@ -982,7 +1042,7 @@ bot_setup_wizard() {
     # Step 4 — start the bot + final instructions (incl. web menu / Mini App).
     # Если компонент почему-то не развёрнут (например bot.env был создан egress-ом
     # до установки) — ставим его сейчас, иначе enable/restart молча ничего не сделают.
-    if ! _bot_installed; then
+    if ! _bot_installed || ! _bot_venv_healthy; then
         bot_install_phasea || { log_error "$(t bot_phasea_fail)"; return 1; }
     fi
     systemctl enable govless-bot >/dev/null 2>&1
@@ -1069,6 +1129,7 @@ submenu_proxy() {
         echo -e "  ${CYAN}3)${NC} $(t proxy_logs)"
         echo -e "  ${CYAN}4)${NC} $(t proxy_change_mode)"
         echo -e "  ${CYAN}5)${NC} $(t proxy_site_template)"
+        echo -e "  ${CYAN}6)${NC} $(t proxy_tls_version)"
         echo -e "  ${CYAN}0)${NC} $(t back)"
         echo ""
 
@@ -1080,6 +1141,7 @@ submenu_proxy() {
             3) xui_logs 50 ;;
             4) switch_mode_interactive ;;
             5) submenu_site; continue ;;
+            6) submenu_tls_version; continue ;;
             0) return ;;
             *)
                 log_warning "$(t invalid_choice)"
@@ -1087,6 +1149,75 @@ submenu_proxy() {
                 continue
                 ;;
         esac
+        echo -ne "  $(t press_enter_return) "
+        read -r
+    done
+}
+
+# ── Submenu: TLS mode (Pro: 1.2-1.3 default / 1.2 anti-drop / 1.3) ──────
+submenu_tls_version() {
+    while true; do
+        print_header "$(t tls_menu_title)"
+        if [ "$(config_get mode "lite")" != "pro" ]; then
+            log_warning "$(t tls_pro_only)"
+            echo -e "  ${DIM}$(t site_hint_switch_pro)${NC}"
+            echo ""
+            echo -e "  ${CYAN}1)${NC} $(t site_switch_to_pro_now)"
+            echo -e "  ${CYAN}0)${NC} $(t back)"
+            echo ""
+            local lc
+            read -rp "  ▸ " lc || { echo ""; return; }
+            case "$lc" in
+                1) switch_mode_interactive ;;
+                0) return ;;
+                *) log_warning "$(t invalid_choice)"; sleep 1; continue ;;
+            esac
+            echo -ne "  $(t press_enter_return) "; read -r
+            continue
+        fi
+
+        local cur tr_cur m1213=" " m12=" " m13=" " cur_label
+        cur=$(get_active_pro_tls_mode)
+        tr_cur=$(config_get transport "tcp")
+        case "$cur" in
+            1.2)
+                m12="${GREEN}●${NC}"
+                cur_label="$(t tls_short_12)"
+                ;;
+            1.3)
+                m13="${GREEN}●${NC}"
+                [ "$tr_cur" = "tcp" ] && cur_label="$(t tls_short_13)" || cur_label="TLS 1.3"
+                ;;
+            *)
+                m1213="${GREEN}●${NC}"
+                [ "$tr_cur" = "tcp" ] && cur_label="$(t tls_short_12_13)" || cur_label="TLS 1.2–1.3"
+                ;;
+        esac
+
+        echo -e "  $(t tls_current_label) ${CYAN}${BOLD}${cur_label}${NC}"
+        echo -e "  ${DIM}$(t tls_menu_desc)${NC}"
+        echo ""
+        echo -e "  ${CYAN}1)${NC} ${m1213} $(t tls_opt_12_13)"
+        echo -e "  ${CYAN}2)${NC} ${m12} $(t tls_opt_12)"
+        echo -e "  ${CYAN}3)${NC} ${m13} $(t tls_opt_13)"
+        echo -e "  ${CYAN}0)${NC} $(t back)"
+        echo ""
+
+        local pick target=""
+        read -rp "  ▸ " pick || { echo ""; return; }
+        case "$pick" in
+            1) target="1.2-1.3" ;;
+            2) target="1.2" ;;
+            3) target="1.3" ;;
+            0) return ;;
+            *) log_warning "$(t invalid_choice)"; sleep 1; continue ;;
+        esac
+
+        if apply_pro_tls_version "$target"; then
+            echo ""
+            echo -e "  ${YELLOW}$(t tls_sub_refresh_hint)${NC}"
+        fi
+        echo ""
         echo -ne "  $(t press_enter_return) "
         read -r
     done
@@ -1346,9 +1477,9 @@ submenu_about() {
     echo -e "  Engine:     3X-UI + Xray-core"
     echo -e "  Protocol:   VLESS + XTLS-Vision"
     echo -e "  Security:   Reality / TLS"
-    echo -e "  Author:     Honest VPN"
-    echo -e "  GitHub:     github.com/Honest VPN"
-    echo -e "  YouTube:    status.h0nest.men@Honest VPN"
+    echo -e "  Author:     anten-ka"
+    echo -e "  GitHub:     github.com/anten-ka"
+    echo -e "  YouTube:    youtube.com/@anten-ka"
     show_credits
     # Disclaimer (info-only, no gate — operator can re-read anytime)
     show_disclaimer
@@ -1595,6 +1726,12 @@ main() {
         set +e
         maybe_run_migrations
         maybe_sync_version
+        # Heal broken Python venv even when GOVLESS_VERSION did not change (e.g.
+        # Ubuntu 24.04 -> 26.04 upgrade replaced python3.12 with python3.14).
+        if _bot_installed && ! _bot_venv_healthy; then
+            log_info "$(t bot_venv_rebuilding)"
+            bot_install_phasea || log_warning "$(t version_update_phasea_fail)"
+        fi
         maybe_offer_fingerprint_change
         # Templates catalog for the bot / Mini App follows the installer's copy
         sync_templates_catalog

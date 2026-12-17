@@ -30,9 +30,10 @@ never looked) — nothing of this is drawn: the table and xray are those of 3.3.
 
     plan(st, pool_exits)   {"in": in_plan | None, "snat": None (Н4: on a choice only), "legs": [(E, P, local, id)],
                             "xsrc": {id: local}, "gone_src": {id: ip}}       (net.plan → p["mip"], xray render)
-    in_rule(mp)            the rule of gw_pre (right after ``iifname "lo" return``) or None
+    in_rules(mp)           the rules of gw_pre (right after ``iifname "lo" return``) or []
+    in_rule(mp)            "\n".join(in_rules(mp)) or None
     post_rules(mp)         the rules of gw_post before masquerade: SNAT of the legs, then Н4
-    pre6_rules(st)         the rule of gw_pre6 of ``ip6 kaskad6`` (F11) or [] — from the state only, the same text for
+    pre6_rules(st)         the rules of gw_pre6 of ``ip6 kaskad6`` (F11) or [] — from the state only, the same text for
                            the boot file, an apply, the watchdog's repair (gw/net.py, С-1)
 
 What is never touched (§4.2): the addresses, routes and ip rules of the machine, the SSH port, the forwards, port 80,
@@ -63,7 +64,7 @@ SSH_SOCKET_DIR = "/etc/systemd/system/ssh.socket.d"
 SITE_PORT = 443
 BACK = "kaskadctl gw addresses in --all"     # the way back, printed by every refusal and the menu (§3 «Защита доступа» п. 4)
 LEG_CONF = ".kawg%d.conf"               # install.sh: $AWG_DIR/.kawgN.conf (awg setconf; Endpoint = the checked IP)
-MARKERS = ("fib daddr type local meta l4proto . th dport", "snat to ")      # in kaskad.nft: rules of this module
+MARKERS = ('iifname != "kgw-*" ct direction original fib daddr type local', "snat to ")      # in kaskad.nft: rules of this module
 
 
 # ── the state ──────────────────────────────────────────────────────────────
@@ -344,23 +345,36 @@ def in_plan(st, v, env=None):
     return {"want": want, "addrs": sorted(present, key=_ipkey), "gone": gone, "ports": inbound_ports(st, env)}
 
 
-def _port_elem(proto, lo, hi):
-    return "%s . %d" % (proto, lo) if lo == hi else "%s . %d-%d" % (proto, lo, hi)
+def _port_groups(ports):
+    """[(proto, "8443, 20000-20099")] grouped by protocol without ``meta l4proto . th dport`` concatenation
+    (Ubuntu 6.8.0-151 / 7.0.0-44 reject concat sets with port ranges as EOPNOTSUPP)."""
+    grouped = {}
+    for proto, lo, hi in ports:
+        grouped.setdefault(proto, []).append("%d" % lo if lo == hi else "%d-%d" % (lo, hi))
+    order = [p for p in ("tcp", "udp") if p in grouped] + sorted(p for p in grouped if p not in ("tcp", "udp"))
+    return [(p, ", ".join(grouped[p])) for p in order]
 
 
-def in_rule(mp):
-    """The one rule of gw_pre (PLAN §3): packets of the hoster's network (not of a client interface kgw-*) to a port
+def in_rules(mp):
+    """The rules of gw_pre (PLAN §3): packets of the hoster's network (not of a client interface kgw-*) to a port
     of an inbound at an address of this machine other than the chosen ones are dropped — of the connections the other
     side began (``ct direction original``: the new ones and the established alike). The answers to the server's own
     connections are never touched: an outgoing connection of the server (apt, an exit, DNS) whose local port falls into
-    an inbound's range (a hop range of Hysteria2 over the ephemeral ports) gets its answers. None when there is nothing
+    an inbound's range (a hop range of Hysteria2 over the ephemeral ports) gets its answers. [] when there is nothing
     to draw: no list, the machine not known, every chosen address gone (all of them take connections then — never no
     inbound at all), no inbound port."""
     p = (mp or {}).get("in")
     if not p or not p.get("addrs") or not p.get("ports"):
-        return None
-    return ('iifname != "%s" ct direction original fib daddr type local meta l4proto . th dport { %s } '
-            'ip daddr != { %s } drop' % ("kgw-*", ", ".join(_port_elem(*x) for x in p["ports"]), ", ".join(p["addrs"])))
+        return []
+    addrs = ", ".join(p["addrs"])
+    return ['iifname != "%s" ct direction original fib daddr type local %s dport { %s } ip daddr != { %s } drop'
+            % ("kgw-*", proto, plist, addrs) for proto, plist in _port_groups(p["ports"])]
+
+
+def in_rule(mp):
+    """Compat wrapper returning ``None`` or the inbound filter rule(s) joined by newline."""
+    rs = in_rules(mp)
+    return "\n".join(rs) if rs else None
 
 
 def in_locals(st, v=None):
@@ -386,11 +400,9 @@ def pre6_rules(st, env=None):
     ports = inbound_ports(st, env)
     if not ports:
         return []
-    head = ('iifname != "lo" iifname != "%s" ct direction original fib daddr type local meta l4proto . th dport { %s }'
-            % ("kgw-*", ", ".join(_port_elem(*x) for x in ports)))
-    if want:
-        return [head + " ip6 daddr != { %s } drop" % ", ".join(sorted(want, key=_ip6key))]
-    return [head + " drop"]
+    head = 'iifname != "lo" iifname != "%s" ct direction original fib daddr type local ' % "kgw-*"
+    tail = (" ip6 daddr != { %s } drop" % ", ".join(sorted(want, key=_ip6key))) if want else " drop"
+    return [head + "%s dport { %s }%s" % (proto, plist, tail) for proto, plist in _port_groups(ports)]
 
 
 # ── Ш4: the address an exit is reached from ────────────────────────────────

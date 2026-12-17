@@ -2,7 +2,7 @@
 
 Cloudflare WARP и WARP+ для **3X-UI** и **AmneziaWG** на Linux VPS.
 
-Канал: [YouTube @Honest_vpn_8_bot](https://status.h0nest.men/@Honest_vpn_8_bot).
+Канал: [YouTube @antenkaru](https://www.youtube.com/@antenkaru).
 
 ## Главное меню
 
@@ -61,8 +61,8 @@ Cloudflare WARP и WARP+ для **3X-UI** и **AmneziaWG** на Linux VPS.
 
 Требуется root, Bash ≥4, Debian/Ubuntu и доступ к Cloudflare. Для 3X-UI используется официальный клиент Cloudflare; для AmneziaWG — запущенные Docker-контейнеры `amnezia-awg`, `amnezia-awg2` и т. п. Для WARP в каждый AWG-контейнер ставятся стандартные `wg` и `wg-quick` из пакетов Alpine; если основной репозиторий недоступен, пакеты берутся с зеркал, подпись проверяется.
 
-Команда установки и доступ к закрытому репозиторию предоставляются в Honest VPN:
-[подписка и доступ](https://t.me/Honest_vpn_8_bot).
+Команда установки и доступ к закрытому репозиторию предоставляются в anten-ka club:
+[подписка и доступ](https://boosty.to/anten-ka/purchase/3134076?ssource=DIRECT&share=subscription_link).
 
 Скачивайте скрипт **в файл**, затем запускайте. Не используйте `bash <(curl …)` для обновления установленной команды. После установки:
 

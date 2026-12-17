@@ -489,7 +489,7 @@ ARC.key = (x, b) => {
     if (el < 900) o.push({ s: [[' ' + SPIN[Math.floor(x.now / 100) % 10] + ' ', 'cursor'], [t('проверяю 6 репозиториев…', 'checking 6 repositories…'), 'muted']] });
     else if (x.probs) {
       o.push({ s: [[' ! ', 'warn'], [t('открывает 5 из 6', 'opens 5 of 6'), 'text']] }, { s: [['   goAmnezia pro — ' + t('нет доступа', 'no access'), 'warn']] }, { s: [] });
-      wrap(t('Возьмите свежий ключ в «Honest VPN», ветка «goinstall», и введите его пунктом 2.', 'Get a fresh key in “Honest VPN”, topic “goinstall”, and enter it via item 2.'), W - 4).forEach(l => o.push({ s: [['   ' + l, 'muted']] }));
+      wrap(t('Возьмите свежий ключ в «anten-ka club», ветка «goinstall», и введите его пунктом 2.', 'Get a fresh key in “anten-ka club”, topic “goinstall”, and enter it via item 2.'), W - 4).forEach(l => o.push({ s: [['   ' + l, 'muted']] }));
     } else o.push({ s: [[' ✓ ', 'ok'], [t('открывает 6 из 6', 'opens 6 of 6'), 'text']] }, { s: [['   ' + t('проверен в ', 'checked at ') + (chk ? '14:07' : x.sved), 'muted']] });
     return o;
   } };
@@ -1005,7 +1005,7 @@ SCR.key = x => {
   if (el < 900) body.push(r([['  ' + SPIN[Math.floor(x.now / 100) % 10] + ' ', 'cursor'], [t('проверяю доступ к 6 репозиториям…', 'checking access to 6 repositories…'), 'muted']]));
   else if (x.probs) {
     body.push(r([['  ! ', 'warn'], [t('открывает 5 из 6: goAmnezia pro — нет доступа', 'opens 5 of 6: goAmnezia pro — no access'), 'text']]));
-    wrap(t('Возьмите свежий ключ в «Honest VPN», ветка «goinstall», и введите его пунктом 2.', 'Get a fresh key in “Honest VPN”, topic “goinstall”, and enter it via item 2.'), x.C - 6).forEach(l => body.push(r([['    ' + l, 'muted']])));
+    wrap(t('Возьмите свежий ключ в «anten-ka club», ветка «goinstall», и введите его пунктом 2.', 'Get a fresh key in “anten-ka club”, topic “goinstall”, and enter it via item 2.'), x.C - 6).forEach(l => body.push(r([['    ' + l, 'muted']])));
   } else body.push(r([['  ✓ ', 'ok'], [t('открывает 6 из 6 · проверен в ', 'opens 6 of 6 · checked at ') + (chk ? '14:07' : x.sved), 'text']]));
   body.push(r([]));
   const items = [{ key: '1', label: t('Проверить ключ', 'Check the key'), act: () => x.A.checkKey() }, { key: '2', label: t('Ввести новый ключ', 'Enter a new key'), act: () => x.A.go('keyinput') }, { key: '3', label: t('Удалить ключ', 'Forget the key'), note: 'goinstall --key forget', act: () => x.A.root('nokey') }, BACK(x)];
@@ -1026,8 +1026,8 @@ SCR.keyinput = x => {
 };
 SCR.nokey = x => {
   const C = x.C;
-  const txt = t('Ключ на чтение выдаётся подписчикам в закрытой группе «Honest VPN», в ветке «goinstall». Подписка: boosty.to/anten-ka',
-    'A read key is given to subscribers in the private “Honest VPN” group, topic “goinstall”. Subscription: boosty.to/anten-ka');
+  const txt = t('Ключ на чтение выдаётся подписчикам в закрытой группе «anten-ka club», в ветке «goinstall». Подписка: boosty.to/anten-ka',
+    'A read key is given to subscribers in the private “anten-ka club” group, topic “goinstall”. Subscription: boosty.to/anten-ka');
   const inner = [[[t('Репозитории продуктов закрытые: без ключа не скачивается ни один.', 'Product repositories are private: nothing downloads without a key.'), 'text']], []];
   wrap(txt, C - 6).forEach(l => inner.push([[l, 'muted']]));
   const inW = inner.map(l => l.length ? [[' ', 'text'], ...l] : l);

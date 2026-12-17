@@ -85,6 +85,7 @@ async def cmd_help(message: Message) -> None:
         "/addclient name [traffic_gb] [days] — add a VPN client\n"
         "/setlimit client traffic_gb — set traffic limit\n"
         "/setexpiry client days — set expiry from today\n"
+        "/tls — TLS mode (Pro: 1.2–1.3 / 1.2 / 1.3)\n"
         "/site [word] — cover site template (Pro): status or search\n"
         "/siteurl &lt;https url&gt; — deploy a custom site template from a git repo\n"
         "/help — this message\n"

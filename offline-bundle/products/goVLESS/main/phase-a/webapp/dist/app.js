@@ -63,6 +63,7 @@ const TG_LANG = (() => {
   } catch (e) {}
   return TG && TG.initDataUnsafe && TG.initDataUnsafe.user && TG.initDataUnsafe.user.language_code === "en" ? "en" : "ru";
 })();
+const LONG_RPC_METHODS = new Set(["backup.create", "backup.restore", "repair.run", "panel.creds_rotate", "cert.force_renew"]);
 let rpcSeq = 0;
 async function rpc(method, params) {
   rpcSeq += 1;
@@ -74,13 +75,13 @@ async function rpc(method, params) {
     caller: "webapp",
     initData: INIT_DATA
   };
-  // Abort a hung request after ~15s so callers reject instead of spinning forever.
+  const timeoutMs = LONG_RPC_METHODS.has(method) ? 190000 : 25000;
   const ctrl = new AbortController();
   const timer = setTimeout(() => {
     try {
       ctrl.abort();
     } catch (e) {}
-  }, 15000);
+  }, timeoutMs);
   try {
     const resp = await fetch("/api/rpc", {
       method: "POST",
@@ -96,6 +97,13 @@ async function rpc(method, params) {
       const e = new Error(friendly);
       e.code = j.error.code;
       e.detail = j.error.data;
+      throw e;
+    }
+    if (!resp.ok) {
+      const code = resp.status >= 500 ? 503 : resp.status;
+      const friendly = code === 503 ? STR[TG_LANG] && STR[TG_LANG].server_down || "HTTP " + resp.status : "HTTP " + resp.status;
+      const e = new Error(friendly);
+      e.code = code;
       throw e;
     }
     return j.result;
@@ -359,7 +367,21 @@ const STR = {
     created_fmt: "Создан: {n} ({s})",
     expiry_until: "до",
     count_active: "активных",
-    disable_inbound_fmt: "Отключить inbound {id}? Активные сессии разорвутся."
+    disable_inbound_fmt: "Отключить inbound {id}? Активные сессии разорвутся.",
+    tls_title: "Режим TLS (Pro)",
+    tls_current: "Активный режим",
+    tls_pro_only: "Переключение версии TLS доступно только в режиме Pro (свой домен + сертификат). В режиме Lite протокол Reality всегда работает поверх TLS 1.3.",
+    tls_12_13_title: "TLS 1.2–1.3 + Vision (по умолчанию)",
+    tls_12_13_desc: "Максимум маскировки и скорости из коробки (min 1.2 · max 1.3 · XTLS Vision на TCP).",
+    tls_12_title: "Только TLS 1.2 (при обрывах у провайдера)",
+    tls_12_desc: "Ставит min 1.2 · max 1.2 и аккуратно убирает Vision на TCP (и возвращает при переключении назад).",
+    tls_13_title: "Только TLS 1.3 + Vision",
+    tls_13_desc: "Строго TLS 1.3 (min 1.3 · max 1.3 · XTLS Vision на TCP).",
+    tls_sub_hint: "У пользователей по подписке конфиг обновляется одной кнопкой «Обновить подписку» в приложении. Прямые ключи vless:// при смене Vision можно скопировать заново в разделе «Клиенты».",
+    tls_switched_fmt: "Режим TLS переключён: {v}",
+    tls_vision_on: "Vision включён",
+    tls_vision_off: "Без Vision",
+    tls_active_badge: "Выбрано"
   },
   en: {
     site_changed_sub: "The cover-site template was replaced",
@@ -608,7 +630,21 @@ const STR = {
     public: "Public",
     rotating: "Rotating…",
     keys_tile: "Keys",
-    lang_section: "Interface language"
+    lang_section: "Interface language",
+    tls_title: "TLS mode (Pro)",
+    tls_current: "Active mode",
+    tls_pro_only: "TLS version switching is available in Pro mode only (own domain + TLS certificate). In Lite mode, Reality requires TLS 1.3 by protocol design.",
+    tls_12_13_title: "TLS 1.2–1.3 + Vision (default)",
+    tls_12_13_desc: "Maximum stealth and speed out of the box (min 1.2 · max 1.3 · XTLS Vision on TCP).",
+    tls_12_title: "TLS 1.2 only (for ISP TLS 1.3 drops)",
+    tls_12_desc: "Sets min 1.2 · max 1.2 and cleanly removes TCP Vision (restored automatically when switched back).",
+    tls_13_title: "TLS 1.3 only + Vision",
+    tls_13_desc: "Strict TLS 1.3 only (min 1.3 · max 1.3 · XTLS Vision on TCP).",
+    tls_sub_hint: "Subscription users get the updated config in one tap (“Update subscription” in their app). Re-copy direct vless:// links in Clients if Vision changed.",
+    tls_switched_fmt: "TLS mode switched: {v}",
+    tls_vision_on: "Vision active",
+    tls_vision_off: "Vision off",
+    tls_active_badge: "Active"
   }
 };
 
@@ -1447,7 +1483,7 @@ function HomeScreen({
       gridTemplateColumns: "1fr 1fr",
       gap: 10
     }
-  }, [["Inbounds", "#/inbounds"], [L.site_template, "#/site"], [L.system, "#/system"], [L.panel_access, "#/panel"], [L.repair, "#/repair"], [L.backups, "#/backup"], [L.notifications, "#/notifications"], [L.admins, "#/admins"], [L.settings, "#/settings"], [L.about, "#/about"], [L.disclaimer, "#/disclaimer"]].map(([label, h]) => /*#__PURE__*/React.createElement("button", {
+  }, [["Inbounds", "#/inbounds"], [L.tls_title, "#/tls"], [L.site_template, "#/site"], [L.system, "#/system"], [L.panel_access, "#/panel"], [L.repair, "#/repair"], [L.backups, "#/backup"], [L.notifications, "#/notifications"], [L.admins, "#/admins"], [L.settings, "#/settings"], [L.about, "#/about"], [L.disclaimer, "#/disclaimer"]].map(([label, h]) => /*#__PURE__*/React.createElement("button", {
     key: h,
     onClick: () => navigate(h),
     style: {
@@ -2498,7 +2534,7 @@ function SystemScreenReal({
       margin: "0 0 10px",
       color: T.ink
     }
-  }, L.services), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.xui_active), "x-ui"), s.xui_active ? "active" : "inactive"), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.xray_active), "xray"), s.xray_active ? "active" : "inactive"), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.nginx_active), "nginx"), s.nginx_active ? "active" : s.mode === "lite" ? "inactive (Lite)" : "inactive"), row(L.mode, s.mode || "—"), row(L.transport, s.transport || "—")), /*#__PURE__*/React.createElement("div", {
+  }, L.services), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.xui_active), "x-ui"), s.xui_active ? "active" : "inactive"), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.xray_active), "xray"), s.xray_active ? "active" : "inactive"), row(/*#__PURE__*/React.createElement(React.Fragment, null, dot(s.nginx_active), "nginx"), s.nginx_active ? "active" : s.mode === "lite" ? "inactive (Lite)" : "inactive"), row(L.mode, s.mode || "—"), row(L.transport, s.transport || "—"), s.mode === "pro" && s.tls_version && row(L.tls_title, s.tls_version)), /*#__PURE__*/React.createElement("div", {
     style: {
       background: T.card,
       border: `1px solid ${T.border}`,
@@ -3848,8 +3884,8 @@ function EditFieldModal({
   const [busy, setBusy] = useState(false);
   const submit = async () => {
     setBusy(true);
+    const fields = {};
     try {
-      const fields = {};
       if (kind === "name") {
         if (!val.trim() || !/^[A-Za-z0-9_.\-]{1,32}$/.test(val.trim())) {
           toast(L.name_rules, "err");
@@ -3881,13 +3917,7 @@ function EditFieldModal({
         try {
           await rpc("client.update", {
             uuid: client.uuid,
-            fields: kind === "name" ? {
-              name: val.trim()
-            } : kind === "limit" ? {
-              traffic_limit: val ? Math.floor(parseFloat(val) * 1024 * 1024 * 1024) : 0
-            } : {
-              expiry_ts: val ? Math.floor(new Date(val).getTime() / 1000) : 0
-            },
+            fields: fields,
             confirm: e.detail.confirm,
             confirm_token: e.detail.confirm_token
           });
@@ -5426,6 +5456,182 @@ function SiteTemplateScreen({
     }
   }, "\u21BB ", L.site_restore)))))))));
 }
+function TlsModeScreen({
+  T,
+  L,
+  themePref,
+  onThemeClick,
+  navigate
+}) {
+  const [info, setInfo] = useState(null);
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState("");
+  const load = async () => {
+    try {
+      setInfo(await rpc("tls.get", {}));
+    } catch (e) {
+      if (e.code === 401) setErr(e);else setInfo({
+        available: false,
+        error: e.message
+      });
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const pick = async v => {
+    if (busy || info && info.tls_version === v) return;
+    haptic();
+    setBusy(v);
+    try {
+      const next = await rpc("tls.set", {
+        tls_version: v
+      });
+      setInfo(next);
+      toast(L.tls_switched_fmt.replace("{v}", v), "ok");
+    } catch (e) {
+      toast(L.err + e.message, "err");
+    }
+    setBusy("");
+  };
+  if (err) return /*#__PURE__*/React.createElement(ErrorPane, {
+    T: T,
+    L: L,
+    error: err,
+    onBack: () => navigate("#/"),
+    themePref: themePref,
+    onThemeClick: onThemeClick
+  });
+  if (!info) return /*#__PURE__*/React.createElement(LoadingPane, {
+    T: T,
+    L: L,
+    onBack: () => navigate("#/"),
+    themePref: themePref,
+    onThemeClick: onThemeClick
+  });
+  const card = {
+    background: T.card,
+    border: `1px solid ${T.border}`,
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 12,
+    boxShadow: T.shadow
+  };
+  const opts = [["1.2-1.3", L.tls_12_13_title, L.tls_12_13_desc], ["1.2", L.tls_12_title, L.tls_12_desc], ["1.3", L.tls_13_title, L.tls_13_desc]];
+  const cur = info.tls_version || "1.2-1.3";
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      height: "100%",
+      background: T.bg,
+      color: T.ink,
+      fontFamily: T.font
+    }
+  }, /*#__PURE__*/React.createElement(Header, {
+    T: T,
+    L: L,
+    title: L.tls_title,
+    sub: info.domain || info.mode || "lite",
+    onBack: () => navigate("#/"),
+    themePref: themePref,
+    onThemeClick: onThemeClick
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      overflowY: "auto",
+      padding: "14px 14px 32px"
+    }
+  }, !info.available ? /*#__PURE__*/React.createElement("div", {
+    style: card
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 13,
+      color: T.ink2,
+      lineHeight: 1.5
+    }
+  }, info.mode === "pro" && !info.error ? L.inbound_not_found : L.tls_pro_only), info.error && /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: T.danger,
+      marginTop: 8
+    }
+  }, info.error)) : /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    style: card
+  }, /*#__PURE__*/React.createElement("h3", {
+    style: {
+      fontSize: 14,
+      margin: "0 0 8px",
+      color: T.ink
+    }
+  }, L.tls_current), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      flexWrap: "wrap"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 16,
+      fontWeight: 700,
+      fontFamily: T.mono,
+      color: T.ink
+    }
+  }, "TLS ", cur), /*#__PURE__*/React.createElement(Pill, {
+    T: T,
+    kind: info.vision ? "ok" : "warn"
+  }, info.vision ? L.tls_vision_on : L.tls_vision_off)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 12,
+      color: T.ink3,
+      marginTop: 8,
+      lineHeight: 1.45
+    }
+  }, L.tls_sub_hint)), opts.map(([val, title, desc]) => {
+    const active = cur === val;
+    return /*#__PURE__*/React.createElement("div", {
+      key: val,
+      style: {
+        ...card,
+        borderColor: active ? T.accent : T.border
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+        marginBottom: 6
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 14,
+        fontWeight: 700,
+        color: T.ink
+      }
+    }, title), active && /*#__PURE__*/React.createElement(Pill, {
+      T: T,
+      kind: "ok"
+    }, L.tls_active_badge)), /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 12.5,
+        color: T.ink2,
+        lineHeight: 1.45,
+        marginBottom: 10
+      }
+    }, desc), /*#__PURE__*/React.createElement("button", {
+      disabled: active || !!busy,
+      onClick: () => pick(val),
+      style: {
+        ...btn(T, active ? "secondary" : "ok"),
+        width: "100%",
+        opacity: active || !!busy ? 0.65 : 1
+      }
+    }, busy === val ? L.saving : active ? L.tls_active_badge : L.btn_apply));
+  }))));
+}
 function App() {
   const {
     pref,
@@ -5536,6 +5742,14 @@ function App() {
     });
   } else if (hash.startsWith("#/panel")) {
     screen = /*#__PURE__*/React.createElement(PanelAccessScreen, {
+      T: T,
+      L: L,
+      themePref: pref,
+      onThemeClick: onThemeClick,
+      navigate: navigate
+    });
+  } else if (hash.startsWith("#/tls")) {
+    screen = /*#__PURE__*/React.createElement(TlsModeScreen, {
       T: T,
       L: L,
       themePref: pref,

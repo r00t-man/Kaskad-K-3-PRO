@@ -76,7 +76,7 @@ as they are; the others close leaks and isolate clients (``rules()``, the notes 
         ip saddr @gw_nets tcp flags syn tcp option maxseg size set rt mtu                             V
         iifname "kgw-awg2" tcp flags syn tcp option maxseg size > 1176 tcp option maxseg size set 1176
         oifname "kgw-awg2" ...   (each WireGuard/AmneziaWG inbound and each leg kawgN: its MTU − 40, gw/mtu.py)
-        iifname "kawg*" iifname != "kawg1" ... > 1192 ... set 1192 }   a leg the plan does not know yet
+        iifname "kawg*" iifname != { "kawg1", ... } ... > 1192 ... set 1192 }   a leg the plan does not know yet
     chain gw_out { type filter hook output priority -4; policy accept;
         meta mark and 0xffffff00 == 0x100 oifname != "kawg*" drop
         meta skuid 990 ip daddr 127.0.0.0/8 ct direction original meta l4proto { tcp, udp } th dport != 53 drop
@@ -227,7 +227,7 @@ from ..errors import KaskadError
 from ..i18n import tr, trn
 from ..rules import apply as rules_apply
 from . import mtu as gwmtu
-from . import addr, exits, model, ruguard, v6net
+from . import addr, exits, model, proxy_exit, ruguard, v6net
 from . import sys as gsys
 
 CHAINS = ("gw_pre", "gw_fwd", "gw_out", "gw_post", "gw_dns")          # F2: gw_dns — dns_dnat_rules
@@ -248,7 +248,7 @@ DNSRU_SPEC = "type inet_service;"
 LIVE = "gw_live"
 PRIV = "gw_priv"
 RU_FORMS = ("concat", "plain")
-RU_FORM = "concat"                  # the stand (module notes): concat keeps dnsmasq's add element at 5 ms
+RU_FORM = "plain"                   # Ubuntu 6.8.0-151 / 7.0.0-44 reject concat+interval sets (nft_set_pipapo)
 RU_SPECS = {"concat": "type ipv4_addr . inet_proto; flags interval;",
             "plain": "type ipv4_addr; flags interval; auto-merge;"}
 RU_TYPES = {"concat": ["ipv4_addr", "inet_proto"], "plain": "ipv4_addr"}       # as ``nft -j`` prints them
@@ -369,6 +369,9 @@ def plan(st, runner=None, ctx=None, decision=None, ports=True):
     if any(t["mark"] == exits.MARK_SPREAD for t in tg.values()):
         p["spread"] = spread_marks(st, dec, pool_exits)
     from . import dns as dnsd
+    from . import vpn_dns
+    if vpn_dns.wanted(st):
+        p["vpn_tls"] = True
     want = dnsd.ru_wanted(st)
     if want:                                            # 3.3.7.25: the gate gw_dnsru — only while kaskad-gw-dnsru runs
         p["dnsru"] = dnsd.live_ru(bool(v6net.on(st) and v6net.conf(st)["dns6"]))
@@ -379,11 +382,18 @@ def plan(st, runner=None, ctx=None, decision=None, ports=True):
         got = _xray_ports(st, pool_exits, dec)
         if got is not None:
             p["xray_ports"] = got
+    if any(proxy_exit.udp_probe(e) for e in pool_exits):
+        p["proxy_udp"] = True
     p["mip"] = mip_plan(st, pool_exits)
     # U-1: the fence of xray leaves its exits on private addresses; REV-26 U1-a: names too, looked up on a full draw
     # only (``ports``) — the map update of a tick never waits for the resolver
     p["xkeep"] = xray_private_servers(pool_exits, resolve=ports and p["uid"] is not None)
     p["xkeep6"] = xray_private_servers6(pool_exits, own6(st))      # REV-26 U1-b: ULA literals of xray exits
+    prio4 = rules_apply.nft_priority_sets_and_rules(st, "ip", decision=dec, leases=leases)
+    if prio4["customized"]:
+        p["prio4"] = prio4
+        p["prio_dec"] = dec
+        p["prio_leases"] = leases
     if ctx is not None:
         ctx["gw_plan"] = p
     return p
@@ -408,7 +418,7 @@ def xray_private_servers(pool_exits, resolve=False):
     of the node's resolver now (bounded: ``XKEEP_RESOLVE_S`` a name, ``XKEEP_BUDGET_S`` all). A name that does not
     resolve keeps nothing open (the fence as before) and is said once in the journal. The rebinding risk of a kept
     answer is limited to the names put into the pool; the devices' networks stay closed (their rule has no keep)."""
-    out, names = set(), set()
+    out, names, abroad = set(), set(), set()
     for e in pool_exits or ():
         if not exits.is_xray(e):
             continue
@@ -418,16 +428,19 @@ def xray_private_servers(pool_exits, resolve=False):
             ip = ipaddress.ip_address(host.strip("[]"))
         except ValueError:
             if resolve and _HOSTNAME.match(host):
-                names.add(host.rstrip(".").lower())
+                nm = host.rstrip(".").lower()
+                names.add(nm)
+                if exits.role_of(e) == "abroad" and e.get("proto") != exits.TT_PROTO:
+                    abroad.add(nm)
             continue
         if ip.version == 4 and _private4(ip):
             out.add(str(ip))
     if names:
-        out.update(_resolve_private(sorted(names)))
+        out.update(_resolve_private(sorted(names), v6_ok=abroad))
     return sorted(out, key=_ip_sort)
 
 
-def _resolve_private(names):
+def _resolve_private(names, v6_ok=None):
     from . import trace
     end = time.monotonic() + XKEEP_BUDGET_S
     got = set()
@@ -438,6 +451,11 @@ def _resolve_private(names):
         left = end - now
         ips = trace.resolve(name, timeout=min(XKEEP_RESOLVE_S, left))[0] if left > 0 else []
         if not ips:
+            rem = end - time.monotonic()
+            if rem > 0 and (v6_ok is None or name in v6_ok) \
+                    and exits.server_family(name, timeout=min(XKEEP_RESOLVE_S, rem)) == 6:
+                _XKEEP_FAIL.pop(name, None)
+                continue
             _XKEEP_FAIL[name] = now + XKEEP_FAIL_TTL
             if name not in _XKEEP_TOLD:
                 _XKEEP_TOLD.add(name)
@@ -1017,14 +1035,58 @@ def dns_dnat_rules(st, p=None):
     p = p or {}
     ip = addr.dns_ip(st)
     dst = dns_match(st)                                # TORRENT-1: any :53 of a client while the switch is on
-    out = ["ip saddr @gw_nets %smeta l4proto { tcp, udp } th dport %d meta mark set ip saddr map @%s"
-           % (dst, DNS_PORT, MAP)]
+    from . import vpn_dns
+    out = []
+    if vpn_dns.wanted(st):
+        for proto in vpn_dns.PORTS:
+            out.extend(_encrypted_route(st, p, proto))
+    out.append("ip saddr @gw_nets %smeta l4proto { tcp, udp } th dport %d meta mark set ip saddr map @%s"
+               % (dst, DNS_PORT, MAP))
     out += v6net.dns_rules(st, p)                      # V6T (Р-6): gw_aaaa to the dnsmasq with AAAA, ahead of the rest
     out += ["ip saddr @gw_nets %smeta mark %s %s dport %d meta mark set 0x0 dnat to %s:%d"
             % (dst, _hex(exits.MARK_DIRECT), proto, DNS_PORT, ip, dns.PORT_DIRECT) for proto in ("udp", "tcp")]
     out += dnsru_rules(st, p, dns.PORT_RU)
     out += ["ip saddr @gw_nets %s%s dport %d meta mark set 0x0 dnat to %s:%d"
             % (dst, proto, DNS_PORT, ip, dns.PORT) for proto in ("udp", "tcp")]
+    return out
+
+
+def _encrypted_route(st, p, proto=None):
+    """Same backend priority as port 53, only for the internal IP. In gw_dns
+    select the backend for new connections. In gw_pre (proto=None) also
+    recheck established connections: DNAT alone pins the old route until
+    TCP closes, even after revoking direct DNS or closing the RU gate.
+    """
+    from . import dns, vpn_dns
+    ip = addr.dns_ip(st)
+    if proto is None:
+        match = "ip daddr %s tcp dport { 443, 853 } ct status dnat " % ip
+    else:
+        match = "ip saddr @%s ip daddr %s tcp dport %d " % (LIVE, ip, proto)
+    direct = "meta mark %s " % _hex(exits.MARK_DIRECT)
+    out = [match + "meta mark set 0x0 meta mark set ip saddr map @%s" % MAP]
+
+    def target(where, backend):
+        if proto is None:
+            ports = ", ".join(str(vpn_dns.port(t, backend)) for t in vpn_dns.PORTS)
+            out.append(match + where + "ct reply proto-src != { %s } drop" % ports)
+            out.append(match + where + "meta mark set 0x0 return")
+        else:
+            out.append(match + where + "meta mark set 0x0 dnat to %s:%d" % (ip, vpn_dns.port(proto, backend)))
+
+    def group(scope, normal, plain, ru):
+        target(scope + direct, plain)
+        if "dnsru" in p:
+            gate = scope + "tcp dport @%s " % DNSRU
+            target(gate + "ip saddr @%s " % RD, ru)
+            if p.get("rx") is not None:
+                out.append(match + gate + "meta mark set ip saddr map @%s" % RX)
+                target(gate + direct, ru)
+        target(scope, normal)
+
+    if v6net.on(st) and v6net.conf(st)["dns6"]:
+        group("ip saddr @%s " % v6net.AAAA, dns.PORT6, dns.PORT_DIRECT6, dns.PORT_RU6)
+    group("", dns.PORT, dns.PORT_DIRECT, dns.PORT_RU)
     return out
 
 
@@ -1040,20 +1102,29 @@ def dnsru_rules(st, p, port, scope=""):
     if "dnsru" not in (p or {}):
         return []
     ip = addr.dns_ip(st)
+    from . import vpn_dns
     dst = dns_match(st)
+    # gw_dnsru also holds 443/853 with private TLS. Never take other HTTPS traffic.
+    def guarded(proto):
+        return proto + " dport 53 " + proto if vpn_dns.wanted(st) else proto
+
     who = scope or "ip saddr @gw_nets "
-    out = ["%sip saddr @%s %s%s dport @%s meta mark set 0x0 dnat to %s:%d" % (scope, RD, dst, proto, DNSRU, ip, port)
+    out = ["%sip saddr @%s %s%s dport @%s meta mark set 0x0 dnat to %s:%d" % (scope, RD, dst, guarded(proto), DNSRU, ip, port)
            for proto in ("udp", "tcp")]
     if p.get("rx") is not None:
-        out.append("%s%smeta l4proto { tcp, udp } th dport @%s meta mark set ip saddr map @%s" % (who, dst, DNSRU, RX))
+        out.append("%s%smeta l4proto { tcp, udp } %s dport @%s meta mark set ip saddr map @%s"
+                   % (who, dst, guarded("th"), DNSRU, RX))
         out += ["%s%smeta mark %s %s dport @%s meta mark set 0x0 dnat to %s:%d"
-                % (who, dst, _hex(exits.MARK_DIRECT), proto, DNSRU, ip, port) for proto in ("udp", "tcp")]
+                % (who, dst, _hex(exits.MARK_DIRECT), guarded(proto), DNSRU, ip, port) for proto in ("udp", "tcp")]
     return out
 
 
 def dnsru_elems(p):
-    """The elements of gw_dnsru the plan wants: ["53"] while kaskad-gw-dnsru runs, else []."""
-    return [str(DNS_PORT)] if (p or {}).get("dnsru") else []
+    """Keep the ordinary and optional TLS transports behind the same live gate."""
+    if not (p or {}).get("dnsru"):
+        return []
+    from . import vpn_dns
+    return [str(DNS_PORT)] + ([str(port) for port in vpn_dns.PORTS] if p.get("vpn_tls") else [])
 
 
 def _dnsru_refill(T, elems):
@@ -1065,10 +1136,23 @@ def _dnsru_refill(T, elems):
 
 def dns_match(st):
     """Which DNS of a client the gateway takes (gw_pre returns it before the route marks, gw_dns DNATs it to dnsmasq):
-    ``ip daddr <its own address> `` — or, while «Торрент-трекеры и раздачи» is on (TORRENT-1, rules.apply), ANY address
-    (""): a device with a DNS of its own (8.8.8.8, the provider's) is answered by the dnsmasq of the gateway all the
-    same — the list is not bypassed. The answer comes back from the address it asked (conntrack undoes the DNAT)."""
-    return "" if rules_apply.torrent_on(st) else "ip daddr %s " % addr.dns_ip(st)
+    ``ip daddr <its own address> `` — or, while «Торрент-трекеры и раздачи» or public DoH/DoT blocking is on
+    (TORRENT-1 / 2A, rules.apply), ANY address (""): a device with a DNS of its own (8.8.8.8, the provider's) is
+    answered by the dnsmasq of the gateway all the same — the list is not bypassed. The answer comes back from the
+    address it asked (conntrack undoes the DNAT)."""
+    return "" if (rules_apply.torrent_on(st) or rules_apply.doh_block_on(st)) else "ip daddr %s " % addr.dns_ip(st)
+
+
+def _prio4_of(st, p=None):
+    pr = (p or {}).get("prio4")
+    if isinstance(pr, dict):
+        return pr
+    return rules_apply.nft_priority_sets_and_rules(st, "ip", decision=(p or {}).get("prio_dec"),
+                                                   leases=(p or {}).get("prio_leases") or ())
+
+
+def _is_prio4_set(name):
+    return name in ("gw_block_cidr4", "gw_ru_custom4", "gw_ru_cdns4") or str(name).startswith("gw_pr4_")
 
 
 SPREAD_GUARD_PRE = "meta mark %s meta mark set %s" % (_hex(MARK_SPREAD), _hex(exits.MARK_BLOCK))
@@ -1095,7 +1179,14 @@ def root_only_rules(p):
     """gw_out (§5.2, С3; §2.9, П5): the node's own inbounds of xray — the API (no password), the metrics, the pool
     inbound, ``probe-<id>`` — and the API of the bot's xray (10851) open for root only: the ports of the set gw_xports
     (``xports_of``: exactly those of the config, REV-s1-t5 З3 — one rule, its set refilled with the pool)."""
-    return ["ip daddr %s tcp dport @%s meta skuid != 0 reject" % (TPROXY_ADDR, XPORTS)]
+    out = ["ip daddr %s tcp dport @%s meta skuid != 0 reject" % (TPROXY_ADDR, XPORTS)]
+    if (p or {}).get("proxy_udp"):
+        from . import xray
+        lo = xray.PROBE_PORT_BASE + 1
+        hi = xray.PROBE_PORT_BASE + exits.MAX_VLESS_INDEX
+        out.append("ip daddr %s udp dport %d-%d udp dport @%s meta skuid != 0 reject"
+                   % (TPROXY_ADDR, lo, hi, XPORTS))
+    return out
 
 
 def _dns_own_ports(st, p):
@@ -1123,9 +1214,13 @@ def rules(st, p=None, spoof=None):
     pre = ["ct direction reply ct mark %s 0xffff != 0x0 meta mark set meta mark %s %s"
            % (nft.AND, nft.OR, _hex(REPLY_MARK)),
            'iifname "lo" return']
-    in_rule = mip.in_rule(p.get("mip"))                # Ш3: the inbounds only on the chosen addresses (PLAN §3)
-    if in_rule:
-        pre.append(in_rule)
+    from . import vpn_dns
+    if vpn_dns.wanted(st):
+        # Never let a client choose a backend or reach a listener on a LAN/WAN
+        # interface. Only after this hook can gw_dns translate 443 and 853.
+        hidden = vpn_dns.hidden_ports()
+        pre.append("ip daddr %s tcp dport { %s } drop" % (dns, ", ".join(map(str, hidden))))
+    pre.extend(mip.in_rules(p.get("mip")))             # Ш3: the inbounds only on the chosen addresses (PLAN §3)
     pre += ['iifname "%s" ip saddr != @gw_nets drop' % C,
            'iifname "%s" fib saddr . iif oif missing drop' % C]
     pre += spoof_rules(st) if spoof is None else list(spoof)
@@ -1141,12 +1236,17 @@ def rules(st, p=None, spoof=None):
             % (dns, ", ".join(str(x) for x in _dns_own_ports(st, p))),   # V6T: 5374, 5384; 3.3.7.25: 5394 (5395)
             "ip saddr != @%s drop" % LIVE,
             "ip saddr @%s fib daddr type local drop" % RUONLY,       # Б1: only Russia — no services of the node
-            "fib daddr type local meta mark set %s ct mark set ct mark %s %s return" % (N, nft.OR, N),
+           ]
+    if vpn_dns.wanted(st):
+        pre.extend(_encrypted_route(st, p))
+        pre.append("ip daddr %s tcp dport { 443, 853 } ct mark set ct mark %s %s return" % (dns, nft.OR, K))
+    pre += ["fib daddr type local meta mark set %s ct mark set ct mark %s %s return" % (N, nft.OR, N),
             "ip daddr @gw_nets return"]
     bt = rules_apply.torrent_on(st)
     if bt:                                             # TORRENT-1: before the marks and TPROXY — every path of the kernel
         pre += rules_apply.nft_bt_rules() + rules_apply.nft_dns_guard("ip")
         pre += rules_apply.nft_tracker_ip_rules("ip")  # TORRENT-2: the trackers of the downloaded list by address
+    pre += rules_apply.nft_doh_only_rules(st, "ip")
     pre += ["ct state established,related ct mark %s 0xffff == %s meta l4proto udp meta mark set %s "
             "tproxy to %s:%d accept" % (nft.AND, _hex(m), _hex(m), TPROXY_ADDR, port) for m, port in tproxies]
     pre += ["ct state established,related meta mark set ct mark %s 0xffff return" % nft.AND,
@@ -1155,6 +1255,9 @@ def rules(st, p=None, spoof=None):
     pre += spread_rules(p)                             # «по соединениям» (§4.5): a mark per NEW connection
     pre += ru_rules()                                  # wave 3: Russia directly (after the route, before TPROXY)
     pre += rx_rules(p)                                 # Q2: Russia through the Russian group (gw_rx)
+    prio4 = _prio4_of(st, p)
+    if prio4["jump"]:
+        pre.append(prio4["jump"])
     pre += ["ct mark set meta mark %s %s" % (nft.OR, K)]
     pre += ["meta mark %s meta l4proto { tcp, udp } tproxy to %s:%d" % (_hex(m), TPROXY_ADDR, port)
             for m, port in tproxies]
@@ -1194,8 +1297,11 @@ def rules(st, p=None, spoof=None):
     out += ttnet.out_rules(st, p)                      # the ports of the sidecars, the fences of the uids of TT
     # Ш4: the legs with their own address (SNAT by Endpoint), Н4 — the clients from the source of the route; then as before
     post = mip.post_rules(p.get("mip")) + ['ip saddr @gw_nets oifname != "lo" ip daddr != @gw_nets masquerade']
-    return [("gw_pre", pre), ("gw_fwd", fwd), ("gw_out", out), ("gw_post", post),
-            ("gw_dns", dns_dnat_rules(st, p))]                                 # F2; 3.3.7.25: p (dnsru, rx)
+    chains = [("gw_pre", pre), ("gw_fwd", fwd), ("gw_out", out), ("gw_post", post),
+              ("gw_dns", dns_dnat_rules(st, p))]                               # F2; 3.3.7.25: p (dnsru, rx)
+    if prio4["rules"]:
+        chains.append((prio4["chain"], prio4["rules"]))
+    return chains
 
 
 def _adapter_ifaces(st):
@@ -1326,13 +1432,14 @@ def spread_guarded(live):
     return pre and fwd
 
 
-def _chain_items(runner, chain, memo=None):
+def _chain_items(runner, chain, memo=None, ipv6=False):
     """(items, why) of ``nft -j list chain`` of a chain of the table: its dicts, or None and the reason (the listing
     refused, not JSON). ``memo`` (a dict of one tick of ``update_map``) keeps the answer: gw_pre is listed once per
     tick, for ``spread_ok`` and ``spread_plan`` alike (REV-s1-kt2a П-2)."""
     if memo is not None and chain in memo:
         return memo[chain]
-    res = runner.run([nft.NFT, "-j", "list", "chain", nft.TABLE_FAMILY, nft.TABLE_NAME, chain])
+    family, table = (TABLE6_FAMILY, TABLE6_NAME) if ipv6 else (nft.TABLE_FAMILY, nft.TABLE_NAME)
+    res = runner.run([nft.NFT, "-j", "list", "chain", family, table, chain])
     got = None, "nft -j list chain %s: %s" % (chain, (res.err or res.out or "").strip()[:200])
     if res.ok:
         try:
@@ -1403,8 +1510,12 @@ def _numgen_marks(exprs):
     mg = exprs[1].get("mangle") if isinstance(exprs[1], dict) else None
     if not isinstance(mg, dict) or mg.get("key") != mm or not isinstance(mg.get("value"), dict):
         return None
-    mp = mg["value"].get("map")
-    if not isinstance(mp, dict) or "numgen" not in (mp.get("key") or {}):
+    return _numgen_cells(mg["value"])
+
+
+def _numgen_cells(value):
+    mp = value.get("map")
+    if not isinstance(mp, dict) or not isinstance(mp.get("key"), dict) or "numgen" not in mp["key"]:
         return []
     ng = mp["key"]["numgen"]
     if not isinstance(ng, dict):                       # REV-s1-kt2a П-3: never a failed tick
@@ -1595,6 +1706,8 @@ def _table_lines(st, p, prefix="\t", spoof=None, check=True):
     if "dnsru" in p:                                   # 3.3.7.25: the gate of kaskad-gw-dnsru, only while it is wanted
         out += _set_block(prefix, DNSRU, ", ".join(dnsru_elems(p)))
     out += v6net.ip_sets(st, p, prefix)               # V6T: gw_aaaa (Р-6), only while IPv6 of the devices is on
+    prio4 = _prio4_of(st, p)
+    out += [prefix + b for b in prio4["set_blocks"]]
     out += [prefix + "map %s {" % MAP, prefix + "\ttype ipv4_addr : mark"]
     et = elements_text(st, elems)
     if et:
@@ -1608,7 +1721,8 @@ def _table_lines(st, p, prefix="\t", spoof=None, check=True):
         out.append(prefix + "}")
     for chain, rs in rules(st, p, spoof):
         out.append(prefix + "chain %s {" % chain)
-        out.append(prefix + "\t" + HOOKS[chain])
+        if chain in HOOKS:
+            out.append(prefix + "\t" + HOOKS[chain])
         out.extend(prefix + "\t" + r for r in rs)
         out.append(prefix + "}")
     return out
@@ -1647,7 +1761,7 @@ def _table6_text(name, rs, rs_out=(), pre6=(), cap6=(), v6=None):
         out.extend("\t\t" + r for r in cap6)
         out.append("\t}")
     for chain, hook, crs in v6.get("chains") or []:
-        out += ["\tchain %s {" % chain, "\t\t" + hook] + ["\t\t" + r for r in crs] + ["\t}"]
+        out += ["\tchain %s {" % chain] + (["\t\t" + hook] if hook else []) + ["\t\t" + r for r in crs] + ["\t}"]
     out.append("}")
     return "\n".join(out) + "\n"
 
@@ -1723,10 +1837,31 @@ def update_lines(st, live, p=None, pre6_live=False, cap6_live=False, v6_live=Non
         out.append("add map %s %s { type ipv4_addr : mark; }" % (T, RX))
     if "dnsru" in p:                                   # 3.3.7.25: the gate of kaskad-gw-dnsru
         out.append("add set %s %s { %s }" % (T, DNSRU, DNSRU_SPEC))
+    prio4 = _prio4_of(st, p)
+    for sname in sorted(prio4["sets"]):
+        out.append("add set %s %s { %s }" % (T, sname, prio4["sets"][sname]["spec"]))
     for chain in CHAINS:
         out.append("add chain %s %s { %s }" % (T, chain, HOOKS[chain]))
+    if prio4["rules"]:
+        out.append("add chain %s %s" % (T, prio4["chain"]))
     for chain in CHAINS:
         out.append("flush chain %s %s" % (T, chain))
+    live_chains = (live or {}).get("chains") or ()
+    if prio4["rules"]:
+        out.append("flush chain %s %s" % (T, prio4["chain"]))
+    elif prio4["chain"] in live_chains:
+        out += ["flush chain %s %s" % (T, prio4["chain"]), "delete chain %s %s" % (T, prio4["chain"])]
+    for sname in sorted(info):
+        if _is_prio4_set(sname) and sname not in prio4["sets"]:
+            out.append("delete set %s %s" % (T, sname))
+    for sname in sorted(prio4["sets"]):
+        srec = prio4["sets"][sname]
+        if not srec.get("dynamic"):
+            out.append("flush set %s %s" % (T, sname))
+            if srec.get("elements"):
+                out.append("add element %s %s { %s }" % (T, sname, ", ".join(srec["elements"])))
+    if migrate and "gw_edge" in ((live or {}).get("chains") or ()):
+        out.append("flush chain %s gw_edge" % T)       # gw_edge's 2nd rule references @gw_ru: flush before delete set
     if p.get("rx") is None and RX in info:             # the last Russian group gone: its map after its rules
         out.append("delete map %s %s" % (T, RX))
     if "dnsru" not in p and DNSRU in info:             # 3.3.7.25: nobody «Россия напрямую» any more: the gate after its rules
@@ -1759,7 +1894,7 @@ def update_lines(st, live, p=None, pre6_live=False, cap6_live=False, v6_live=Non
     out += ["add table " + TABLE6, "add chain %s %s { %s }" % (TABLE6, CHAIN6, HOOK6),
             "add chain %s %s { %s }" % (TABLE6, CHAIN6_OUT, HOOK6_OUT),
             "flush chain %s %s" % (TABLE6, CHAIN6), "flush chain %s %s" % (TABLE6, CHAIN6_OUT)]
-    out.extend(v6net.ip6_head(st, p))                  # V6T: its sets before the rules that use them
+    out.extend(v6net.ip6_head(st, p, v6_live))         # V6T: its sets before the rules (migrates old concat gw_ru6)
     out.extend("add rule %s %s %s" % (TABLE6, CHAIN6, r) for r in v6net.fwd_head(st, p) + rules6(st))
     out.extend("add rule %s %s %s" % (TABLE6, CHAIN6_OUT, r)
                for r in rules6_out(_uid(p), st, p.get("xkeep6")) + v6net.out_tail(st, p))
@@ -1789,13 +1924,14 @@ def teardown_script(live):
     T = nft.TABLE
     out = []
     have = set((live or {}).get("chains") or [])
-    chains = [c for c in CHAINS + ("gw_edge",) if c in have]
+    chains = [c for c in CHAINS + ("gw_prio", "gw_edge") if c in have]
     out += ["flush chain %s %s" % (T, c) for c in chains]
     out += ["delete chain %s %s" % (T, c) for c in chains]
     from . import xcount                               # 3.3.7.23: the counting of the VLESS exits with Vision, if there
     out += xcount.teardown_lines(live)
     info = (live or {}).get("set_info") or {}
-    for name in (MAP, RX) + SETS + (v6net.AAAA, "gw_edge", "gw_edge_ru", "gw_dsnat", DNSRU):
+    prio_sets = tuple(sorted(n for n in info if _is_prio4_set(n)))
+    for name in (MAP, RX) + SETS + (v6net.AAAA, "gw_edge", "gw_edge_ru", "gw_dsnat", DNSRU) + prio_sets:
         if name in info:
             out.append("delete %s %s %s" % ("map" if info[name].get("kind") == "map" else "set", T, name))
     if not ipv6_off():
@@ -1931,7 +2067,7 @@ def verify(st, live, elems=None, ctx=None):
         if ci is None:
             probs.append(tr("gw_net.verify.no_chain", chain=chain))
             continue
-        if (ci.get("type"), ci.get("hook"), ci.get("prio")) != _hook_of(HOOKS[chain]):
+        if chain in HOOKS and (ci.get("type"), ci.get("hook"), ci.get("prio")) != _hook_of(HOOKS[chain]):
             probs.append(tr("gw_net.verify.chain_hook", chain=chain, type=ci.get("type"), hook=ci.get("hook"),
                             prio=ci.get("prio")))
         n = len(((live.get("rules") or {}).get(chain)) or [])
@@ -1942,7 +2078,8 @@ def verify(st, live, elems=None, ctx=None):
     if "gw_post" in info and not _has_stmt(live, "gw_post", "masquerade"):
         probs.append(tr("gw_net.verify.no_masquerade"))
     sets = live.get("set_info") or {}
-    for name in SETS + (MAP,):
+    prio4 = _prio4_of(st, p)
+    for name in SETS + (MAP,) + tuple(sorted(prio4["sets"])):
         if name not in sets:
             probs.append(tr("gw_net.verify.no_set", set=name))
     if "gw_nets" in sets:
@@ -2061,7 +2198,7 @@ class _Section(object):
         return update_lines(st, live, plan(st, ctx=ctx), pre6_live=False if ipv6_off() or pre6_rules(st)
                             else _pre6_live(ctx),
                             cap6_live=False if ipv6_off() or cap6_rules(st) else _cap6_live(ctx),
-                            v6_live=None if ipv6_off() else v6net.live_left(st, live, ctx))
+                            v6_live=None if ipv6_off() else v6net.live_state(st, live, ctx))
 
     def verify(self, st, live, ctx=None):
         return verify(st, live, ctx=ctx)
@@ -2069,7 +2206,15 @@ class _Section(object):
     def applied(self, st, runner, before, after, later=None):
         """``nft.apply``, the new table verified (LV8): the open connections of the addresses whose way out it took
         (a route «block», a pause, a device off — every path that applies the table) -> {"cut": n} when some went.
-        ``later`` (a dict, the collector) — not now: what to cut goes into it (``merge_lost``), cut after the lock."""
+        ``later`` (a dict, the collector) — not now: what to cut goes into it (``merge_lost``), cut after the lock.
+        When an existing gw_ru was migrated (concat -> plain) or recreated empty, clear any stale rules-load failure
+        backoff and kick immediate load (``rules.timer.after_restore``)."""
+        info_before = (before or {}).get("set_info") or {}
+        migrated_ru = RU in info_before and not _ru_type_ok(info_before[RU], ru_form())
+        if before is not None and (migrated_ru or live_ru_version(before) not in (None, 0)) \
+                and live_ru_version(after) == 0:
+            from ..rules import timer as rules_timer
+            rules_timer.after_restore(runner)
         lost = lost_way(way_sides(before), way_sides(after))
         if later is not None:
             merge_lost(later, lost)
@@ -2088,6 +2233,54 @@ SECTION = _Section()
 
 def _port_key(x):
     return (0, int(x)) if str(x).isdigit() else (1, str(x))
+
+
+def _priority_marks(exprs):
+    """Marks of a priority verdict in nft JSON. [] is drop, None is an unknown verdict."""
+    if not isinstance(exprs, list) or not exprs or not isinstance(exprs[-1], dict):
+        return None
+    if "drop" in exprs[-1]:
+        return []
+    if "return" not in exprs[-1] or len(exprs) < 2 or not isinstance(exprs[-2], dict):
+        return None
+    mg = exprs[-2].get("mangle")
+    if not isinstance(mg, dict) or mg.get("key") != {"meta": {"key": "mark"}}:
+        return None
+    value = mg.get("value")
+    if isinstance(value, dict):
+        return _numgen_cells(value) or None
+    mark = _mark_value(value)
+    return [mark] if mark is not None else None
+
+
+def _priority_map_lines(runner, prio, ipv6=False):
+    """Refresh only exit-dependent verdicts, at their current positions and without touching DNS sets.
+    A structural change (schedule, list, device) belongs to full apply, not a collector tick."""
+    if not prio or not prio.get("targets"):
+        return []
+    chain = prio["chain"]
+    items, _ = _chain_items(runner, chain, ipv6=ipv6)
+    live = [it["rule"] for it in items or () if isinstance(it.get("rule"), dict) and it["rule"].get("chain") == chain]
+    if len(live) != len(prio["rules"]):
+        return []
+    lines = []
+    for index, marks in prio["targets"].items():
+        rule = live[index]
+        handle = rule.get("handle")
+        have = _priority_marks(rule.get("expr"))
+        if have is None or not isinstance(handle, int) or isinstance(handle, bool):
+            continue
+        if sorted(have) != sorted(marks):
+            text = prio["rules"][index]
+            # A domain set can change while the chain length stays the same. Never reference a set
+            # that is not already bound to this rule.
+            if "@" in text:
+                ref = text.split("@", 1)[1].split()[0]
+                if not any(isinstance(e, dict) and isinstance(e.get("match"), dict)
+                           and e["match"].get("right") == "@" + ref for e in rule["expr"]):
+                    continue
+            lines.append("replace rule %s %s handle %d %s" % (TABLE6 if ipv6 else nft.TABLE, chain, handle, text))
+    return lines
 
 
 def update_map(runner, st, live=None, elems=None, decision=None, ports=False, later=None):
@@ -2149,6 +2342,9 @@ def update_map(runner, st, live=None, elems=None, decision=None, ports=False, la
     # by the full plan with them
     six = v6net.map_lines(st, p if plain else (dict(plan(st, runner, decision=decision, ports=False), elems=elems)
                                                if v6net.on(st) else None))
+    prio4 = _priority_map_lines(runner, p.get("prio4"))
+    if plain and six["lines"]:
+        six["prio"] = _priority_map_lines(runner, (p.get(v6net.KEY) or {}).get("prio6"), ipv6=True)
     sp = why = None
     if plain and ("spread" in p or MARK_SPREAD in map_elems(live).values() or SPREAD_FAIL["err"] is not None):
         sp, why = spread_plan(runner, p, memo)
@@ -2164,7 +2360,8 @@ def update_map(runner, st, live=None, elems=None, decision=None, ports=False, la
         elif why == SPREAD_UNRECOGNIZED:               # rewritten once, then only when the good exits change (З-1 (б))
             _spread_tell(why, "gw_net.log.spread_unrecognized")
         sp = sp or None
-    if same and rd is None and xp is None and sp is None and gate is None and not six["changed"]:
+    if (same and rd is None and xp is None and sp is None and gate is None and not six["changed"]
+            and not prio4 and not six.get("prio")):
         return False
     # LV8: who loses the way out with this transaction — gw_live and gw_ruonly as the script below leaves them; a device
     # «по соединениям» out of gw_route for a tick (gw_pre unreadable or without the guard: ``_without_spread``) is not
@@ -2180,6 +2377,8 @@ def update_map(runner, st, live=None, elems=None, decision=None, ports=False, la
         script = map_script(st, elems, rd, ruonly, rx)
     else:
         script = "\n".join(_rd_refill(nft.TABLE, rd)) + "\n" if rd is not None else ""
+    if prio4:
+        script += "\n".join(prio4) + "\n"
     if xp is not None:
         script += "\n".join(_xports_add(nft.TABLE, xp)) + "\n"
     if gate is not None:
@@ -2514,7 +2713,7 @@ def _pre6_problem(st, live):
     in6 = addresses.in6_list(st) if want else None
     exp = sorted(in6, key=lambda a: int(ipaddress.IPv6Address(a))) if in6 else None   # None: the rule with no list
     got = live.get("pre_rules") or []
-    if want and live.get("pre_hook") == _hook_of(HOOK6_PRE) and len(got) == len(want) and got[0] == exp:
+    if want and live.get("pre_hook") == _hook_of(HOOK6_PRE) and len(got) == len(want) and all(g == exp for g in got):
         return None
 
     def said(ips):
@@ -2558,7 +2757,12 @@ def probe(runner, st=None):
     text = "\n".join(["table " + t, "delete table " + t, "table %s {" % t] + _table_lines(st, sample, spoof=spoof, check=False)
                      + ["}"] + ru_load_lines(t, ru) + ["add element %s %s { 203.0.113.1 }" % (t, FORCE)])
     if not ipv6_off():
+        from . import mip
+        pre6 = ['iifname != "lo" iifname != "%s" ct direction original fib daddr type local %s dport { %s } '
+                'ip6 daddr != { 2001:db8::1 } drop' % (CLIENT_IFACES, pr, ps)
+                for pr, ps in mip._port_groups(sample["mip"]["in"]["ports"])]
         text += "\n" + _table6_text(PROBE_TABLE6, ['iifname "kgw-probe" drop', IPSEC6_DROP], rules6_out(1),
+                                     pre6=pre6,
                                      cap6=['iifname "lo" return', 'iifname != "kgw-prob*" ip6 saddr != fd00::/48 return']
                                      + list(CAP6_ALLOW) + ["drop"])            # V0: the constructs of gw_cap6
     return nft.check(text, runner)
@@ -3172,13 +3376,24 @@ def ensure_routing(runner, st):
     return done
 
 
-def remove_routing(runner):
+def _has_v6_forwards(st=None):
+    from .. import nft, state
+    if st is None:
+        try:
+            st = state.load()
+        except KaskadError:
+            return False
+    return isinstance(st, dict) and st.get("engine") == "nft" and nft.has_v6_forwards(st)
+
+
+def remove_routing(runner, st=None):
     """Undo ensure_routing (gw disable, net teardown): our rules — of any base, at any pref, those of 3.1.0 too —
     but not the rules of the legs (install.sh owns them: «Прокси для API Telegram» lives without the gateway),
     our routes in tables 200 and 199, kgw0, the patterns of rp_filter (RPF_FILE). Never fails if absent; other routes
     of table 200 stay."""
-    from . import v6route                              # V6T (V2, С-5): forwarding back, then the rules of IPv6
-    v6route.remove(runner)                             # (no v6-sys.json — no command)
+    from . import v6route, v6sys                       # V6T (V2, С-5): forwarding back, then the rules of IPv6
+    if v6sys.recorded():                               # (no v6-sys.json — no command)
+        v6route.remove(runner, keep_fwd6=_has_v6_forwards(st))
     n = 0
     for r in rule_view(runner, None)["ours"]:
         if not r["id"].startswith("leg:") and \
@@ -3219,11 +3434,12 @@ def policy_routing_left(runner):
     return any(re.match(r"^kawg\d+$", n) for n in exits.links(runner))
 
 
-def release_networkd(runner):
+def release_networkd(runner, st=None):
     """systemd-networkd's drop-in goes when nothing of ours needs it any more (gw disable, net teardown): no
     gateway rule, no egress leg. True if removed."""
     from . import v6sys                                # V6T (V2, С-5): sysctl back, its files, its drop-ins of networkd
-    v6sys.restore(runner)
+    if v6sys.recorded() and not _has_v6_forwards(st):
+        v6sys.restore(runner)
     if not os.path.lexists(paths.networkd_dropin()) or policy_routing_left(runner):
         return False
     return gsys.networkd_drop()
@@ -3527,6 +3743,30 @@ def dnsru_open(runner):
     except Exception:                                  # noqa: BLE001 — not known: nothing is flushed
         return False
     return bool(set_elems(live, DNSRU))
+
+
+def sync_dnsru_gate(runner, st, dns_res=None):
+    """Sync ``gw_dnsru`` and flush query flows immediately after ``dns.apply`` starts or fails ``kaskad-gw-dnsru``
+    (or its IPv6 twin) during a full apply (BACKLOG #14 / M4). No-op when ``have == want``."""
+    from . import dns as dnsd
+    from . import peek
+    if not dnsd.ru_wanted(st):
+        return False
+    live = peek.read(runner, sets=(DNSRU,), counters=False)
+    if DNSRU not in ((live or {}).get("set_info") or {}):
+        return False
+    six = bool(v6net.on(st) and v6net.conf(st)["dns6"])
+    active = gsys.unit_active(runner, dnsd.UNIT_RU) and (not six or gsys.unit_active(runner, dnsd.UNIT_RU6))
+    open_now = (not dnsd.ru_error(dns_res)) and (dnsd.live_ru(six) or active)
+    from . import vpn_dns
+    want = dnsru_elems({"dnsru": open_now, "vpn_tls": vpn_dns.wanted(st)})
+    if set_elems(live, DNSRU) == set(want):
+        return False
+    res = runner.run([nft.NFT, "-f", "-"], input="\n".join(_dnsru_refill(nft.TABLE, want)) + "\n")
+    if not res.ok:
+        return False
+    flush_dnsru_gate(runner, st, open_now)
+    return True
 
 
 def ru_sides(live):

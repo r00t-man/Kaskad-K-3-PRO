@@ -19,6 +19,7 @@ regular files, relative paths, limits of size and number."""
 import gzip
 import hashlib
 import io
+import ipaddress
 import json
 import os
 import random
@@ -26,6 +27,7 @@ import re
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from ... import ghkey
@@ -63,20 +65,77 @@ class PkgError(Exception):
         super().__init__("%s %s" % (code, json.dumps(self.detail, sort_keys=True)))
 
 
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+_ORIG_OPEN_GITHUB = ghkey.open_github
+
+
+def _https_origin(url):
+    """("https", host, port) for an allowed HTTPS URL; None for non-HTTPS schemes, userinfo, scoped/malformed
+    IPv6 literals, invalid ports, or non-global / multicast / mapped-private / RFC 6052 NAT64 ``64:ff9b::/96``
+    IP literals."""
+    if not isinstance(url, str):
+        return None
+    try:
+        u = urllib.parse.urlsplit(url)
+        if "@" in u.netloc or (u.scheme or "").lower() != "https" or not u.hostname or "%" in u.hostname:
+            return None
+        port = 443 if u.port is None else u.port
+    except ValueError:
+        return None
+    if not (1 <= port <= 65535):
+        return None
+    try:
+        ip = ipaddress.ip_address(u.hostname)
+    except ValueError:
+        ip = None
+    if ":" in u.hostname and ip is None:
+        return None
+    if ip is not None:
+        mapped = getattr(ip, "ipv4_mapped", None)
+        eff = mapped if mapped is not None else ip
+        if (not eff.is_global) or eff.is_multicast or (eff.version == 6 and eff in _NAT64):
+            return None
+    return ("https", u.hostname.lower(), port)
+
+
+class _SafeRedirect(ghkey._KeyStaysHome):
+    """Extends ``ghkey._KeyStaysHome``: refuses HTTPS -> HTTP / non-HTTPS downgrades and private/loopback/metadata/NAT64
+    IP redirect targets, resolves relative ``Location`` headers safely, and strips ``Authorization`` cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urljoin(req.full_url, newurl)
+        old, to = _https_origin(req.full_url), _https_origin(target)
+        if old is None or to is None:
+            raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
+        new = urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, target)
+        if new is not None and old != to:
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = urllib.request.build_opener(_SafeRedirect())
+
+
+def _open_safe(req, timeout):
+    return _OPENER.open(req, timeout=timeout)
+
+
 class Net(object):
     """HTTP of the package: ``get(url, key, limit)`` -> bytes. ``key`` — the GitHub key (only for the repositories
-    of the series: a redirect to another host goes without it); None — no key. Both through ``ghkey.open_github``:
-    a redirect from https to anything but https is refused (E_PKG_FETCH with its code), the code is never read in
-    clear."""
+    of the series: a redirect to another host goes without it); None — no key. Both through ``ghkey.open_github`` /
+    ``_SafeRedirect``: only HTTPS is fetched, a redirect to non-HTTPS or a private/loopback/metadata/NAT64 IP is
+    refused (E_PKG_FETCH with its code), and the code is never read in clear."""
 
     def get(self, url, key=None, limit=REPO_MAX, accept=None):
+        if _https_origin(url) is None:
+            raise PkgError("E_PKG_FETCH", {})
         headers = {"User-Agent": "kaskad"}
         if accept:
             headers["Accept"] = accept
         if key:
             headers["Authorization"] = "token " + key
         req = urllib.request.Request(url, headers=headers)
-        opener = ghkey.open_github        # REV-26 U2-a: with no key too — a redirect from https to http is not followed
+        opener = ghkey.open_github if ghkey.open_github is not _ORIG_OPEN_GITHUB else _open_safe
         try:
             with opener(req, TIMEOUT) as r:
                 data = r.read(limit + 1)

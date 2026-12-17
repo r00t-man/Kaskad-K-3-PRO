@@ -1,6 +1,6 @@
-# goVLESS — Honest VPN (Lite)
+# goVLESS — Anten-ka (Lite)
 
-VPN на базе **3X-UI + Xray (VLESS Reality)** с маскировкой под чужой сайт: anti-DPI, XTLS-Vision, без домена. Это community-сборка — режим **Lite**. Pro-режим (свой домен + TLS, сайт-прикрытие, Telegram-бот и мини-приложение) доступен подписчикам **Honest VPN**.
+VPN на базе **3X-UI + Xray (VLESS Reality)** с маскировкой под чужой сайт: anti-DPI, XTLS-Vision, без домена. Это community-сборка — режим **Lite**. Pro-режим (свой домен + TLS, сайт-прикрытие, Telegram-бот и мини-приложение) доступен подписчикам **Anten-ka Club**.
 
 ## Как это работает
 
@@ -36,7 +36,7 @@ curl -fsSL https://raw.githubusercontent.com/anten-ka/govless-lite-version/main/
 ## Что спросит установщик
 1. **Язык** — русский / English.
 2. **Дисклеймер** — принять (1).
-3. **Режим** — *Lite (Reality)* по умолчанию. *Pro* и *«Ленивый Pro»* показывают экран Honest VPN (см. ниже).
+3. **Режим** — *Lite (Reality)* по умолчанию. *Pro* и *«Ленивый Pro»* показывают экран Anten-ka Club (см. ниже).
 4. **Сайт маскировки** — список из 100 RU / 100 международных сайтов (определяется по гео сервера), каждый проверен реальным Reality-хендшейком; можно ввести свой (пункт 0).
 5. **Версия панели** — 3X-UI новая или как во всех гайдах.
 6. **Транспорт** — TCP (рекомендуется).
@@ -56,26 +56,27 @@ curl -fsSL https://raw.githubusercontent.com/anten-ka/govless-lite-version/main/
 ## Если на сервере уже стоит 3X-UI
 Установщик не тронет вашу панель, а предложит: открыть её, сбросить логин/пароль, удалить (с бэкапом) и поставить goVLESS, либо выйти.
 
-## PRO-режим · Honest VPN
+## PRO-режим · Anten-ka Club
 
 **Lite** маскируется под **чужой** сайт (Reality) — быстро и без домена. **PRO** маскируется под **ваш собственный** сайт (TLS + свой домен + Let's Encrypt + реальная веб-страница-прикрытие). Это гибче и функциональнее: своя страница, **Telegram-бот управления** и **веб-мини-приложение**, тоньше настройки маскировки.
 
-**Pro-скрипты доступны по подписке в Honest VPN.** Там же:
+**Pro-скрипты доступны по подписке в Anten-ka Club.** Там же:
 - 🔒 Pro-сборки (домен + TLS, маскировка под реальный сайт, бот и мини-апп)
 - 💬 Закрытое сообщество **1300+ участников**: поддержка, гайды, обмен опытом
 - 🤖 ИИ-боты-помощники
 - ⚡ Ранний доступ к закрытым обновлениям и новым фишкам
 
-**Вступить / оформить подписку:** **https://t.me/Honest_vpn_8_bot**
+**Вступить / оформить подписку:** **https://vk.cc/cUQNzV**
 
 <p>
+  <img src="docs/anten-ka-club-qr.png" alt="Anten-ka Club — QR" width="220" />
 </p>
 
 *Наведите камеру телефона на QR — откроется страница вступления в клуб и доступа к PRO-скриптам и закрытому чату.*
 
 ## Ссылки
-- 🎬 YouTube: https://status.h0nest.men/
-- ☕ Boosty: https://t.me/Honest_vpn_8_bot
-- 🏆 Honest VPN (PRO-подписка + закрытый чат): https://t.me/Honest_vpn_8_bot
+- 🎬 YouTube: https://www.youtube.com/antenkaru
+- ☕ Boosty: https://boosty.to/anten-ka
+- 🏆 Anten-ka Club (PRO-подписка + закрытый чат): https://vk.cc/cUQNzV
 
-© 2025–2026 Honest VPN. Source-available (см. файл LICENSE).
+© 2025–2026 anten-ka. Source-available (см. файл LICENSE).

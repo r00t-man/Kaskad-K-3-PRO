@@ -160,5 +160,90 @@ class BotClientCardFormattingTests(unittest.TestCase):
         self.assertLess(labels.index("🔗 Subscription URL"), labels.index("🔗 Send VLESS link"))
 
 
+menu = importlib.import_module("handlers.menu")
+
+
+class BotTlsModeViewTests(unittest.TestCase):
+    def test_pro_tls_view_marks_active_option_and_exposes_three_modes(self) -> None:
+        text, kb = menu._tls_view(
+            {
+                "available": True,
+                "mode": "pro",
+                "domain": "vpn.example.test",
+                "transport": "tcp",
+                "tls_version": "1.2",
+                "vision": False,
+            }
+        )
+        self.assertIn("TLS 1.2 only (no Vision)", text)
+        cb_map = {
+            row[0].kwargs["callback_data"]: row[0].kwargs["text"]
+            for row in kb.kwargs["inline_keyboard"]
+            if row
+        }
+        self.assertIn("tls:set:1.2-1.3", cb_map)
+        self.assertIn("tls:set:1.2", cb_map)
+        self.assertIn("tls:set:1.3", cb_map)
+        self.assertTrue(cb_map["tls:set:1.2"].startswith("✅ "))
+        self.assertFalse(cb_map["tls:set:1.2-1.3"].startswith("✅ "))
+
+    def test_lite_tls_view_explains_reality_requires_tls13(self) -> None:
+        text, kb = menu._tls_view({"available": False, "mode": "lite"})
+        self.assertIn("Reality requires TLS 1.3", text)
+        cbs = [row[0].kwargs["callback_data"] for row in kb.kwargs["inline_keyboard"] if row]
+        self.assertNotIn("tls:set:1.2", cbs)
+
+    def test_pro_without_active_inbound_shows_missing_inbound_message(self) -> None:
+        text, _kb = menu._tls_view({"available": False, "mode": "pro"})
+        self.assertIn("No active Pro TLS inbound found on port 443", text)
+        self.assertNotIn("Reality requires TLS 1.3", text)
+
+    def test_cb_tls_set_calls_rpc_and_updates_message(self) -> None:
+        import asyncio
+
+        calls = []
+
+        class _FakeRpc:
+            async def call(self, method, params):
+                calls.append((method, params))
+                return {
+                    "available": True,
+                    "mode": "pro",
+                    "domain": "vpn.example.test",
+                    "transport": "tcp",
+                    "tls_version": params["tls_version"],
+                    "vision": False,
+                }
+
+        edited = []
+        answered = []
+
+        class _FakeMsg:
+            async def edit_text(self, text, **kw):
+                edited.append((text, kw))
+
+        class _FakeCall:
+            data = "tls:set:1.2"
+            from_user = types.SimpleNamespace(id=777)
+            message = _FakeMsg()
+
+            async def answer(self, text="", **kw):
+                answered.append((text, kw))
+
+        orig_admins = set(common.CONFIG.admin_ids)
+        orig_get_rpc = menu.get_rpc
+        common.CONFIG.admin_ids.add(777)
+        menu.get_rpc = lambda: _FakeRpc()
+        try:
+            asyncio.run(menu.cb_tls_set(_FakeCall()))
+        finally:
+            common.CONFIG.admin_ids.clear()
+            common.CONFIG.admin_ids.update(orig_admins)
+            menu.get_rpc = orig_get_rpc
+
+        self.assertEqual(calls, [("tls.set", {"tls_version": "1.2"})])
+        self.assertTrue(any("Switched to" in t for t, _ in edited))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -42,11 +42,13 @@ import argparse
 import base64
 import copy
 import datetime
+import errno
 import json
 import os
 import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -54,6 +56,7 @@ import traceback
 import unicodedata
 
 from .. import __version__, paths, util
+from . import ext as mcp_ext
 
 PRODUCT = "kaskad"
 ENV_PREFIX = "KASKAD_MCP"
@@ -64,6 +67,7 @@ SUPPORTED_PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_TIMEOUT = 300.0                    # секунд на одну команду, если у инструмента нет своего timeout
 KILL_GRACE = 3.0                           # секунд между SIGTERM и SIGKILL по таймауту
 AUDIT_LINE_MAX = 4096
+MAX_RPC_LINE = 256 * 1024
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -189,6 +193,10 @@ T = {
                             "инструменты ({destructive}) необратимы: только после явного согласия человека и с confirm.",
                       "en": "Before every mutating call tell the human what exactly will be done. Destructive tools "
                             "({destructive}) are irreversible: only after the human's explicit consent and with confirm."},
+    "err_blacklist": {"ru": "Инструмент «{name}» входит в жёсткий чёрный список безопасности и физически закрыт",
+                      "en": "Tool '{name}' is on the hard security blacklist and is physically unreachable"},
+    "err_scope": {"ru": "Токену не хватает прав для вызова «{name}» (нужна область «{scope}»)",
+                  "en": "Token lacks scope to call '{name}' (requires '{scope}')"},
 }
 
 
@@ -315,6 +323,8 @@ class Settings(object):
         self.log_level = environ.get(env_name("LOG")) or "info"
         self.lang = (str(environ.get(env_name("LANG")) or "ru").strip().lower()[:2]) or "ru"
         self.timeout = self._parse_timeout(environ.get(env_name("TIMEOUT")))
+        self.extended = str(environ.get(env_name("EXTENDED")) or "").strip() in ("1", "true", "yes")
+        self.scopes = environ.get(env_name("SCOPES")) or None
         self.version = __version__
         self.server_name = PRODUCT
 
@@ -334,7 +344,7 @@ class Settings(object):
 class ParamDef(object):
     """Один параметр инструмента: тип из param_types + где он в командной строке (pos | flag | stdin)."""
 
-    def __init__(self, name, ptype, pdef, log):
+    def __init__(self, name, ptype, pdef, log, inproc=False):
         self.name = name
         self.type = str(ptype.get("type") or "string")
         self.pattern = ptype.get("pattern")
@@ -371,12 +381,12 @@ class ParamDef(object):
                 self.regex_broken = True
                 log.error("actions.json: шаблон параметра %s не компилируется: %s" % (name, exc))
         where = sum(1 for x in (self.pos, bool(self.flag), self.stdin) if x)
-        if where != 1:
+        if not inproc and where != 1:
             log.error("actions.json: параметр %s — нужен ровно один из pos, flag, stdin" % name)
         if self.flag and not str(self.flag).startswith("--"):
             log.error("actions.json: ключ параметра %s должен начинаться с --" % name)
         if self.phrase is not None:
-            if not self.flag or self.type != "string" or not all(phrase_texts(self.phrase)):
+            if (not self.flag and not inproc) or self.type != "string" or not all(phrase_texts(self.phrase)):
                 log.error("actions.json: phrase параметра %s — нужен флаг, тип string и ключ i18n с текстом ru и en"
                           % name)
 
@@ -475,7 +485,7 @@ class Variant(object):
             if pname not in [p.name for p in params]:
                 log.error("actions.json: %s — обязательный %s не в его params" % (where, pname))
         cmd = [str(x) for x in vdef.get("cmd") or []]
-        if not cmd:
+        if not cmd and not tool.handler:
             log.error("actions.json: у %s нет cmd" % where)
         destructive = bool(vdef.get("destructive"))
         confirm = vdef.get("confirm")
@@ -493,6 +503,7 @@ class Variant(object):
 class ToolDef(object):
     def __init__(self, name, adef, param_types, log):
         self.name = name
+        self.handler = str(adef.get("handler") or "") or None
         self.cmd = [str(x) for x in adef.get("cmd") or []]
         self.static_args = [str(x) for x in adef.get("args") or []]
         self.readonly = bool(adef.get("readonly"))
@@ -518,7 +529,7 @@ class ToolDef(object):
             if ptype is None:
                 log.error("actions.json: инструмент %s ссылается на неизвестный тип %s" % (name, ref))
                 ptype = {"type": "string"}
-            self.params.append(ParamDef(pname, ptype, pdef, log))
+            self.params.append(ParamDef(pname, ptype, pdef, log, inproc=bool(self.handler)))
         # Сводный инструмент: действие — параметр action (by_action), см. шапку модуля.
         self.by_action = {}
         self.action_default = adef.get("action_default")
@@ -542,7 +553,7 @@ class ToolDef(object):
             self.cmd, self.static_args = list(head.cmd), list(head.static_args)
             self.readonly = all(v.readonly for v in self.by_action.values())
             self.destructive = False                   # confirm — у действия (Variant.destructive)
-        if not self.cmd:
+        if not self.cmd and not self.handler:
             log.error("actions.json: у инструмента %s нет cmd" % name)
         # Цель подтверждения: значение параметра (по умолчанию первого) или имя инструмента («@tool»).
         confirm = adef.get("confirm")
@@ -684,12 +695,14 @@ class ToolDef(object):
 
 
 class Catalog(object):
-    def __init__(self, spec, lang, log, base_dir):
+    def __init__(self, spec, lang, log, base_dir, include_extended=False):
         self.lang = lang
         self.log = log
         self.base_dir = base_dir
+        self.include_extended = bool(include_extended)
         self.param_types = spec.get("param_types") or {}
         self.tools = {}
+        self.extended_tools = {}
         for name, adef in (spec.get("actions") or {}).items():
             if not isinstance(adef, dict):
                 log.error("actions.json: инструмент %s описан не объектом — пропущен" % name)
@@ -697,7 +710,19 @@ class Catalog(object):
             if not re.match(r"^[a-z][a-z0-9_]{0,63}$", name):
                 log.error("actions.json: имя инструмента %s не годится для MCP — пропущено" % name)
                 continue
+            if mcp_ext.is_hard_blacklisted(name, cmd=adef.get("cmd")):
+                log.error("actions.json: инструмент %s в жёстком чёрном списке — пропущен" % name)
+                continue
             self.tools[name] = ToolDef(name, adef, self.param_types, log)
+        for name, adef in (spec.get("wave2_actions") or {}).items():
+            if not isinstance(adef, dict) or not re.match(r"^[a-z][a-z0-9_]{0,63}$", name):
+                continue
+            if mcp_ext.is_hard_blacklisted(name, cmd=adef.get("cmd")):
+                continue
+            tdef = ToolDef(name, adef, self.param_types, log)
+            self.extended_tools[name] = tdef
+            if self.include_extended:
+                self.tools[name] = tdef
         hidden = spec.get("hidden") or {}
         self.hidden = dict(hidden) if isinstance(hidden, dict) else {}
         self.resources = []
@@ -738,8 +763,30 @@ class Catalog(object):
 
     # --- списки для протокола ---------------------------------------------------------------
 
-    def tools_list(self):
-        return [tool.to_mcp(self.lang) for tool in self.tools.values()]
+    def tools_list(self, scopes=None):
+        """Render only granted variants, including their parameters, defaults and confirmation hints."""
+        out = []
+        for tool in self.tools.values():
+            if not mcp_ext.tool_visible_for_scopes(tool, scopes):
+                continue
+            if tool.by_action and scopes is not None:
+                variants = {k: v for k, v in tool.by_action.items()
+                            if mcp_ext.scope_allows(scopes, mcp_ext.required_scope_for(tool, v))}
+                if not variants:
+                    continue
+                if len(variants) != len(tool.by_action):
+                    # Catalog instances are cached and shared by concurrent readers and operators.
+                    tool = copy.copy(tool)
+                    tool.by_action = variants
+                    allowed = {p.name for v in variants.values() for p in v.params}
+                    tool.params = [p for p in tool.params if p.name in allowed]
+                    tool.one_of = [g for g in tool.one_of if set(g) <= allowed]
+                    tool.at_most_one = [g for g in tool.at_most_one if set(g) <= allowed]
+                    if tool.action_default not in variants:
+                        tool.action_default = None
+                    tool.readonly = all(v.readonly for v in variants.values())
+            out.append(tool.to_mcp(self.lang))
+        return out
 
     def resources_list(self):
         out = []
@@ -924,9 +971,9 @@ class Catalog(object):
                 else:
                     positional.append(self.cli_value(value))
             elif spec.type == "boolean" or spec.phrase is not None:
-                if value:                         # фраза проверена выше: в argv — только флаг, без текста
+                if value and spec.flag:           # фраза проверена выше: в argv — только флаг, без текста
                     flags.append(spec.flag)
-            else:
+            elif spec.flag:
                 # «--k=значение», а не два слова: значение с «-» не станет ключом.
                 flags.append("%s=%s" % (spec.flag, self.cli_value(value)))
         return clean, list(var.cmd) + positional + flags + list(var.static_args) + ["--json"], stdin_text
@@ -1019,12 +1066,13 @@ class Catalog(object):
         return "\n".join(l.format(**values) for l in lines)
 
 
-def load_catalog(path, lang, log, base_dir=None):
+def load_catalog(path, lang, log, base_dir=None, include_extended=False):
     with open(path, "r", encoding="utf-8") as fh:
         spec = json.load(fh)
     if not isinstance(spec, dict) or not isinstance(spec.get("actions"), dict):
         raise ValueError("actions.json: ожидается объект с полем actions")
-    return Catalog(spec, lang, log, base_dir or os.path.dirname(os.path.realpath(path)))
+    return Catalog(spec, lang, log, base_dir or os.path.dirname(os.path.realpath(path)),
+                   include_extended=include_extended)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1057,6 +1105,8 @@ def parser_problems(catalog, parser=None):
     probs = []
     used = set()
     for tool in catalog.tools.values():
+        if tool.handler:
+            continue
         for var in tool.variants():
             _variant_problems(tool, var, leaves, used, probs)
     for key in sorted(leaves):
@@ -1302,13 +1352,30 @@ class Audit(object):
         # порт клиента: по паре адрес+порт панель находит в журнале sshd отпечаток ключа агента (kaskad.mcp.seen)
         self.port = ssh[1] if len(ssh) > 1 and ssh[1].isdigit() else ""
 
-    def writable(self):
-        """Можно ли дописать аудит (файл или его каталог доступны на запись)."""
+    def _open_safe(self):
+        d = os.path.dirname(self.path)
+        if d and not os.path.isdir(d):
+            os.makedirs(d, 0o755, exist_ok=True)
+        flags = (os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+        fd = os.open(self.path, flags, 0o600)
         try:
-            d = os.path.dirname(self.path)
-            if d and not os.path.isdir(d):
-                os.makedirs(d, 0o755)
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError(errno.EINVAL, "audit log is not a regular file")
+            if os.geteuid() == 0 and st.st_uid != 0:
+                raise OSError(errno.EPERM, "audit log is not owned by root")
+            if (st.st_mode & 0o777) != 0o600:
+                os.fchmod(fd, 0o600)
+        except BaseException:
+            os.close(fd)
+            raise
+        return fd
+
+    def writable(self):
+        """Можно ли дописать аудит (обычный файл владельца root, без символьных ссылок)."""
+        try:
+            fd = self._open_safe()
             os.close(fd)
             return True
         except OSError:
@@ -1333,10 +1400,7 @@ class Audit(object):
             rec["params"] = {"_truncated": True, "_len": len(line)}
             line = json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n"
         try:
-            d = os.path.dirname(self.path)
-            if d and not os.path.isdir(d):
-                os.makedirs(d, 0o755)
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            fd = self._open_safe()
             try:
                 os.write(fd, line.encode("utf-8"))
             finally:
@@ -1360,13 +1424,14 @@ class Server(object):
     NOTIFICATIONS = ("notifications/initialized", "notifications/cancelled", "notifications/progress",
                      "notifications/roots/list_changed")
 
-    def __init__(self, settings, catalog, bridge, audit, log):
+    def __init__(self, settings, catalog, bridge, audit, log, scopes=None):
         self.settings = settings
         self.catalog = catalog
         self.bridge = bridge
         self.audit = audit
         self.log = log
         self.lang = settings.lang
+        self.scopes = mcp_ext.normalize_scopes(scopes if scopes is not None else getattr(settings, "scopes", None))
         self.initialized = False
         self.client = "-"
         self.notify = None                 # serve() ставит запись уведомления в stdout (notifications/progress)
@@ -1466,7 +1531,7 @@ class Server(object):
         return {}
 
     def m_tools_list(self, params):
-        return {"tools": self.catalog.tools_list()}
+        return {"tools": self.catalog.tools_list(scopes=self.scopes)}
 
     @staticmethod
     def _command_of(var):
@@ -1486,10 +1551,17 @@ class Server(object):
 
     def m_tools_call(self, params):
         name = params.get("name")
-        tool = self.catalog.tools.get(name) if isinstance(name, str) else None
+        arguments = params.get("arguments")
+        if isinstance(name, str) and mcp_ext.is_hard_blacklisted(name, arguments):
+            self._audit("call", clip_text(name, 80), clip_text(name, 80),
+                        arguments if isinstance(arguments, dict) else {}, "rejected", "hard_blacklist", 0)
+            raise RpcError(INVALID_PARAMS, msg(self.lang, "err_blacklist", name=clip_text(name, 80)),
+                           {"reason": "hard_blacklist"})
+        tool = None
+        if isinstance(name, str):
+            tool = self.catalog.tools.get(name)
         if tool is None:
             raise RpcError(INVALID_PARAMS, msg(self.lang, "err_unknown_tool", name=clip_text(name, 80)))
-        arguments = params.get("arguments")
         command = self._asked_command(tool, arguments)
         try:
             clean, tail, stdin_text = self.catalog.validate_call(tool, arguments, self.lang)
@@ -1500,9 +1572,20 @@ class Server(object):
             self._audit("call", tool.name, command, arguments if isinstance(arguments, dict) else {},
                         "rejected", "invalid_params", 0)
             raise
+        if mcp_ext.has_blacklisted_path(clean, stdin_text):
+            self._audit("call", tool.name, command, clean, "rejected", "hard_blacklist", 0)
+            raise RpcError(INVALID_PARAMS, msg(self.lang, "err_blacklist", name=tool.name),
+                           {"reason": "hard_blacklist"})
+        needed_scope = mcp_ext.required_scope_for(tool, var)
+        if not mcp_ext.scope_allows(self.scopes, needed_scope):
+            self._audit("call", tool.name, command, clean, "rejected", "insufficient_scope", 0)
+            raise RpcError(mcp_ext.SCOPE_DENIED_CODE,
+                           msg(self.lang, "err_scope", name=tool.name, scope=needed_scope),
+                           {"required_scope": needed_scope})
+        audit_clean = clean
         if var.stdin_param is not None and var.stdin_param.name in clean:
-            clean = dict(clean)
-            clean[var.stdin_param.name] = "<%d chars>" % len(stdin_text or "")       # в аудит — длина, не ключ
+            audit_clean = dict(clean)
+            audit_clean[var.stdin_param.name] = "<%d chars>" % len(stdin_text or "")  # в аудит — длина, не ключ
         if (not var.readonly or tool.secret) and not self.audit.writable():
             # Изменение, которое не попадёт в аудит, не делаем: след важнее удобства. Чтение — можно.
             raise RpcError(INTERNAL_ERROR, msg(self.lang, "err_audit", path=self.audit.path), {"audit": "unavailable"})
@@ -1517,17 +1600,20 @@ class Server(object):
                              "params": {"progressToken": token, "progress": elapsed, "total": limit,
                                         "message": msg(self.lang, "progress", tool=tool.name, seconds=elapsed)}})
         started = time.time()
-        response = self.bridge.run(tail, stdin_text=stdin_text, timeout=tool.timeout or self.settings.timeout,
-                                   kill_on_timeout=var.readonly, progress=progress)
+        if tool.handler:
+            response = mcp_ext.execute_handler(tool.handler, clean, stdin_text=stdin_text, lang=self.lang)
+        else:
+            response = self.bridge.run(tail, stdin_text=stdin_text, timeout=tool.timeout or self.settings.timeout,
+                                       kill_on_timeout=var.readonly, progress=progress)
         stdin_text = None
         ms = int((time.time() - started) * 1000)
         failed = response.get("ok") is False or bool(response.get("exit_code"))
         status = "error" if failed else "success"
         code = response.get("code_name") if failed else None
-        self._audit("call", tool.name, command, clean, status, code, ms)
+        self._audit("call", tool.name, command, audit_clean, status, code, ms)
         response = self.for_agent(tool, response)
         if not var.readonly:
-            util.log_action("MCP %s: %s %s → %s%s" % (self.client, tool.name, json.dumps(Audit.scrub(clean),
+            util.log_action("MCP %s: %s %s → %s%s" % (self.client, tool.name, json.dumps(Audit.scrub(audit_clean),
                                                                                        ensure_ascii=False),
                                                       "ошибка" if failed else "готово", (" (%s)" % code) if code else ""))
         self.log.info("tools/call %s -> %s (%d ms)" % (tool.name, status, ms))
@@ -1744,10 +1830,22 @@ def serve(server, stdin, stdout, log):
 
     server.notify = write
     while True:
-        raw = stdin.readline()
+        raw = stdin.readline(MAX_RPC_LINE + 1)
         if not raw:
             log.info("stdin закрыт, завершение")
             return 0
+        nl = b"\n" if isinstance(raw, bytes) else "\n"
+        if len(raw) > MAX_RPC_LINE:
+            if not raw.endswith(nl):
+                while True:
+                    chunk = stdin.readline(65536)
+                    if not chunk or chunk.endswith(nl):
+                        break
+            write(Server._error_response(None, PARSE_ERROR, "Parse error: request line too long"))
+            if closed:
+                log.info("stdout закрыт клиентом, завершение")
+                return 0
+            continue
         raw = raw.strip()
         if not raw:
             continue
@@ -1765,10 +1863,11 @@ def serve(server, stdin, stdout, log):
             return 0
 
 
-def build(environ, script_dir, log_stream):
+def build(environ, script_dir, log_stream, include_extended=None):
     settings = Settings(environ, script_dir)
     log = Log(settings.log_level, log_stream)
-    catalog = load_catalog(settings.actions_json, settings.lang, log, script_dir)
+    ext_flag = settings.extended if include_extended is None else bool(include_extended)
+    catalog = load_catalog(settings.actions_json, settings.lang, log, script_dir, include_extended=ext_flag)
     bridge = Bridge(settings.ctl, settings.timeout, settings.lang, log)
     try:
         bridge.PROGRESS_EVERY = max(0.5, float(environ.get(env_name("PROGRESS")) or Bridge.PROGRESS_EVERY))
