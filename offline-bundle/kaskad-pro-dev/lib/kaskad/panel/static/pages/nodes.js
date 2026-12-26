@@ -971,12 +971,21 @@
     // Н-75: взять нельзя (проба спросила goInstaller) — вариант недоступен с причиной сразу, а не отказ после нажатия;
     // выбран тогда первый вариант, где ничего не стоит (нет такого — ничего, кнопка выключена)
     const takeNo = isObj(f.take_no) && f.take_no.text ? String(f.take_no.text) : "";
+    const pendRb = typeof f.pending_rollback === "string" && /^[0-9a-f]{16}$/.test(f.pending_rollback) ? f.pending_rollback : "";
+    const partial = arr(f.partial_products).filter((x) => typeof x === "string");
+    const busyMap = Object.assign({}, have);
+    partial.forEach((id) => { if (!busyMap[id]) busyMap[id] = "partial"; });
+    const freeProds = () => freeProducts(busyMap);
     if (c.take === null && present.length) {
-      if (takeNo) { c.take = false; c.products = freeProducts(have); } else { c.take = true; c.products = present.slice(); }
+      if (takeNo || pendRb) { c.take = false; c.products = pendRb ? [] : freeProds(); } else { c.take = true; c.products = present.slice(); }
     }
-    if (c.take && (!present.length || takeNo)) { c.take = false; c.products = freeProducts(have); }
+    if (c.take && (!present.length || takeNo || pendRb)) { c.take = false; c.products = pendRb ? [] : freeProds(); }
+    if (!c.take && pendRb) c.products = [];
+    else if (!c.take && c.products.some((id) => partial.indexOf(id) >= 0)) c.products = freeProds();
     // Н-7: отказ проверки — на месте строки фактов
     body.push(refused ? refusal(st, t("nw.noChange")) : U.p(t("nw.checked", { facts: factsLine(f) })));
+    const pendMsg = pendRb ? (takeNo || ("E_ROLLBACK_PENDING (" + pendRb + "): goinstall --install-key rollback --iid " + pendRb)) : "";
+    if (!refused && pendRb) body.push(U.al("danger", pendMsg, "", { code: "E_ROLLBACK_PENDING", role: "alert" }));
     if (!refused) {
       const cfMap = { whitevpn: "nw.cf.whitevpn", hostguard: "nw.cf.hostguard", whitevpn_hostguard: "nw.cf.whitevpn_hostguard",
         docker_user_drop: "nw.cf.docker_user_drop", ipv6_forwarding: "nw.cf.ipv6_forwarding" };
@@ -1009,23 +1018,27 @@
     if (ga && gv) c.ga_mode = "lite";                 // оба — goAmnezia Pro только «Лайт» (правило сервера, web.what_opts)
     const needDomain = !c.take && ((ga && c.ga_mode !== "lite") || (gv && c.gv_mode === "pro"));
     let go = null;
-    const ok = () => c.products.length && (c.take || c.accept_terms) && (!needDomain || c.domain);
+    const ok = () => !pendRb && c.products.length && !c.products.some((id) => partial.indexOf(id) >= 0) && (c.take || c.accept_terms) && (!needDomain || c.domain);
     const sync = () => { if (go) go.disabled = !ok(); };
     // Н-103 (круг 14): goAmnezia Pro отдаёт по выходу на каждый включённый профиль (3.1 и 2.0 — четыре на два адреса), а
     // сколько профилей включено, нода скажет, только выдав выходы, — число не обещаем: «по выходу на профиль и адрес»
     const takeN = (prods) => (prods.indexOf("goamnezia") >= 0 ? t("nw.nOutProf") : H.tn("nw.nOut", nExits(Object.assign({}, c, { products: prods }), f)));
     if (!W.more || refused || c.take) {
-      const take = present.length ? { title: t("nw.take"), desc: refused || takeNo ? "" : takeN(present),
-        note: takeNo || t("nw.takeNote", { v: present.map((id) => TITLE[id] + " " + have[id]).join(", ") }), on: !!c.take, dis: refused || !!takeNo,
+      const take = present.length ? { title: t("nw.take"), desc: refused || takeNo || pendRb ? "" : takeN(present),
+        note: pendRb ? "" : (takeNo || t("nw.takeNote", { v: present.map((id) => TITLE[id] + " " + have[id]).join(", ") })),
+        on: !!c.take, dis: refused || !!takeNo || !!pendRb,
         pick: () => { c.take = true; c.products = present.slice(); W.more = false; draw(W); } } : null;
       body.push(lab(t("nw.what")), U.radio(PICKS.map((p) => {
-        const busy = p.p.filter((id) => have[id]);
+        const part = p.p.filter((id) => partial.indexOf(id) >= 0);
+        const busy = p.p.filter((id) => have[id] && part.indexOf(id) < 0);
+        const note = part.length ? t("nw.partial") : (busy.length ? t("nw.present", { v: busy.map((id) => TITLE[id] + " " + have[id]).join(", ") }) : "");
         return { title: pickName(p), desc: refused ? "" : H.tn("nw.nOut", nExits(Object.assign({}, c, { products: p.p }), f)),
-          note: busy.length ? t("nw.present", { v: busy.map((id) => TITLE[id] + " " + have[id]).join(", ") }) : "",
-          on: !c.take && pickOf(c) === p, dis: refused || busy.length > 0,
+          note,
+          on: !c.take && c.products.length > 0 && pickOf(c) === p, dis: refused || !!pendRb || part.length > 0 || busy.length > 0,
           pick: () => { c.take = false; c.products = p.p.slice(); if (p.id === "both") c.ga_mode = "lite"; draw(W); } };
       }).concat(take ? [take] : []), { aria: t("nw.what") }));
-      if (!refused && c.take) body.push(U.p(t("nw.takeText")));
+      if (!refused && pendRb) { /* banner above already explains the pending rollback */ }
+      else if (!refused && c.take) body.push(U.p(t("nw.takeText")));
       else if (!refused) {
         const tune = U.btn(t("nw.tune"), "link", () => { W.more = true; draw(W); });
         tune.setAttribute("aria-expanded", "false");
@@ -1046,9 +1059,9 @@
     }
     // владелец 14.11: у сервера Kaskad нет IPv6 (facts.kaskad_v6 — сервер спросил своё ядро о маршруте и адресе) — выходы
     // ноды по IPv6 не заработают, устройства молча пойдут по IPv4: сказать до «Поставить» / «Взять», с «Только IPv4»
-    if (!refused && f.kaskad_v6 === false && v6Planned(c, f)) body.push(U.al("warning", t("nw.k6T"), t("nw.k6B"), {
+    if (!refused && !pendRb && f.kaskad_v6 === false && v6Planned(c, f)) body.push(U.al("warning", t("nw.k6T"), t("nw.k6B"), {
       btns: arr(f.v4).length ? [U.btn(t("nw.k6Only4"), "tertiary", () => { c.families = [4]; draw(W); })] : [] }));
-    if (!refused && !c.take) {
+    if (!refused && !pendRb && !c.take) {
       // предупреждения ufw — те же, что говорит flow.add в CLI (gw_nodes.ui.ufw_*), но до «Поставить», а не после
       if (f.ufw && f.ufw.limit22) body.push(U.al("warning", t("nw.ufwLimit22"), ""));
       if (f.ufw && f.ufw.active && needDomain && c.auto_compat === false) body.push(U.al("warning", t("nw.ufwDomain"), ""));
@@ -1160,11 +1173,20 @@
     // Н-101: итог «Готово: работают 3 из 4» — только когда проверены все; пока кто-то «проверяется» — «Проверяю выходы»
     const head = !done ? (want ? H.tn(take ? "nw.taking" : "nw.going", want) : t(take ? "nw.goingTake" : "nw.goingNode")) : up === xs.length ? H.tn("nw.doneAll", xs.length)
       : checking ? t("nw.doneCheck", { a: up, n: xs.length }) : t("nw.doneSome", { a: up, n: xs.length });
-    body.push(lab(head));
+    body.push(lab(bad && !take ? t("nw.stopped") : head));
     body.push(ringEl(r, done));
     if (bad) {
-      const retry = n && N.retry ? U.btn(t("nw.retry"), "tertiary", () => N.retry(n.id).then(() => pollNode(W), (e) => { W.err = e.message; draw(W); })) : null;
-      body.push(n && n.text ? U.al("danger", n.text, "", { code: n.code || "", role: "alert", btns: [retry] }) : refusal(st || {}));
+      const retry = n && n.restart ? U.btn(t("nd.restart"), "tertiary", () => {
+        if (Number.isInteger(n.port) && n.port > 0 && n.port <= 65535) {
+          W.port = String(n.port);
+          W.other = n.port !== 22;
+        }
+        return again(W);
+      }) : n && !n.running && N.retry ? U.btn(t("nw.retry"), "tertiary", () => N.retry(n.id).then(() => pollNode(W), (e) => { W.err = e.message; draw(W); })) : null;
+      const copy = n && n.support ? U.copyBtn(n.support, t("nw.copySupport"), { kind: "tertiary" }) : null;
+      const message = n && n.diagnostic ? n.text.replace(/^[^:]+: /, "") : n && n.text;
+      const code = n && n.diagnostic && n.iid ? n.diagnostic + " · iid=" + n.iid : n && (n.diagnostic || n.code);
+      body.push(message ? U.al("danger", message, "", { code, role: "alert", btns: [retry, copy] }) : refusal(st || {}));
     } else if (!done) {
       const jk = JOKES[r.stage] || JOKES[1];
       // the joke and the clock change with time, not with the state: put in place (_live, NODE-STILL), the frame stays
@@ -1312,6 +1334,8 @@
         if (!n && W.byNode) { W.st = { step: "lost", node: targetId, text: t("nw.nodeGone") }; W.node = null; draw(W); return; }
         if (n && !W.host && typeof n.host === "string") W.host = n.host;
         if (n) W.node = { id: n.id, step: String(n.step || ""), access: String(n.access || ""), code: n.code || "", text: String(n.text || ""), exits: arr(n.exits), products: arr(n.products),
+          restart: n.restart === true, running: n.running === true, port: Number(n.port), diagnostic: String(n.diagnostic || ""), support: String(n.support || ""),
+          iid: /^[a-f0-9]{16}$/.test(n.iid) ? n.iid : "",
           plan: Math.max(0, Math.min(99, Math.floor(Number(n.plan) || 0))),
           has_xui_access: n.has_xui_access === true, xui_panel_port: Number(n.xui_panel_port) || null,
           docker_user_lock: n.docker_user_lock === true, docker_user_ports: arr(n.docker_user_ports), managed: n.managed === true,

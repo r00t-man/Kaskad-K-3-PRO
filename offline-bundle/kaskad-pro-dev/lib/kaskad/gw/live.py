@@ -102,6 +102,7 @@ STALE = 30.0                # s: readers take an older snapshot for «the collec
 EVENTS_MAX = 500           # stage 1 (SE §3.6): 500 events of 7 days (3.3.5: 50 of 24 h)
 EVENTS_AGE = 7 * 24 * 3600
 SINCE_KEEP = 180.0          # s: a restarted collector keeps «online since» from a file this fresh (handshake window)
+ACTIVE_GROWTH_BYTES = 512   # B: byte delta marking real user traffic (filters 32 B keepalives & ~240 B WG rekeys)
 EVENT_QUIET = 15 * 60       # s: one event of a kind per exit at most this often (3.3.5, B7) — the others are counted
 EXIT_KINDS = ("exit_dead", "exit_alive")
 EXIT_STATE = {"alive": "ok", "dead": "dead", "unknown": "unknown"}
@@ -570,6 +571,8 @@ def _said_s1(kind, a, lang):
         if said is not None:
             return said
     if kind == "exit_degraded":
+        if a.get("why") == "filtered":
+            return tr("gw_live.event.exit_degraded_filtered", lang, name=name)
         return tr("gw_live.event.exit_degraded", lang, name=name, what=_metric(a, lang))
     if kind == "exit_rule_push":
         return tr("gw_live.event.exit_rule_push", lang, name=name, rule=_rule(a, lang), what=_metric(a, lang))
@@ -1265,28 +1268,43 @@ def _units_of(ad, status):
 
 # ── the snapshot ───────────────────────────────────────────────────────────
 
-def sessions_of(st, stats, hook_sessions):
+def sessions_of(st, stats, hook_sessions, now=None):
     """Sessions merged as ``collect.sessions`` merges them (the adapters first, then hook records nobody
-    reported), with ``rx``/``tx`` None where nobody measured them."""
+    reported), with ``rx``/``tx``/``at`` None where nobody measured them."""
+    at = round(float(now), 3) if now is not None else None
     out, seen = [], set()
     for kind in model.enabled_kinds(st):
         s = stats.get(kind)
         for x in (s or {}).get("sessions") or []:
             if not isinstance(x, dict):
                 continue
+            rx, tx = _int(x.get("rx")), _int(x.get("tx"))
             rec = {"kind": kind, "device": x.get("device"), "ip": x.get("ip"), "since": epoch(x.get("since")),
-                   "rx": _int(x.get("rx")), "tx": _int(x.get("tx"))}
+                   "rx": rx, "tx": tx, "at": at if (rx is not None and tx is not None) else None}
+            last_ts = epoch(x.get("last"))
+            if last_ts is not None:
+                rec["last"] = last_ts
             out.append(rec)
             seen.add((kind, rec["ip"]))
     for x in hook_sessions or []:
         if (x.get("kind"), x.get("ip")) not in seen:
             out.append({"kind": x.get("kind"), "device": x.get("device"), "ip": x.get("ip"),
-                        "since": epoch(x.get("since")), "rx": None, "tx": None})
+                        "since": epoch(x.get("since")), "rx": None, "tx": None, "at": None})
     return out
 
 
+def _sess_rank(s):
+    act = s.get("last")
+    if isinstance(act, (int, float)) and not isinstance(act, bool) and act > 0:
+        return (act, s.get("since") or 0)
+    start = s.get("_start")
+    if not (isinstance(start, (int, float)) and not isinstance(start, bool) and start > 0):
+        start = s.get("since") or 0
+    return (start, s.get("since") or 0)
+
+
 def devices_of(st, sess):
-    """{device id: {"online", "inbound", "addr", "since", "rx", "tx"}} of every device of the state."""
+    """{device id: {"online", "inbound", "addr", "since", "rx", "tx", "at"}} of every device of the state."""
     by = {}
     for s in sess:
         if s.get("device"):
@@ -1298,13 +1316,20 @@ def devices_of(st, sess):
             continue
         mine = by.get(did) or []
         if not mine:
-            out[did] = {"online": False, "inbound": None, "addr": None, "since": None, "rx": None, "tx": None}
+            out[did] = {"online": False, "inbound": None, "addr": None, "since": None,
+                        "rx": None, "tx": None, "at": None}
             continue
-        last = max(mine, key=lambda s: s.get("since") or 0)
+        last = max(mine, key=_sess_rank)
         rx = [s["rx"] for s in mine if s.get("rx") is not None]
         tx = [s["tx"] for s in mine if s.get("tx") is not None]
+        ats = [s["at"] for s in mine if s.get("rx") is not None and s.get("tx") is not None and s.get("at") is not None]
+        if last.get("rx") is not None and last.get("tx") is not None and last.get("at") is not None:
+            last_at = last["at"]
+        else:
+            last_at = min(ats) if ats else None
         out[did] = {"online": True, "inbound": last.get("kind"), "addr": last.get("ip"), "since": last.get("since"),
-                    "rx": sum(rx) if rx else None, "tx": sum(tx) if tx else None}
+                    "rx": sum(rx) if rx else None, "tx": sum(tx) if tx else None,
+                    "at": last_at if (rx and tx) else None}
     return out
 
 
@@ -1387,6 +1412,8 @@ class Live(object):
         self.doc = None
         self.st = None
         self.sessions = []
+        self._sess_track = {}       # (did, kind, ip) -> {"rx", "tx", "last", "start", "seen"}
+        self._sess_primed = False   # round 1 must not treat pre-existing cumulative WG bytes as fresh traffic
         self._loaded = False
         self.activity_ts = None     # the stamp of the newest window of activity written (SPEC-activity §5.1; collect)
         self.activity_open = None   # the open window of activity (kaskad.activity.open_view; collect), 3.3.7.10
@@ -1519,6 +1546,56 @@ class Live(object):
                 self._told_dirty = False
             except OSError:
                 pass
+
+    def _stamp_sessions(self, sess, now):
+        """Track session arrival and real byte growth (>= ACTIVE_GROWTH_BYTES) in place so multi-inbound devices pick
+        the actively carrying inbound instead of an idle WG/AWG tunnel doing ~120 s empty rekey handshakes."""
+        ts_now = round(float(now), 3)
+        for s in sess:
+            did, kind = s.get("device"), s.get("kind")
+            if not did or not kind:
+                continue
+            key = (did, kind, s.get("ip") or "")
+            rx, tx = _int(s.get("rx")), _int(s.get("tx"))
+            ad_last = s.get("last") if isinstance(s.get("last"), (int, float)) and not isinstance(s.get("last"), bool) \
+                and s.get("last") > 0 else None
+            raw_since = s.get("since") if isinstance(s.get("since"), (int, float)) \
+                and not isinstance(s.get("since"), bool) and s.get("since") > 0 else None
+            prev = self._sess_track.get(key)
+            if prev is None:
+                start = raw_since if (raw_since is not None and raw_since <= ts_now) else ts_now
+                if not self._sess_primed:
+                    act = ad_last
+                else:
+                    if ad_last is not None:
+                        act = ad_last
+                    elif rx is not None and tx is not None and (rx + tx) >= ACTIVE_GROWTH_BYTES:
+                        act = ts_now
+                    else:
+                        act = None
+            else:
+                start = prev["start"]
+                act = prev["last"]
+                if ad_last is not None and (act is None or ad_last > act):
+                    act = ad_last
+                if rx is not None and tx is not None and prev["rx"] is not None and prev["tx"] is not None:
+                    if rx < prev["rx"] or tx < prev["tx"]:
+                        delta = rx + tx
+                    else:
+                        delta = (rx - prev["rx"]) + (tx - prev["tx"])
+                    if delta >= ACTIVE_GROWTH_BYTES:
+                        act = max(ts_now, act or 0)
+            self._sess_track[key] = {"rx": rx, "tx": tx, "last": act, "start": start, "seen": ts_now}
+            s["_start"] = start
+            if act is not None:
+                s["last"] = act
+        self._sess_primed = True
+        for k in [k for k, v in self._sess_track.items() if ts_now - v["seen"] > SINCE_KEEP]:
+            self._sess_track.pop(k, None)
+        if len(self._sess_track) > 20000:
+            excess = len(self._sess_track) - 20000
+            for k, _ in sorted(self._sess_track.items(), key=lambda kv: kv[1]["seen"])[:excess]:
+                self._sess_track.pop(k, None)
 
     def _since(self, devs, now, remember=True):
         """«Online since» of ``devs`` (``devices_of``) in place: the moment this collector first saw each device online,
@@ -1981,7 +2058,7 @@ class Live(object):
             hook_sessions = hooks.sessions()
         except (KaskadError, OSError, ValueError):
             hook_sessions = []
-        sess = sessions_of(st, stats, hook_sessions)
+        sess = sessions_of(st, stats, hook_sessions, now=now)
         gw_on = model.enabled(st)
         inbounds = {}
         problems = []
@@ -2085,6 +2162,7 @@ class Live(object):
         from . import ndp
         ndp_doc = ndp.status_doc(runner)
         ndp_key, ndp_args = ndp.message_for(ndp_doc)
+        self._stamp_sessions(sess, now)
         self._prune(now)
         self.seq += 1
         doc = {"v": V, "ts": round(now, 3), "seq": self.seq,
@@ -2127,7 +2205,8 @@ class Live(object):
             hook_sessions = hooks.sessions()
         except (KaskadError, OSError, ValueError):
             hook_sessions = []
-        sess = sessions_of(st, stats, hook_sessions)
+        sess = sessions_of(st, stats, hook_sessions, now=now)
+        self._stamp_sessions(sess, now)
         self.seq += 1
         doc = dict(self.doc)
         doc.update({"ts": round(now, 3), "seq": self.seq, "devices": self._since(devices_of(st, sess), now),
@@ -2143,6 +2222,7 @@ class Live(object):
         if self.doc is None or self.st is None:
             return None
         now = _now() if now is None else now
+        sample_at = round(float(now), 3)
         sess = [dict(s) for s in self.sessions]
         inbounds = {}
         for kind, rec in (self.doc.get("inbounds") or {}).items():
@@ -2160,9 +2240,11 @@ class Live(object):
                     for s in sess:
                         if s.get("kind") == kind and s.get("device") in by_dev:
                             s["rx"], s["tx"] = by_dev[s["device"]]
+                            s["at"] = sample_at
             if _ifaces(ad):                         # no interfaces (VLESS): the counters of the full round stay
                 rec["rx"], rec["tx"] = iface_bytes(_ifaces(ad))
             inbounds[kind] = rec
+        self._stamp_sessions(sess, now)
         self.seq += 1
         doc = dict(self.doc)
         doc.update({"ts": round(now, 3), "seq": self.seq, "inbounds": inbounds,

@@ -113,13 +113,113 @@ MCP-сервер — ни командной строки, ни туннелей
 
 ---
 
-## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7 и 3.4.8)
+## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4 и 3.5.5)
 
 Стабильные версии выходят в `main`, предварительные сборки — в `test`, разработка идёт в `dev`.
 Ветка `k3` заморожена на 3.3.3. До публикации 3.4 в `main` там остаётся Kaskad PRO 2.13.2.
 Версию доступной сборки проверьте в goInstaller перед установкой.
 
 ### Что нового
+
+**3.5.5 — нормализация uTLS-отпечатка `safari`, диагностика фильтрации на зарубежных выходах и подсказка смены адреса после сертификата**
+
+- Парсер выходов (`PARSER_VER=31`) и рендер Xray (как для `< 26.12`, так и для плоских выходов `26.12.22+` и горячей замены `ado`) автоматически нормализуют `fp=randomized`, `random`, `randomizednoalpn` и пустой `fp` в `safari` (никогда в `chrome`), сохраняя явно заданные отпечатки (`safari`, `firefox`, `ios`, `chrome`) и не трогая `hysteria`.
+- Добавлена фоновая и ручная (`kaskadctl gw check --probe-filter`) проверка зарубежных выходов на фильтрацию зарубежных сайтов (WhiteVPN или фильтрация DNS/IP через обычный TCP `:53`, HTTP `:80` и TLS `:443`, без DoH `:443`/DoT `:853`): предупреждение показывается в панели, CLI и предпросмотре, в строгом пресете выход деградирует с предпочтением чистых выходов без разрыва трафика, а внутренние выходы `ru` не затрагиваются.
+- После выпуска боевого сертификата Let's Encrypt (`site cert issue`) при включённом шлюзе с IPv4-адресом клиентов возвращается подсказка `host_switch_hint` (в CLI печатается команда `kaskadctl gw host <домен>`, в панели открывается диалог смены адреса) без скрытой перезаписи `gateway.host` и без поломки существующих ключей.
+
+*In English.* **3.5.5 — `safari` uTLS fingerprint normalization, foreign-site filtering diagnostics on abroad exits, and post-certificate host switch hint**
+
+- The exit parser (`PARSER_VER=31`) and Xray renderer (covering pre-`26.12`, flat `26.12.22+` outbounds, and live `ado` hot-apply) normalize `fp=randomized`, `random`, `randomizednoalpn`, and empty/missing `fp` to `safari` (never `chrome`), preserving explicit fingerprints (`safari`, `firefox`, `ios`, `chrome`) and leaving `hysteria` untouched.
+- Added periodic and on-demand (`kaskadctl gw check --probe-filter`) filtering detection for `abroad` exits (WhiteVPN or DNS/IP filtering using plain TCP `:53`, HTTP `:80`, and TLS `:443`, never DoH `:443` or DoT `:853`): warnings surface in the panel, CLI, and preview, `strict` groups degrade filtered exits in favor of unfiltered ones without blackholing traffic, and `ru` exits ignore filtering.
+- After issuing a production Let's Encrypt certificate (`site cert issue`) while the gateway is enabled on a raw IPv4 client address, K-3 returns an explicit `host_switch_hint` (printing `kaskadctl gw host <domain>` in CLI and opening the host dialog in the panel) without silently modifying `gateway.host` or breaking existing keys.
+
+**3.5.4 — выбор активного входа на «Схеме» по трафику и пропорциональные линии «Активность · сутки»**
+
+- На «Схеме» активный вход выбирается по трафику (метка `last` Xray и рост счётчиков от 512 Б на 2 с опросах): фоновые пересогласования WireGuard и AmneziaWG раз в 2 мин не перехватывают Hysteria2 и VLESS, а переключение на подключённый AmneziaWG видно за 2 с.
+- Линия «Активность · сутки» в таблице пользователей строится пропорционально пику строки (как в окне «Сутки») при сохранении логарифмической амплитуды между строками: нет среза выше 500 МиБ и ложных ночных холмов от 1–3 МБ.
+
+*In English.* **3.5.4 — traffic-based active inbound selection on the Diagram and proportional 24h activity preview lines**
+
+- On the Diagram, active inbound selection follows real traffic (Xray `last` timestamps and >= 512 B growth on 2 s ticks): idle 2 min WireGuard and AmneziaWG rekeys never hijack Hysteria2 or VLESS, and reverse switches to connected AmneziaWG update in 2 s.
+- The “Activity · 24h” preview line scales buckets proportionally to each row's peak like the expanded “24h” modal while keeping cross-row peak amplitude, avoiding >500 MiB ceiling clipping and inflated 1–3 MB night hills.
+
+**3.5.3 — защита установки нод выхода от `needrestart`, автооткат и диагностика APT/диска**
+
+- При настройке ноды выхода на Ubuntu/Debian с `needrestart` записывается собственный drop-in `/etc/needrestart/conf.d/99-kaskad-node.conf` (убирается при отключении и откате, чужие файлы и симлинки не трогаются), а юнит `kaskad-node-install-<iid>` защищён от повторного запуска (`ConditionPathExists` + `O_EXCL`), чтобы фоновые обновления ОС не обрывали и не перезапускали установку по кругу.
+- Если установка ноды всё же прервалась с собственным `E_ROLLBACK_PENDING`, K-3 автоматически откатывает её до отключения ноды, а проба заранее обнаруживает незавершённый откат (`goinstall --install-key rollback --iid <iid>`) и недоустановленные продукты (`E_PARTIAL_INSTALL`) вместо ложного `E_CAPS_OLD`.
+- Диагностика блокировок APT/dpkg (`E_INSTALL_LOCK`) и нехватки места на диске (`E_INSTALL_SPACE`) расширена с шага `docker` на остальные шаги установки (`cert`, `nginx`, `site` и др.) для goAmnezia Pro и goVLESS без утечки сырого журнала.
+
+*In English.* **3.5.3 — exit-node `needrestart` protection, self-rollback recovery, and APT/disk diagnostics**
+
+- During exit-node setup on Ubuntu/Debian systems with `needrestart`, K-3 installs an owned drop-in `/etc/needrestart/conf.d/99-kaskad-node.conf` (cleaned up on unenroll/undo while leaving foreign configs and symlinks untouched) and guards `kaskad-node-install-<iid>` against re-execution (`ConditionPathExists` + `O_EXCL`) so background OS upgrades cannot kill and re-trigger an installation.
+- Self-referential `E_ROLLBACK_PENDING` results now trigger automatic rollback before unenrolling the exit node, and probing detects unfinished rollbacks (`goinstall --install-key rollback --iid <iid>`) and interrupted product installs (`E_PARTIAL_INSTALL`) upfront instead of showing a misleading `E_CAPS_OLD`.
+- Safe APT/dpkg lock (`E_INSTALL_LOCK`) and disk-space (`E_INSTALL_SPACE`) failure diagnostics now cover non-docker installation steps (`cert`, `nginx`, `site`, etc.) for both goAmnezia Pro and goVLESS without exposing raw journal lines.
+
+**3.5.2 — графики отклика и частота замеров выходов AmneziaWG**
+
+- На выходах AmneziaWG в простое и в запасных уровнях замер HTTP-отклика следует за основным периодом группы вместе с плановой проверкой раз в 3–5 мин без 12-кратного растягивания до 36–60 мин и без лишних пробуждений сборщика.
+- В карточке «Выходы · час» и на суточном графике «Отклик» в карточке выхода редкие замеры живых и запасных выходов AmneziaWG соединяются в непрерывную линию без распада на точки и пунктир, а минуты со 100% потерями проб, отключение выхода и остановка сборщика честно разрывают график.
+
+*In English.* **3.5.2 — AmneziaWG latency charts and probe cadence**
+
+- On idle and standby-tier AmneziaWG exits, HTTP latency probes follow the group's base period alongside each scheduled 3–5 min health check without 12x stretching to 36–60 min or extra collector wakeups.
+- In the “Exits · hour” card and the 24-hour “Latency” chart of the exit detail view, sparse samples of active and standby AmneziaWG exits render as continuous lines instead of isolated dots or broken dashes, while 100% probe-loss minutes, down states, and collector downtime still break the line honestly.
+
+**3.5.1 — совместимость с Xray 26.12.22+ и стабильность выходов VLESS**
+
+- Ядро Xray обновляется до 26.12.22+ и откатывается на 26.11.9 и 26.3.27 с перестройкой конфигов шлюза и бота между плоскими `settings` (`multiplex`) и прежними `vnext`/`servers` (`mux`), а также с точным чтением `xray api bi`.
+- На выходах Xray восстановлен MSS 1000 для низкого MTU на маршрутах к нодам: рукопожатия TLS 1.3 и Reality не зависают после обновления.
+- При обновлении таблица шлюза применяется до перезапуска сборщика, с откатом на `drop` без модуля `nft_reject_ipv6`, проверкой допуска DNS в `gw_out`, дочитыванием TCP-ответов DNS и сбросом кэша `gw-all` при перезапуске Xray.
+
+*In English.* **3.5.1 — Xray 26.12.22+ compatibility and VLESS exit stability**
+
+- Xray core upgrades to 26.12.22+ and rolls back to 26.11.9 or 26.3.27, adapting gateway and bot configs between flat `settings` (`multiplex`) and legacy `vnext`/`servers` (`mux`) and parsing `xray api bi` table output accurately.
+- Xray exits restore MSS 1000 for low-MTU server paths so TLS 1.3 and Reality handshakes do not stall after updating.
+- Updates apply gateway firewall rules before restarting the collector, fall back to `drop` without `nft_reject_ipv6`, verify local DNS access in `gw_out`, preserve half-closed TCP DNS replies, and clear cached `gw-all` overrides on Xray restart.
+
+**3.5 — маршрутизация и каскад VLESS, живая скорость на схеме и правила для торрентов**
+
+- Входы Xray ведут порт 53 в раздельный DNS шлюза и читают домен из HTTP, TLS и QUIC на IP-подключениях. Кэши CDN идут через выход, учтены правила `finalRules` Xray 26.11+, а без выходов российские сайты работают сразу.
+- В каскаде VLESS буфер увеличен до 512 КиБ, буферы сокетов — до 8 МиБ, сегмент выходов Xray — до MSS 1360, а DNS идёт через XUDP с запретом UDP 443 для Vision. Под нагрузкой выход стабилен, смена пути чистит сессии.
+- На «Схеме» скорость VLESS не падает в ноль между опросами и после перехода с AmneziaWG, а «Фильтр узла» открывает «Блокировку». Фильтр торрентов виден в списках, учитывает расписание и закрывает точные порты.
+
+*In English.* **3.5 — VLESS routing and cascade performance, live diagram speeds and torrent rules**
+
+- Xray client inbounds route port 53 to local split DNS and sniff HTTP, TLS and QUIC domains on raw-IP connections. Force-routed CDN caches use exits, Xray 26.11+ `finalRules` work, and Russian sites open if exits fail.
+- VLESS cascade speed and stability improve with a 512 KiB relay buffer, 8 MiB socket buffers, MSS 1360 on Xray exits, and XUDP DNS with UDP 443 rejected on Vision. Heavy load holds the exit; route switches flush flows.
+- On the Diagram, VLESS speeds stay steady between fast polls and after switching from AmneziaWG, and Server filter opens Blocking. Torrent trackers and seeding stays visible when off, follows schedules and exact ports.
+
+**3.4.11 — установка нод и проверка сервера**
+
+- При сбое Docker мастер показывает, на каком этапе остановилась установка goAmnezia Pro. Кнопка «Скопировать для поддержки» копирует код, номер попытки и пояснение без паролей и содержимого журнала. После завершённого отката можно заново проверить SSH по прежнему адресу и порту.
+- На канале `dev` К3 берёт goAmnezia Pro из `dev`. Установщик даёт Docker время на запуск и различает ошибки пакетов, службы, API и сети. Для goInstaller и goVLESS остаётся `test`. Явный выбор `--ref` действует на все компоненты.
+- При запуске проверки сервера видно, почему кнопка временно недоступна. Панель показывает ход проверки, обновляет результаты и поясняет, какие замеры не удалось получить.
+
+*In English.* **3.4.11 — node installation and server checks**
+
+- When Docker fails, the wizard shows where goAmnezia Pro setup stopped. Copy for support includes the error code, attempt ID and explanation without passwords or log contents. After rollback, you can check SSH again using the same address and port.
+- On the `dev` channel, K3 fetches goAmnezia Pro from `dev`. The installer waits for Docker to start and distinguishes package, service, API and network failures. goInstaller and goVLESS still use `test`. An explicit `--ref` applies to all components.
+- The panel explains why the server check button is temporarily unavailable. It shows progress, refreshes results and identifies missing measurements.
+
+**3.4.10 — мониторинг сети и схема подключений**
+
+- К3 сверяет незакрытые события с данными мониторинга. Если после перезагрузки связь есть, старое событие больше не окрашивает весь день в красный. Подтверждённые перерывы по-прежнему видны в истории.
+- В «Протоколах» отдельно показаны вход для устройств, выходная управляемая нода (ВУН) и выход по ключу. Схема показывает настроенные подключения. Если одна нода даёт выходы по IPv4 и IPv6, она учитывается один раз.
+
+*In English.* **3.4.10 — Network monitoring and the connection diagram**
+
+- K3 checks open outage events against monitoring data. If the server is online after a reboot, an old event no longer marks the entire day as offline. Confirmed outages remain in the history.
+- The Protocols diagram separates device access, managed exit nodes and key-based exits. It shows configured connections and counts each exit node once, even when it provides both IPv4 and IPv6 exits.
+
+**3.4.9 — вход в настройки Telegram и ИИ**
+
+- Раздел «Бот и ИИ-агент» остаётся открытым, если сервис ИИ отклоняет авторизацию. В карточке ИИ появится подсказка о повторном входе в ChatGPT или проверке API-ключа.
+- Если перейти в другой раздел до загрузки списка моделей, запоздалый ответ ИИ больше не откроет форму входа в К3. Когда срок сеанса самой панели истечёт, К3 по-прежнему попросит войти.
+
+*In English.* **3.4.9 — Telegram and AI settings**
+
+- The bot and AI settings stay open if the AI service rejects your credentials. The AI card prompts you to sign in to ChatGPT again or check your API key.
+- If you switch sections while the model list is loading, a late response from the AI service no longer opens the K3 login form. K3 still asks you to sign in when your panel session expires.
 
 **3.4.8 — выходы SOCKS5 и HTTP, уведомления в Telegram**
 
@@ -3364,10 +3464,85 @@ When the choice arrives:
 При совпадении с `main` выбирается `main`, даже если та же версия есть в `test`. Если файл новее `main`
 и совпадает с `test`, выбирается `test`. Если он новее обеих веток, выбирается `dev`.
 Без ответа GitHub установщик оставляет выбор открытым. Меню 11 на сервере без записи проверяет `main`,
-затем при более старой версии — `test` и по тому же правилу `dev`. Для установки нод выхода K-3 берёт
-goInstaller и продукты из `main` только при записанной `main`. В остальных случаях по умолчанию используется `test`.
+затем при более старой версии — `test` и по тому же правилу `dev`.
+
+При установке ноды выхода параметр `--ref` задаёт ветку для всех компонентов. Без него на канале `main`
+все компоненты берутся из `main`. На канале `dev` К3 берёт goAmnezia Pro из `dev`, а goInstaller и goVLESS
+из `test`. На остальных каналах и без записи о канале все компоненты берутся из `test`.
 
 ### Как откатить
+
+**Откат с 3.5.5 на 3.5.4** — сохраните копию настроек. В 3.5.4 вернутся прежний парсер `PARSER_VER=30` без нормализации `fp=randomized`/`random`/пустого `fp` в `safari`, отключатся проверка фильтрации зарубежных сайтов (WhiteVPN/DNS-IP) на зарубежных выходах и подсказка смены адреса клиентов после выпуска сертификата Let's Encrypt. Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+  echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
+  bash installer-3.5.4.sh
+```
+
+**Откат с 3.5.4 на 3.5.3** — сохраните копию настроек. В 3.5.3 вернутся прежний выбор входа на «Схеме» по времени `since` и прежнее логарифмическое масштабирование каждого окна предпросмотра «Активность · сутки». Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+  echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
+  bash installer-3.5.3.sh
+```
+
+**Откат с 3.5.3 на 3.5.2** — сохраните копию настроек. В 3.5.2 вернутся прежние настройки запуска установки нод выхода без исключения `needrestart`, без расширенной пробы незавершённого отката и без диагностики APT/диска вне шага `docker`. Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+  echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
+  bash installer-3.5.2.sh
+```
+
+**Откат с 3.5.2 на 3.5.1** — сохраните копию настроек. В 3.5.1 вернутся прежний интервал HTTP-замеров AmneziaWG в простое и прежняя отрисовка пропусков на графиках отклика выходов. Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+  echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
+  bash installer-3.5.1.sh
+```
+
+**Откат с 3.5.1 на 3.5** — сохраните копию настроек. Если ядро Xray обновлено до 26.12.22+, перед откатом К3 верните ядро Xray на 26.11.9 или 26.3.27 в разделе «Ядро Xray». Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+  echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
+  bash installer-3.5.sh
+```
+
+**Откат с 3.5 на 3.4.11** — сохраните копию настроек. В 3.4.11 вернутся прежние параметры буферов и маршрутизации DNS на входах Xray, обновление скоростей на схеме и прежнее отображение фильтра торрентов в правилах. Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+  echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
+  bash installer-3.4.11.sh
+```
+
+**Откат с 3.4.11 на 3.4.10** — сохраните копию настроек. В 3.4.10 вернутся прежние сообщения об установке нод и проверке сервера. Откат К3 не меняет уже установленное ПО на нодах.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+  echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
+  bash installer-3.4.10.sh
+```
+
+**Откат с 3.4.10 на 3.4.9** — сохраните копию настроек. В 3.4.9 вернётся прежняя схема протоколов, а мониторинг может завысить время без сети после перезапуска.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+  echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
+  bash installer-3.4.9.sh
+```
+
+**Откат с 3.4.9 на 3.4.8** — сохраните копию настроек. В версии 3.4.8 при ошибке авторизации ИИ панель может снова попросить войти.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+  echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
+  bash installer-3.4.8.sh
+```
 
 **Откат с 3.4.8 на 3.4.7** — сохраните резервную копию. До отката переведите устройства и правила на поддерживаемые выходы и удалите выходы SOCKS5 и HTTP.
 
@@ -3739,7 +3914,79 @@ nft flush chain ip6 kaskad6 gw_edge6; nft delete chain ip6 kaskad6 gw_edge6; nft
    версии не записаны: какие файлы на каком адресе — по последней записи 3.3.7.16, возможна лишняя пометка «выдайте
    заново».
 
-*In English.* **Rolling back from 3.4.8 to 3.4.7** — back up your settings. Move devices and rules to supported exits and remove SOCKS5 and HTTP exits before rolling back.
+*In English.* **Rolling back from 3.5.5 to 3.5.4** — back up your settings. Version 3.5.4 restores `PARSER_VER=30` without `fp=randomized`/`random`/empty normalization to `safari`, removes the foreign-website filtering check (WhiteVPN/DNS-IP) on `abroad` exits, and removes the post-certificate client host switch hint. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+  echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
+  bash installer-3.5.4.sh
+```
+
+*In English.* **Rolling back from 3.5.4 to 3.5.3** — back up your settings. Version 3.5.3 restores the previous `since`-based active inbound selection on the Diagram and the previous per-bucket logarithmic scaling of the “Activity · 24h” preview line. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+  echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
+  bash installer-3.5.3.sh
+```
+
+*In English.* **Rolling back from 3.5.3 to 3.5.2** — back up your settings. Version 3.5.2 restores the previous exit-node installation launch without the `needrestart` exclusion, pending-rollback probe detection, or non-docker APT/disk diagnostics. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+  echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
+  bash installer-3.5.2.sh
+```
+
+*In English.* **Rolling back from 3.5.2 to 3.5.1** — back up your settings. Version 3.5.1 restores the previous idle HTTP probe interval for AmneziaWG exits and the previous gap rendering on exit latency charts. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+  echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
+  bash installer-3.5.1.sh
+```
+
+*In English.* **Rolling back from 3.5.1 to 3.5** — back up your settings. If Xray core was updated to 26.12.22+, roll Xray core back to 26.11.9 or 26.3.27 in Xray Core before rolling back K3. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+  echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
+  bash installer-3.5.sh
+```
+
+*In English.* **Rolling back from 3.5 to 3.4.11** — back up your settings. Version 3.4.11 restores the previous Xray inbound DNS and buffer settings, diagram speed updates and torrent filter display in routing rules. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+  echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
+  bash installer-3.4.11.sh
+```
+
+*In English.* **Rolling back from 3.4.11 to 3.4.10** — back up your settings. Version 3.4.10 restores the previous node installation and server check messages. Rolling back K3 leaves existing node software in place.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+  echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
+  bash installer-3.4.10.sh
+```
+
+*In English.* **Rolling back from 3.4.10 to 3.4.9** — back up your settings first. Version 3.4.9 restores the previous diagram and can overstate downtime after a restart.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+  echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
+  bash installer-3.4.9.sh
+```
+
+*In English.* **Rolling back from 3.4.9 to 3.4.8** — back up your settings first. In 3.4.8 an AI authentication error can bring up the panel login form again.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+  echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
+  bash installer-3.4.8.sh
+```
+
+**Rolling back from 3.4.8 to 3.4.7** — back up your settings. Move devices and rules to supported exits and remove SOCKS5 and HTTP exits before rolling back.
 
 ```bash
 curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&

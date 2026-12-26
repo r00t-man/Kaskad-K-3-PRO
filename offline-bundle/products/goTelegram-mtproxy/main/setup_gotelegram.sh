@@ -3,8 +3,8 @@
 # --- КОНФИГУРАЦИЯ ---
 ALIAS_NAME="gotelegram"
 BINARY_PATH="/usr/local/bin/gotelegram"
-TIP_LINK="https://pirs.host/?ref=05Z7SHZN"
-PROMO_LINK="https://t.me/centhost_bot?start=r_8126922538"
+TIP_LINK="https://pay.cloudtips.ru/p/7410814f"
+PROMO_LINK="https://vk.cc/ct29NQ"
 
 # --- ЦВЕТА ---
 RED='\033[0;31m'
@@ -42,14 +42,14 @@ get_ip() {
 show_promo() {
     clear
     echo -e "${MAGENTA}╔══════════════════════════════════════════════════════════════╗${NC}"
-    echo -e "${MAGENTA}║          ХОСТИНГ СО СКИДКОЙ ДО -60% ОТ HONEST VPN              ║${NC}"
+    echo -e "${MAGENTA}║          ХОСТИНГ СО СКИДКОЙ ДО -60% ОТ ANTEN-KA              ║${NC}"
     echo -e "${MAGENTA}╚══════════════════════════════════════════════════════════════╝${NC}"
     echo -e "${CYAN}  >>> Ссылка: $PROMO_LINK ${NC}"
     echo -e "\n${MAGENTA}❖ •••••••••••••••••• АКТУАЛЬНЫЕ ПРОМОКОДЫ •••••••••••••••••• ❖${NC}"
     printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "OFF60" "Скидка 60% на ПЕРВЫЙ МЕСЯЦ"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "Honest VPN" "Буст 20% + 3% (оплата за 3 МЕС)"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "Honest VPN" "Буст 15% + 5% (оплата за 6 МЕС)"
-    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "Honest VPN" "Буст 5% + 5% (оплата за 12 МЕС)"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka20" "Буст 20% + 3% (оплата за 3 МЕС)"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka6" "Буст 15% + 5% (оплата за 6 МЕС)"
+    printf "  ${YELLOW}%-12s${NC} : ${WHITE}%s${NC}\n" "antenka12" "Буст 5% + 5% (оплата за 12 МЕС)"
     echo -e "${MAGENTA}❖ •••••••••••••••••••••••••••••••••••••••••••••••••••••••••• ❖${NC}"
     qrencode -t ANSIUTF8 "$PROMO_LINK"
     echo -e "${GREEN}Сканируйте QR для перехода на хостинг${NC}"
@@ -124,7 +124,7 @@ show_exit() {
     echo -e "\n${MAGENTA}💰 ПОДДЕРЖКА АВТОРА (CloudTips)${NC}"
     qrencode -t ANSIUTF8 "$TIP_LINK"
     echo -e "Донат: $TIP_LINK"
-    echo -e "YouTube: https://status.h0nest.men/@Honest_vpn_8_bot"
+    echo -e "YouTube: https://www.youtube.com/@antenkaru"
     exit 0
 }
 
@@ -134,7 +134,7 @@ install_deps
 show_promo # Промо теперь только один раз при старте
 
 while true; do
-    echo -e "\n${MAGENTA}=== GoTelegram Manager (by Honest VPN) ===${NC}"
+    echo -e "\n${MAGENTA}=== GoTelegram Manager (by anten-ka) ===${NC}"
     echo -e "1) ${GREEN}Установить / Обновить прокси${NC}"
     echo -e "2) Показать данные подключения${NC}"
     echo -e "3) ${YELLOW}Показать PROMO снова${NC}"

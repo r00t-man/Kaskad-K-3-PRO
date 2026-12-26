@@ -562,12 +562,12 @@ _import_adopt_locked() {
     # подключаются сейчас, остались бы без сервиса. Подхватываем и предупреждаем словами (ipacket_warnings в ответе).
     # Остальные правила линейки к чужому рабочему контейнеру по-прежнему не применяем.
     local ipk ipk_warn
-    ipk=$(ga_amn_ipacket_reason "$params" adopt)
+    ipk=$(ga_amn_ipacket_reason "$params" adopt "$line")
     if [ -n "$ipk" ]; then
         ga_err params_invalid "$(tf import_err_ipacket "$container" "$ipk")" 2
         return 2
     fi
-    ipk_warn=$(ga_amn_ipacket_warnings "$params")
+    ipk_warn=$(ga_amn_ipacket_warnings "$params" "$line")
     # Пределы того, что пишем мы (1.0.13: тайминги 3.1 вне коридора, связка таймингов, всплеск мусора, Jc + число I,
     # хвосты 3.1 + разные S + широкие H) — у чужого работающего конфига не отказ, а предупреждение словами
     # (param_warnings в ответе): правка того же значения потом — по правилам записи.
@@ -601,10 +601,11 @@ _import_adopt_locked() {
 
     # 2. Профиль в config.json: контейнер как есть, линейка по конфигу,
     # пресет imported, образ приложения (тег latest).
-    entry_json=$(jq -cn --arg line "$line" --arg c "$container" --argjson port "$port" --arg subnet "$subnet" \
-        --arg iface "$iface" --arg image "$repo" --arg tag "$tag" --arg digest "$digest" --argjson params "$params" \
+    # Параметры профиля (HeaderProtectionKey 3.1) — через stdin, не аргументом jq: argv виден в /proc/*/cmdline (HPK-ARGV-01).
+    entry_json=$(printf '%s' "$params" | jq -ce --arg line "$line" --arg c "$container" --argjson port "$port" \
+        --arg subnet "$subnet" --arg iface "$iface" --arg image "$repo" --arg tag "$tag" --arg digest "$digest" \
         --arg pub "$pub" --arg now "$(ga_now)" --arg built "$image" '
-        {line: $line, container: $c, port: $port, subnet: $subnet, iface: $iface, image: $image, image_tag: $tag,
+        . as $params | {line: $line, container: $c, port: $port, subnet: $subnet, iface: $iface, image: $image, image_tag: $tag,
          image_digest: $digest, preset: "imported", params: $params, server_pubkey: $pub, installed_at: $now,
          enabled: true, imported: true, imported_at: $now, built_image: $built}') || return 1
     ga_config_set ".profiles.$profile" "$entry_json" || { ga_err config_write_failed "$(t amnezia_err_config)"; return 1; }
@@ -688,7 +689,7 @@ _import_adopt_locked() {
     ga_capture i1conv ga_amn_i1_universal "$profile" || i1conv=""
     if [ -n "$i1conv" ]; then
         pnow=$(ga_config_get ".profiles.$profile.params" 2>/dev/null | jq -c 'if type == "object" then . else {} end' 2>/dev/null)
-        [ -n "$pnow" ] && ipk_warn=$(ga_amn_ipacket_warnings "$pnow")
+        [ -n "$pnow" ] && ipk_warn=$(ga_amn_ipacket_warnings "$pnow" "$line")
     fi
     # Теги I1–I5, которые понимает не каждая реализация (KMOD-02), — предупреждением: в SSH строкой, мосту, боту и
     # панели — полем ipacket_warnings (слова на языке сервера).
@@ -800,7 +801,13 @@ _import_reconcile_locked() {
     if [ "$mode" = apply ]; then
         local i1conv=""
         ga_capture i1conv ga_amn_i1_universal "$profile" || i1conv=""
-        if [ -n "$i1conv" ]; then log_dim "$(tf mig_i1_universal "$profile")"; fi
+        if [ -n "$i1conv" ]; then
+            if [[ "$(ga_config_get ".profiles.$profile.params.I1" 2>/dev/null)" == *"<r "* ]]; then
+                log_dim "$(tf mig_i1_quic "$profile")"
+            else
+                log_dim "$(tf mig_i1_universal "$profile")"
+            fi
+        fi
     fi
     jq -cn --arg p "$profile" --arg c "$container" --argjson sync "$in_sync" --argjson new "$new" --argjson gone "$gone" \
         --argjson applied "$applied" --argjson n "$n" --argjson d "$d" --argjson added "$added" --argjson sk "$skipped" '

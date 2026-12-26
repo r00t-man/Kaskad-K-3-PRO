@@ -21,11 +21,11 @@
 # попадает: /proc/<pid>/cmdline читает любой локальный пользователь.
 #
 # Локальное дерево вместо GitHub: GOINST_SRC_<id>=/путь, где id — один из
-# govless gotelegram godns gokaskad gowarp. Ветка: GOINST_REF_<id>.
+# govless gotelegram godns gokaskad gowarp goamnezia. Ветка: GOINST_REF_<id>.
 
 set -uo pipefail
 
-GOINST_VERSION="1.3.5"
+GOINST_VERSION="1.3.7"
 GOINST_DIR="${GOINST_DIR:-/opt/go-installer}"
 GOINST_BIN="${GOINST_BIN:-/usr/local/bin/goinstall}"
 GOINST_BIN_ALIAS="${GOINST_BIN_ALIAS:-/usr/local/bin/go-installer}"
@@ -81,6 +81,20 @@ _pick_lang() {
 LANG_CODE="${GOINST_LANG:-$(_pick_lang)}"
 bi() { if [ "$LANG_CODE" = "en" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
+# Bash 4.2+ built-in date formatting with Bash 4.0-4.1 fallback.
+_BASH_PRINTF_T=0
+if [ "${BASH_VERSINFO[0]:-0}" -gt 4 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 2 ]; }; then
+    _BASH_PRINTF_T=1
+fi
+_fmt_epoch_v() {  # _fmt_epoch_v <var> <fmt> [epoch|-1]
+    local __fe_v="$1" __fe_f="$2" __fe_e="${3:--1}" __fe_r=""
+    if [ "$_BASH_PRINTF_T" = 1 ]; then printf -v "$__fe_v" "%(${__fe_f})T" "$__fe_e"; return 0; fi
+    if [ "$__fe_e" = -1 ]; then __fe_r=$(date "+${__fe_f}" 2>/dev/null) || __fe_r=""
+    else __fe_r=$(date -d "@${__fe_e}" "+${__fe_f}" 2>/dev/null || date -r "${__fe_e}" "+${__fe_f}" 2>/dev/null) || __fe_r=""; fi
+    printf -v "$__fe_v" '%s' "$__fe_r"
+}
+_fmt_epoch() { local __fe_out=""; _fmt_epoch_v __fe_out "$1" "${2:--1}"; printf '%s' "$__fe_out"; }
+
 # Наличие команды; GOINST_FAKE_CMDS="warp-cli" — подмена для тестов.
 have_cmd() {
     if [ -n "${GOINST_FAKE_CMDS+x}" ]; then
@@ -122,7 +136,7 @@ read_line() {
     fi
     printf -v "$__var" '%s' "$__v"
     [ -n "$__v" ] && return 0
-    echo ""; return 1
+    echo "" >&2; return 1
 }
 
 # confirm <вопрос> <умолчание y|n>
@@ -133,6 +147,7 @@ read_line() {
 # разговоре человек не держит.
 confirm() {
     local q="$1" def="${2:-n}" ans tries=0 mark_yes="" mark_no=""
+    CONFIRM_EOF=""; CONFIRM_BAD=""
     if [ "$def" = "y" ]; then mark_yes=" ${DIM}— $(bi "по умолчанию" "default")${NC}"
     else mark_no=" ${DIM}— $(bi "по умолчанию" "default")${NC}"; fi
     while [ "$tries" -lt 3 ]; do
@@ -141,7 +156,7 @@ confirm() {
         echo -e "  $q" >&2
         echo -e "  ${CYAN}1)${NC} $(bi "Да" "Yes")${mark_yes}" >&2
         echo -e "  ${CYAN}2)${NC} $(bi "Нет" "No")${mark_no}" >&2
-        read_line ans || return 1
+        read_line ans || { CONFIRM_EOF=1; return 1; }
         if [ -z "$ans" ]; then
             [ "$def" = "y" ] && return 0
             return 1
@@ -152,6 +167,7 @@ confirm() {
             *) warn "$(bi "Ответьте цифрой: 1 — да, 2 — нет." "Answer with a digit: 1 for yes, 2 for no.")" ;;
         esac
     done
+    CONFIRM_BAD=1
     return 1
 }
 
@@ -206,7 +222,8 @@ lang_persist() {
     local f d
     [ "$LANG_ASKED" = "yes" ] || return 0
     f=$(lang_file); d=$(dirname "$f")
-    mkdir -p "$d" 2>/dev/null || return 0
+    ( umask 077; mkdir -p "$d" ) 2>/dev/null || return 0
+    chmod 700 "$d" 2>/dev/null || true
     printf '%s\n' "$LANG_CODE" > "$f" 2>/dev/null || return 0
     chmod 644 "$f" 2>/dev/null || true
     LANG_ASKED=""
@@ -382,7 +399,7 @@ prod_installed_mode() {
     local id="$1" f m
     f=$(prod_config_file "$id") || return 1
     [ -r "$f" ] || return 1
-    m=$(sed -n -E 's/.*"mode"[[:space:]]*:[[:space:]]*"([a-z_]+)".*/\1/p' "$f" 2>/dev/null | head -1) || m=""
+    m=$(sed -n -E '/"mode"[[:space:]]*:[[:space:]]*"[a-z_]+"/{s/.*"mode"[[:space:]]*:[[:space:]]*"([a-z_]+)".*/\1/p;q;}' "$f" 2>/dev/null) || m=""
     [ -n "$m" ] || return 1
     # Значение должно быть из списка режимов ЭТОГО продукта: чужое или
     # незнакомое слово режимом не считается, иначе проверка портов пойдёт
@@ -403,20 +420,107 @@ _goamnezia_installed() {
     grep -qE '"installed"[[:space:]]*:[[:space:]]*true' "$f" 2>/dev/null
 }
 
+# Half-installed goAmnezia pro (e.g. SIGTERM mid key-install before config.json got
+# "installed": true): .key-install.json reports state "installing" or "partial".
+_goamnezia_key_install_state() {
+    local cfg d f st="" sz
+    cfg=$(prod_config_file goamnezia) || return 1
+    d=$(dirname -- "$cfg")
+    [ -d "$d" ] && [ ! -L "$d" ] || return 1
+    f="$d/.key-install.json"
+    [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    if command -v python3 >/dev/null 2>&1; then
+        st=$(python3 -I - "$f" <<'PY' 2>/dev/null || true
+import json, os, stat, sys
+def nodup(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError("dup")
+        d[k] = v
+    return d
+def badconst(_x):
+    raise ValueError("const")
+fd = -1
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        sys.exit(1)
+    with os.fdopen(fd, "rb") as fh:
+        fd = -1
+        raw = fh.read(65537)
+    if len(raw) > 65536:
+        sys.exit(1)
+    o = json.loads(raw.decode("utf-8"), object_pairs_hook=nodup, parse_constant=badconst)
+except Exception:
+    if fd >= 0:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    sys.exit(1)
+if isinstance(o, dict) and o.get("state") in ("installing", "partial"):
+    print(o["state"])
+PY
+        )
+    else
+        # Best-effort fallback when python3 is absent (size-capped).
+        sz=$(head -c 65537 -- "$f" 2>/dev/null | wc -c | tr -d ' ')
+        case "$sz" in ''|*[!0-9]*) return 1 ;; esac
+        [ "$sz" -le 65536 ] || return 1
+        st=$(sed -n -E '/"state"[[:space:]]*:[[:space:]]*"(installing|partial)"/{s/.*"state"[[:space:]]*:[[:space:]]*"(installing|partial)".*/\1/p;q;}' "$f" 2>/dev/null) || st=""
+    fi
+    case "$st" in
+        installing|partial) printf '%s' "$st"; return 0 ;;
+    esac
+    return 1
+}
+
+_prod_incomplete() {
+    [ -n "${GOINST_FAKE_INSTALLED+x}" ] && return 1
+    [ "$1" = goamnezia ] || return 1
+    ! prod_installed goamnezia || return 1
+    _goamnezia_key_install_state >/dev/null
+}
+
 # У goDNS config.json появляется уже при выборе языка; «стоит» — только
 # когда есть домен, отпечаток применённой конфигурации или версия.
+_GODNS_STATE_KEY=""
+_GODNS_STATE_RC=""
 _godns_state_present() {
-    local f=/opt/godns/config.json
-    [ -f "$f" ] || return 1
-    command -v python3 >/dev/null 2>&1 || { grep -qE '"(domain|applied_fingerprint|godns_version)"[[:space:]]*:[[:space:]]*"[^"]+"' "$f"; return; }
-    python3 - "$f" <<'PY' 2>/dev/null
+    local f key rc=0
+    f=$(prod_config_file godns)
+    if [ "${GOINST_SCAN_CACHE:-0}" = 1 ]; then
+        key="${_SCAN_CACHE_GEN:-0}|${GOINST_FS_ROOT:-}|$f"
+        if [ "${_GODNS_STATE_KEY:-}" = "$key" ] && [ -n "${_GODNS_STATE_RC:-}" ]; then
+            return "$_GODNS_STATE_RC"
+        fi
+    fi
+    if [ ! -f "$f" ]; then
+        rc=1
+    elif ! command -v python3 >/dev/null 2>&1; then
+        grep -qE '"(domain|applied_fingerprint|godns_version)"[[:space:]]*:[[:space:]]*"[^"]+"' "$f" || rc=1
+    else
+        python3 -I - "$f" <<'PY' 2>/dev/null || rc=1
 import json, sys
 try:
-    d = json.load(open(sys.argv[1]))
+    with open(sys.argv[1], "rb") as fh:
+        raw = fh.read(1048577)
+    if len(raw) > 1048576:
+        sys.exit(1)
+    d = json.loads(raw.decode("utf-8"))
 except Exception:
+    sys.exit(1)
+if not isinstance(d, dict):
     sys.exit(1)
 sys.exit(0 if any(d.get(k) for k in ("domain", "applied_fingerprint", "godns_version")) else 1)
 PY
+    fi
+    if [ "${GOINST_SCAN_CACHE:-0}" = 1 ]; then
+        _GODNS_STATE_KEY="$key"
+        _GODNS_STATE_RC="$rc"
+    fi
+    return "$rc"
 }
 
 # Версия — как получится: у каждого продукта она лежит по-своему.
@@ -468,10 +572,10 @@ prod_local_file() {
 # Достать номер версии из файла. Присваивание ищем в начале строки:
 # упоминание переменной в комментарии или в сообщении версией не является.
 ver_extract() {
-    local file="$1" var="$2" v
+    local file="$1" var="$2" v q="'"
     [ -r "$file" ] || return 1
-    v=$(sed -n -E "s/^[[:space:]]*${var}=\"?([0-9][^\"[:space:]]*)\"?.*/\1/p" "$file" 2>/dev/null | head -1) || v=""
-    [ -n "$v" ] || return 1
+    v=$(sed -n -E "/^[[:space:]]*${var}=[\"${q}]?[0-9]/{s/^[[:space:]]*${var}=[\"${q}]?([0-9][^\"${q}[:space:]]*)[\"${q}]?.*/\1/p;q;}" "$file" 2>/dev/null) || v=""
+    [[ "$v" =~ ^[0-9][A-Za-z0-9._+-]{0,63}$ ]] || return 1
     printf '%s' "$v"
 }
 
@@ -480,10 +584,10 @@ ver_extract() {
 # таблица-подсказка устарела: список продуктов не должен требовать правки
 # установщика ради переименованной переменной.
 ver_extract_any() {
-    local file="$1" v
+    local file="$1" v q="'"
     [ -r "$file" ] || return 1
-    v=$(sed -n -E 's/^[[:space:]]*[A-Z][A-Z0-9_]*VERSION=\"?([0-9][^\"[:space:]]*)\"?.*/\1/p' "$file" 2>/dev/null | head -1) || v=""
-    [ -n "$v" ] || return 1
+    v=$(sed -n -E "/^[[:space:]]*[A-Z][A-Z0-9_]*VERSION=[\"${q}]?[0-9]/{s/^[[:space:]]*[A-Z][A-Z0-9_]*VERSION=[\"${q}]?([0-9][^\"${q}[:space:]]*)[\"${q}]?.*/\1/p;q;}" "$file" 2>/dev/null) || v=""
+    [[ "$v" =~ ^[0-9][A-Za-z0-9._+-]{0,63}$ ]] || return 1
     printf '%s' "$v"
 }
 
@@ -513,8 +617,9 @@ prod_version() {
     # goDNS дополнительно штампует версию в состоянии — годится, когда
     # каталог программы снесли, а состояние осталось.
     if [ "$id" = "godns" ]; then
-        v=$(sed -n -E 's/.*"godns_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "${GOINST_GODNS_CONFIG:-/opt/godns/config.json}" 2>/dev/null | head -1) || v=""
-        [ -n "$v" ] && printf '%s' "$v"
+        f=$(prod_config_file godns)
+        v=$(sed -n -E '/"godns_version"[[:space:]]*:[[:space:]]*"[^"]+"/{s/.*"godns_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p;q;}' "$f" 2>/dev/null) || v=""
+        [[ "$v" =~ ^[0-9][A-Za-z0-9._+-]{0,63}$ ]] && printf '%s' "$v"
     fi
     return 0
 }
@@ -563,20 +668,28 @@ ref_stable() { case "$1" in main|master) return 0 ;; esac; return 1; }
 # прежний вид (стабильная и отладочная), по его сроку решается, пора ли
 # спрашивать; «<id>.@branches» — полный список с test, его читает prod_refs.
 refs_fetch_one() {
-    local id="$1" cfg="$2" repo names
+    local id="$1" cfg="$2" repo names="" rc=0
     repo=$(prod_repo "$id")
     if [ -n "${GOINST_BRANCHES_FIXTURE:-}" ]; then
-        names=$(sed -n -E "s#^${repo}=(.*)\$#\1#p" "$GOINST_BRANCHES_FIXTURE" 2>/dev/null | head -1 | tr ' ' '\n')
+        local _fk _fv
+        if [ -r "$GOINST_BRANCHES_FIXTURE" ]; then
+            while IFS='=' read -r _fk _fv || [ -n "$_fk" ]; do
+                if [ "$_fk" = "$repo" ]; then names="${_fv// /$'\n'}"; break; fi
+            done < "$GOINST_BRANCHES_FIXTURE"
+        fi
     else
-        local tmp rc=0
+        local tmp
         tmp=$(mktemp "${TMPDIR:-/tmp}/goinst-refs.XXXXXX") || return 0
+        GH_GET_CODE=""
         gh_get "https://api.github.com/repos/${repo}/branches?per_page=100" "$cfg" "$tmp" || rc=$?
-        if [ "$rc" -eq 2 ]; then
-            # Лимит: прежний список остаётся, штамп свежий — иначе его
-            # спрашивали бы на каждом такте.
+        if [ "$rc" -eq 2 ] || { [ "$rc" -ne 0 ] && { { [ -n "${GH_DOWN_FILE:-}" ] && [ -s "$GH_DOWN_FILE" ]; } || [[ "${GH_GET_CODE:-000}" =~ ^(000|5[0-9][0-9]|429|408)$ ]]; }; }; then
+            # Лимит или сбой сети/5xx: прежний список остаётся, штамп свежий —
+            # иначе его спрашивали бы на каждом такте.
             rm -f "$tmp"; ver_cache_touch "$id" "@refs"; return 0
         fi
-        names=$(sed -n -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$tmp" 2>/dev/null) || names=""
+        if [ "$rc" -eq 0 ]; then
+            names=$(sed -n -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$tmp" 2>/dev/null) || names=""
+        fi
         rm -f "$tmp"
     fi
     names=$(printf '%s\n' "$names" | refs_sort)
@@ -634,13 +747,18 @@ prod_refs_probe() {
 osr() {
     local v
     v=$(sed -n -E "s/^[[:space:]]*$1=(.*)\$/\1/p" "${GOINST_OS_RELEASE:-/etc/os-release}" 2>/dev/null) || v=""
-    v="${v%%$'\n'*}"; v="${v%\"}"; v="${v#\"}"; printf '%s' "$v"
+    v="${v%%$'\n'*}"; v="${v%$'\r'}"
+    if [[ "$v" == \"*\" ]]; then v="${v#\"}"; v="${v%\"}"
+    elif [[ "$v" == \'*\' ]]; then v="${v#\'}"; v="${v%\'}"; fi
+    v="${v//[[:cntrl:]\\]/}"
+    printf '%s' "$v"
 }
 OS_ID=""; OS_VER=""; OS_PRETTY=""; OS_LIKE=""; OS_MAJ=0; OS_MIN=0; OS_ARCH=""
 os_detect() {
     OS_ARCH="${GOINST_ARCH:-$(uname -m 2>/dev/null)}"
     OS_ID="$(osr ID)"; OS_VER="$(osr VERSION_ID)"; OS_PRETTY="$(osr PRETTY_NAME)"; OS_LIKE="$(osr ID_LIKE)"
-    local maj="${OS_VER%%.*}" min="${OS_VER#*.}"; min="${min%%.*}"
+    local maj="${OS_VER%%.*}" min=0
+    case "$OS_VER" in *.*) min="${OS_VER#*.}"; min="${min%%.*}" ;; esac
     case "$maj" in ''|*[!0-9]*) maj=0 ;; esac
     case "$min" in ''|*[!0-9]*) min=0 ;; esac
     OS_MAJ=$((10#$maj)); OS_MIN=$((10#$min))
@@ -722,8 +840,11 @@ _SCAN_STAMP=""
 # на каждый продукт, и без кеша это семь вызовов ss на одну перерисовку.
 # Включает и выключает его только menu_items_main — во всех остальных местах
 # снимок обязан быть свежим.
-scan_cache_begin() { _SCAN_STAMP=""; _DOCKER_STAMP=""; GOINST_SCAN_CACHE=1; }
-scan_cache_end()   { unset GOINST_SCAN_CACHE; _SCAN_STAMP=""; _DOCKER_STAMP=""; }
+_SCAN_CACHE_GEN=0
+_GODNS_STATE_KEY=""
+_GODNS_STATE_RC=""
+scan_cache_begin() { _SCAN_STAMP=""; _DOCKER_STAMP=""; _REG_STAMP=""; _SCAN_CACHE_GEN=$(( _SCAN_CACHE_GEN + 1 )); _GODNS_STATE_KEY=""; _GODNS_STATE_RC=""; GOINST_SCAN_CACHE=1; }
+scan_cache_end()   { unset GOINST_SCAN_CACHE; _SCAN_STAMP=""; _DOCKER_STAMP=""; _REG_STAMP=""; _GODNS_STATE_KEY=""; _GODNS_STATE_RC=""; }
 # with_scan_cache <команда…> — один скан ss и docker на всё время команды.
 # Внутри уже открытого кеша — просто команда: конец вложенного кеша закрыл
 # бы внешний, и остаток пересборки снова звал бы docker ps на каждый порт.
@@ -744,16 +865,19 @@ scan_listeners() {
     fi
     LISTENERS=$(printf '%s\n' "$raw" | awk '
         NF >= 5 {
-            proto = $1; local = $5; users = "";
-            for (i = 6; i <= NF; i++) if ($i ~ /^users:/) users = $i;
+            proto = $1; local = $5;
             n = split(local, a, ":"); port = a[n];
             addr = substr(local, 1, length(local) - length(port) - 1);
             gsub(/^\[|\]$/, "", addr); sub(/%.*$/, "", addr);
             proc = ""; pid = "";
-            if (match(users, /\("[^"]+",pid=[0-9]+/)) {
-                s = substr(users, RSTART + 2, RLENGTH - 2);
+            if (match($0, /users:\(\("[^"]+",pid=[0-9]+/)) {
+                s = substr($0, RSTART + 9, RLENGTH - 9);
                 split(s, b, "\",pid="); proc = b[1]; pid = b[2];
+                gsub(/[|\001-\037\177]/, "", proc);
+                if (pid !~ /^[0-9]+$/) pid = "";
             }
+            gsub(/[|\001-\037\177]/, "", proto);
+            gsub(/[|\001-\037\177]/, "", addr);
             if (port ~ /^[0-9]+$/) print proto "|" addr "|" port "|" proc "|" pid;
         }')
 }
@@ -763,10 +887,19 @@ pid_unit() {
     local pid="$1" line
     [ -n "$pid" ] || return 0
     if [ -n "${GOINST_UNIT_FIXTURE:-}" ]; then
-        sed -n -E "s/^${pid}=//p" "$GOINST_UNIT_FIXTURE" 2>/dev/null | head -1; return 0
+        [ -r "$GOINST_UNIT_FIXTURE" ] || return 0
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in "${pid}="*) printf '%s' "${line#"${pid}="}"; return 0 ;; esac
+        done < "$GOINST_UNIT_FIXTURE"
+        return 0
     fi
-    line=$(sed -n -E 's#^0::.*/([^/]+\.service)$#\1#p' "/proc/$pid/cgroup" 2>/dev/null | head -1) || line=""
-    printf '%s' "$line"
+    [ -r "/proc/$pid/cgroup" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [[ "$line" =~ ^(0::|[0-9]+:name=systemd:).*/([^/]+\.service)$ ]]; then
+            printf '%s' "${BASH_REMATCH[2]}"; return 0
+        fi
+    done < "/proc/$pid/cgroup"
+    return 0
 }
 
 # Кому принадлежит слушатель: id продукта, «nginx», «system» или имя процесса.
@@ -849,8 +982,8 @@ _docker_ps() {
         fi
         if [ "$rc" -ne 0 ]; then
             DOCKER_PS=""; err="${err%%$'\n'*}"; err="${err//[|]//}"; err="${err//[^[:print:]]/}"
-            [ "$rc" -eq 124 ] && err="docker ps не ответил за ${dt} с"
-            DOCKER_ERR="${err:0:120}"; [ -n "$DOCKER_ERR" ] || DOCKER_ERR="docker ps: код $rc"
+            [ "$rc" -eq 124 ] && err="$(bi "docker ps не ответил за ${dt} с" "docker ps did not answer in ${dt} s")"
+            DOCKER_ERR="${err:0:120}"; [ -n "$DOCKER_ERR" ] || DOCKER_ERR="$(bi "docker ps: код ${rc}" "docker ps: code ${rc}")"
         fi
     fi
     [ "$errf" = /dev/null ] || rm -f "$errf"
@@ -869,8 +1002,11 @@ scan_docker() {
         return 0
     fi
     while read -r name rest; do
+        name="${name//[[:cntrl:]|]/}"
         [ -n "$name" ] || continue
-        for tok in $(printf '%s' "$rest" | tr ',' ' '); do
+        local -a toks=()
+        IFS=', ' read -ra toks <<<"$rest"
+        for tok in ${toks[@]+"${toks[@]}"}; do
             case "$tok" in
                 *'->'*)
                     # Порт — со стороны сервера, до «->»: его и держит
@@ -1169,6 +1305,9 @@ PF_MUST=0; PF_SOFT=0; PF_OSMUST=0; PF_LINES=""
 _pf_add() { PF_LINES+="$1"$'\n'; }
 
 preflight() {
+    with_scan_cache _preflight_run "$@"
+}
+_preflight_run() {
     local id="$1" mode="${2:-pro}" line proto port level what holders h proc pid owner addr
     local self_reinstall="no" osl
     PF_MUST=0; PF_SOFT=0; PF_OSMUST=0; PF_LINES=""
@@ -1180,6 +1319,7 @@ preflight() {
     # подоболочка, и причина отказа docker (DOCKER_ERR) до строки таблицы
     # не доходила.
     scan_docker
+    scan_registry
 
     print_header "$(bi "Проверка перед установкой" "Pre-install check"): $(prod_name "$id")$( prod_has_modes "$id" && printf ' (%s)' "$(mode_name "$mode")")"
 
@@ -1204,7 +1344,7 @@ preflight() {
     fi
 
     # Порты
-    echo ""
+    echo "" >&2
     # Колонка статуса — один символ: ✓ свободен/свой, ✗ занят (препятствие),
     # ! занят (замечание), · занят (к сведению). Слова со статусом — в
     # хвосте строки: printf '%-9s' считает БАЙТЫ, и кириллица разъезжается.
@@ -1318,7 +1458,7 @@ preflight_extra() {
     case "$id" in
         govless)
             if [ "$mode" = "pro" ]; then
-                h=$(port_holders tcp 443 | head -1)
+                h=$(port_holders tcp 443); h="${h%%$'\n'*}"
                 if [ -n "$h" ]; then
                     IFS='|' read -r proc _ owner _ <<<"$h"
                     if [ "$owner" != "govless" ] && [ "$owner" != "xui" ]; then
@@ -1353,7 +1493,7 @@ preflight_extra() {
                 warn "$(bi "На сервере прежний MTProxy на mtg (контейнер mtproto-proxy): бесплатная версия из инструкции или goTelegram pro первой версии. Установщик $(prod_name gotelegram) сам предложит его остановить. Секрет не переносится, клиентам понадобится новая ссылка. Старый прокси остановится сразу после ответа «да», ещё до выбора режима." "An earlier MTProxy on mtg is here (container mtproto-proxy): the free edition from the guide or goTelegram pro v1. The $(prod_name gotelegram) installer offers to stop it itself. The secret is not carried over, clients need a new link. The old proxy stops right after you answer yes, before the mode choice.")"
                 PF_SOFT=$((PF_SOFT+1)); _pf_add "rule|soft|gotelegram-old-mtproxy|mtproxy"
             fi
-            h=$(port_holders tcp 443 | head -1)
+            h=$(port_holders tcp 443); h="${h%%$'\n'*}"
             if [ -n "$h" ]; then
                 IFS='|' read -r proc _ owner _ <<<"$h"
                 case "$owner" in
@@ -1374,7 +1514,7 @@ preflight_extra() {
             # это не отказ: DoH уйдёт на 4443 (или следующий свободный), DoT
             # останется на 853. Сказать это прямо: строка «· к сведению» в
             # таблице и «готов» в меню читались как «встанет на 443».
-            h=$(port_holders tcp 443 | head -1)
+            h=$(port_holders tcp 443); h="${h%%$'\n'*}"
             if [ -n "$h" ]; then
                 IFS='|' read -r proc _ owner _ <<<"$h"
                 if [ "$owner" != godns ]; then
@@ -1401,7 +1541,7 @@ preflight_extra() {
             # Главное, что надо сказать про этот продукт: занятый TCP 443 не
             # мешает VPN. Сайт без него не поставить, а AmneziaWG живёт на
             # UDP, и UDP 443 у соседей по серии не занят никем.
-            h=$(port_holders tcp 443 | head -1)
+            h=$(port_holders tcp 443); h="${h%%$'\n'*}"
             if [ -n "$h" ] && [ "$mode" != "lite" ]; then
                 IFS='|' read -r proc _ owner _ <<<"$h"
                 if [ "$owner" != "goamnezia" ]; then
@@ -1433,36 +1573,55 @@ preflight_extra() {
 
 # ── карта портов ────────────────────────────────────────────────────────
 show_ports() {
-    local dl dproto dport dname h
+    local dproto dport dname proto addr port proc pid owner label disp
+    local -A seen_port=() seen_dk=()
     scan_listeners
     scan_docker
     print_header "$(bi "Кто какие порты держит" "Who holds which ports")"
-    if [ -z "$LISTENERS" ]; then say "$(bi "Слушателей нет (или ss недоступен)." "No listeners (or ss is unavailable).")"; return 0; fi
+    if [ -z "$LISTENERS" ] && [ -z "$DOCKER_PORTS" ]; then
+        say "$(bi "Слушателей нет (или ss недоступен)." "No listeners (or ss is unavailable).")"
+        return 0
+    fi
     # Заголовок латиницей: %-Ns считает байты, кириллица разъехалась бы.
     printf "  ${DIM}%-5s %-22s %-26s %s${NC}\n" "proto" "address" "process (pid)" "$(bi "→ продукт" "→ product")" >&2
-    printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n -k1,1 | while IFS='|' read -r proto addr port proc pid; do
-        [ -n "$port" ] || continue
-        local owner label
-        owner=$(holder_product "$proc" "$pid")
-        case "$owner" in
-            govless|gotelegram|godns|gokaskad|gowarp|gocdn) label="${GREEN}$(prod_name "$owner")${NC}" ;;
-            system) label="${DIM}$(bi "система" "system")${NC}" ;;
-            xui)    label="${YELLOW}$(prod_name xui) ($(bi "без" "without") $(prod_name govless))${NC}" ;;
-            mtproxy) label="${YELLOW}$(prod_name mtproxy)${NC}" ;;
-            nginx)  label="${DIM}nginx ($(bi "ничей сайт" "no product site"))${NC}" ;;
-            *)      label="${YELLOW}$(bi "чужой" "foreign")${NC}" ;;
-        esac
-        printf "  %-5s %-22s %-26s ${label}\n" "$proto" "${addr:-*}:$port" "${proc:-?}${pid:+ ($pid)}" >&2
-    done
+    if [ -n "$LISTENERS" ]; then
+        while IFS='|' read -r proto addr port proc pid; do
+            [ -n "$port" ] || continue
+            seen_port["$proto|$port"]=1
+            disp="${proc:-?}${pid:+ ($pid)}"
+            if [ "$proc" = docker-proxy ] && dname=$(_docker_holder "$proto" "$port"); then
+                owner=$(container_product "$dname")
+                disp="docker: $dname"
+            else
+                owner=$(holder_product "$proc" "$pid")
+            fi
+            case "$owner" in
+                govless|gotelegram|godns|gokaskad|gowarp|goamnezia|gocdn) label="${GREEN}$(prod_name "$owner")${NC}" ;;
+                system) label="${DIM}$(bi "система" "system")${NC}" ;;
+                xui)    label="${YELLOW}$(prod_name xui) ($(bi "без" "without") $(prod_name govless))${NC}" ;;
+                mtproxy) label="${YELLOW}$(prod_name mtproxy)${NC}" ;;
+                nginx)  label="${DIM}nginx ($(bi "ничей сайт" "no product site"))${NC}" ;;
+                *)      label="${YELLOW}$(bi "чужой" "foreign")${NC}" ;;
+            esac
+            printf "  %-5s %-22s %-26s %b\n" "$proto" "${addr:-*}:$port" "$disp" "$label" >&2
+        done < <(printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n -k1,1)
+    fi
     # Контейнеры: при `userland-proxy: false` слушателя на хосте нет вовсе,
     # и в списке выше такой порт не появится.
     if [ -n "$DOCKER_PORTS" ]; then
         while IFS='|' read -r dproto dport dname; do
             [ -n "$dport" ] || continue
-            h=$(port_holders "$dproto" "$dport") || h=""
-            [ -n "$h" ] && grep -qv '^docker:' <<<"$h" && continue
-            printf "  %-5s %-22s %-26s ${GREEN}%s${NC}\n" "$dproto" "0.0.0.0:$dport" "docker: $dname" "$(prod_name "$(container_product "$dname")")" >&2
-        done <<<"$DOCKER_PORTS"
+            [ -z "${seen_port[$dproto|$dport]:-}" ] || continue
+            [ -z "${seen_dk[$dproto|$dport|$dname]:-}" ] || continue
+            seen_dk["$dproto|$dport|$dname"]=1
+            owner=$(container_product "$dname")
+            case "$owner" in
+                govless|gotelegram|godns|gokaskad|gowarp|goamnezia|gocdn) label="${GREEN}$(prod_name "$owner")${NC}" ;;
+                mtproxy) label="${YELLOW}$(prod_name mtproxy)${NC}" ;;
+                *) label="${YELLOW}$(bi "чужой" "foreign")${NC}" ;;
+            esac
+            printf "  %-5s %-22s %-26s %b\n" "$dproto" "0.0.0.0:$dport" "docker: $dname" "$label" >&2
+        done < <(printf '%s\n' "$DOCKER_PORTS" | sort -t'|' -k2,2n -k1,1)
     fi
     echo "" >&2
 }
@@ -1488,7 +1647,9 @@ TOKEN_DENIED=""        # репозитории, до которых ключ н
 # при живом GitHub. Заказчик: максимальная отказоустойчивость, и человек
 # видит, что происходит и почему.
 GH_CT="${GOINST_GH_CONNECT_TIMEOUT:-30}"   # соединение: DNS, TCP, TLS
+[[ "$GH_CT" =~ ^[0-9]{1,3}$ ]] || GH_CT=30
 GH_MT="${GOINST_GH_TIMEOUT:-60}"           # весь запрос, одна попытка
+[[ "$GH_MT" =~ ^[0-9]{1,3}$ ]] || GH_MT=60
 GH_TRIES="${GOINST_GH_TRIES:-4}"           # попыток на запрос
 GH_DELAY="${GOINST_GH_RETRY_DELAY:-2}"     # первая пауза, дальше вдвое
 GH_PINS=""; GH_PIN_DONE=""
@@ -1522,12 +1683,16 @@ gh_pin_slow_dns() {
     [ -n "${GOINST_TEST:-}" ] && [ -z "${GOINST_PIN_TEST:-}" ] && return 0
     [ -n "${GOINST_HTTP_FIXTURE:-}" ] && return 0
     [ -n "${GOINST_PIN_TEST:-}" ] || _gh_has_v4 || return 0
-    local h a t0
+    local h a t0 ip joined
     for h in api.github.com raw.githubusercontent.com; do
         _ui_now_ms; t0="$UI_NOW"
         a=$(_net_resolve "$h")
         _ui_now_ms
-        a=$(printf '%s\n' "$a" | awk '/^([0-9]{1,3}\.){3}[0-9]{1,3}$/ { s = s (s ? "," : "") $0 } END { print s }')
+        joined=""
+        while IFS= read -r ip; do
+            [[ "$ip" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] && joined+="${joined:+,}$ip"
+        done <<<"$a"
+        a="$joined"
         [ -n "$a" ] || continue
         [ $(( UI_NOW - t0 )) -ge 1000 ] && GH_PINS+="resolve = \"${h}:443:${a}\""$'\n'
     done
@@ -1536,8 +1701,11 @@ gh_pin_slow_dns() {
 # Строки конфига curl для GitHub: ожидание и закреплённые адреса. В группе
 # «{ …; } > cfg» — та же оболочка, поэтому закрепление делается один раз.
 gh_cfg_net() {
+    local ct="$GH_CT"
+    [[ "$ct" =~ ^[0-9]{1,3}$ ]] || ct=30
     gh_pin_slow_dns
-    printf 'connect-timeout = %s\n' "$GH_CT"
+    printf 'connect-timeout = %s\n' "$(( 10#$ct ))"
+    printf 'proto = "=https"\nproto-redir = "=https"\n'
     if { [ -z "${GOINST_TEST:-}" ] || [ -n "${GOINST_NET_V4_TEST:-}" ]; } && _gh_has_v4 && ! _gh_has_v6; then
         printf 'ipv4\n'
     fi
@@ -1637,12 +1805,79 @@ gh_curl() {
     return "$rc"
 }
 
+# Реестр временных конфигов curl с ключом и вспомогательных файлов/PID для уборки при выходе.
+_GH_TMP_CFGS=()
+_GOINST_TMPS=()
+_GOINST_BG_PIDS=()
+_GH_TRAP_PID=""
+_UI_TRAP_PID=""
+_PICK_MENU_TRAP_PID=""
+_gh_cfg_clean() {
+    local f p
+    for p in ${_GOINST_BG_PIDS[@]+"${_GOINST_BG_PIDS[@]}"}; do
+        [ -n "$p" ] && kill -TERM "$p" 2>/dev/null || true
+    done
+    _GOINST_BG_PIDS=()
+    for f in ${_GH_TMP_CFGS[@]+"${_GH_TMP_CFGS[@]}"}; do
+        [ -n "$f" ] && rm -f -- "$f" 2>/dev/null
+    done
+    _GH_TMP_CFGS=()
+    for f in ${_GOINST_TMPS[@]+"${_GOINST_TMPS[@]}"}; do
+        [ -n "$f" ] && rm -rf -- "$f" 2>/dev/null
+    done
+    _GOINST_TMPS=()
+}
+_gh_trap_ensure() {
+    if [ "${_UI_TRAP_PID:-}" != "$BASHPID" ] && [ "${_UI_POLL_TRAP_PID:-}" != "$BASHPID" ] && [ "${_PICK_MENU_TRAP_PID:-}" != "$BASHPID" ] && [ "${_GH_TRAP_PID:-}" != "$BASHPID" ]; then
+        _GH_TMP_CFGS=()
+        _GOINST_TMPS=()
+        _GOINST_BG_PIDS=()
+        trap '_gh_cfg_clean' EXIT
+        _GH_TRAP_PID="$BASHPID"
+    fi
+}
+_gh_cfg_add() {
+    [ -n "${1:-}" ] || return 0
+    _gh_trap_ensure
+    _GH_TMP_CFGS+=("$1")
+    return 0
+}
+_gh_cfg_del() {
+    local target="${1:-}" f
+    local -a keep=()
+    [ -n "$target" ] && rm -f -- "$target" 2>/dev/null
+    for f in ${_GH_TMP_CFGS[@]+"${_GH_TMP_CFGS[@]}"}; do
+        [ "$f" = "$target" ] || keep+=("$f")
+    done
+    _GH_TMP_CFGS=(${keep[@]+"${keep[@]}"})
+}
+_gh_tmp_add() {
+    [ -n "${1:-}" ] || return 0
+    _gh_trap_ensure
+    _GOINST_TMPS+=("$1")
+    return 0
+}
+_gh_tmp_del() {
+    local target="${1:-}" f
+    local -a keep=()
+    [ -n "$target" ] && rm -rf -- "$target" 2>/dev/null
+    for f in ${_GOINST_TMPS[@]+"${_GOINST_TMPS[@]}"}; do
+        [ "$f" = "$target" ] || keep+=("$f")
+    done
+    _GOINST_TMPS=(${keep[@]+"${keep[@]}"})
+}
+_gh_bg_set() { _gh_trap_ensure; _GOINST_BG_PIDS=("$@"); }
+_gh_bg_clear() { _GOINST_BG_PIDS=(); }
+
 token_load() {
     local env_tok="${GH_TOKEN:-${GOTELEGRAM_PAT:-${GITHUB_PAT:-${GOINST_TOKEN:-}}}}"
-    if [ -n "$env_tok" ]; then TOKEN="$env_tok"; TOKEN_FROM="env"; return 0; fi
+    if [ -n "$env_tok" ]; then
+        env_tok="${env_tok//[[:space:][:cntrl:]\"\\]/}"
+        if [ -n "$env_tok" ]; then TOKEN="$env_tok"; TOKEN_FROM="env"; return 0; fi
+    fi
     if [ -r "$TOKEN_FILE" ]; then
-        TOKEN=$(head -1 "$TOKEN_FILE" 2>/dev/null) || TOKEN=""
-        TOKEN="${TOKEN//[[:space:]]/}"
+        TOKEN=""; IFS= read -r TOKEN < "$TOKEN_FILE" 2>/dev/null || true
+        TOKEN="${TOKEN//[[:space:][:cntrl:]\"\\]/}"
         [ -n "$TOKEN" ] && { TOKEN_FROM="file"; return 0; }
     fi
     TOKEN=""; TOKEN_FROM=""; return 1
@@ -1673,7 +1908,13 @@ _token_probe() {
     local hdr key etag
     local -a cond=()
     if [ -n "${GOINST_HTTP_FIXTURE:-}" ]; then
-        code=$(sed -n -E "s#^${repo}=([0-9]+|RL)\$#\1#p" "$GOINST_HTTP_FIXTURE" 2>/dev/null | head -1) || code=""
+        local _fk _fv
+        code=""
+        if [ -r "$GOINST_HTTP_FIXTURE" ]; then
+            while IFS='=' read -r _fk _fv || [ -n "$_fk" ]; do
+                if [ "$_fk" = "$repo" ] && [[ "$_fv" =~ ^([0-9]+|RL)$ ]]; then code="$_fv"; break; fi
+            done < "$GOINST_HTTP_FIXTURE"
+        fi
         printf '%s' "${code:-000}"; return 0
     fi
     # Лимит уже исчерпан — спрашивать незачем: ответ известен заранее.
@@ -1681,8 +1922,13 @@ _token_probe() {
     # Условный запрос: 304 приходит только тому, кто прошёл проверку ключа,
     # а в лимит не засчитывается.
     key="token_${repo//[^A-Za-z0-9._-]/_}"; etag="$GH_HTTP_CACHE/$key.etag"
-    [ -s "$etag" ] && cond=(-H "If-None-Match: $(head -1 "$etag")")
+    if [ -s "$etag" ]; then
+        local et=""
+        IFS= read -r et < "$etag" 2>/dev/null || true
+        [[ "$et" =~ ^(W/)?\"[^\"[:cntrl:]]{1,128}\"$ ]] && cond=(-H "If-None-Match: $et")
+    fi
     hdr=$(mktemp "${TMPDIR:-/tmp}/goinst-hdr.XXXXXX") || { printf '000'; return 0; }
+    _gh_tmp_add "$hdr"
     # Код ответа берём из -w, а не из кода выхода: с опцией fail curl
     # выходит с ошибкой на любой 4xx, и «|| code=000» стирал бы 403 —
     # единственное, по чему лимит отличается от обрыва сети.
@@ -1697,7 +1943,7 @@ _token_probe() {
         304) code=200 ;;
         403|429) gh_limit_mark "$hdr" && code="RL" ;;
     esac
-    rm -f "$hdr"
+    _gh_tmp_del "$hdr"
     # Ответа не было — к коду добавляем код выхода curl: по нему причина.
     [ "$code" = 000 ] && [ "$rc" -ne 0 ] && code="000/${rc}"
     printf '%s' "${code:-000}"
@@ -1717,10 +1963,12 @@ token_check() {
     if [ -n "${GOINST_NO_NET:-}" ]; then TOKEN_STATUS="ok"; return 0; fi
     command -v curl >/dev/null 2>&1 || { TOKEN_STATUS="ok"; return 0; }
     cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-tok.XXXXXX") || { TOKEN_STATUS="nonet"; return 1; }
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
     { echo 'silent'; echo 'location'; gh_cfg_net
       printf 'header = "Authorization: token %s"\n' "$TOKEN"; } > "$cfg"
-    tmp=$(mktemp -d "${TMPDIR:-/tmp}/goinst-tokd.XXXXXX") || { rm -f "$cfg"; TOKEN_STATUS="nonet"; return 1; }
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/goinst-tokd.XXXXXX") || { _gh_cfg_del "$cfg"; TOKEN_STATUS="nonet"; return 1; }
+    _gh_tmp_add "$tmp"
     # Шесть проверок идут разом: о повторах каждая пишет в общий журнал, а
     # человеку — одна строка после. Свой журнал и метку «сети нет» берём,
     # только если их не задал вызывающий (фоновый опрос задаёт свои).
@@ -1733,13 +1981,15 @@ token_check() {
         ( GH_SAY=""; printf '%s' "$(_token_probe "$repo" "$cfg")" > "$tmp/$id" ) &
         pids+=("$!")
     done
+    _gh_bg_set "${pids[@]}"
     if [ -n "$own_log" ]; then gh_wait_report "${pids[@]}"; else wait "${pids[@]}"; fi
+    _gh_bg_clear
     TOKEN_RETRIES=0
     [ -s "$GH_RETRY_LOG" ] && TOKEN_RETRIES=$(wc -l < "$GH_RETRY_LOG" | tr -d ' ')
     local retry_rc=""; [ "$TOKEN_RETRIES" -gt 0 ] && retry_rc=$(awk 'END{print $1}' "$GH_RETRY_LOG")
     [ -n "$own_log" ] && GH_RETRY_LOG=""
     [ -n "$own_down" ] && GH_DOWN_FILE=""
-    rm -f "$cfg"
+    _gh_cfg_del "$cfg"
     for id in "${PRODUCTS[@]}"; do
         code=$(cat "$tmp/$id" 2>/dev/null) || code="000"
         case "$code" in
@@ -1751,7 +2001,7 @@ token_check() {
             *)   neterr=$((neterr+1)) ;;
         esac
     done
-    rm -rf "$tmp"
+    _gh_tmp_del "$tmp"
     # Исчерпанный лимит — не приговор ключу: GitHub отвечает 403 и так, а
     # ключ исправен и после сброса снова заработает. Раньше такой отказ
     # читался как «ключ не принят»: ключ стирался на каждом сервере клуба,
@@ -1783,6 +2033,20 @@ token_where() {
     echo "" >&2
 }
 
+_gh_tries_say() {
+    local n="${GH_TRIES:-4}" w d h
+    case "$n" in ''|*[!0-9]*) n=4 ;; esac
+    if [ "${LANG_CODE:-ru}" = en ]; then
+        if [ "$n" -eq 1 ]; then w="time"; else w="times"; fi
+        printf 'Tried %s %s per request, waiting up to %s s.' "$n" "$w" "$GH_MT"
+    else
+        d=$(( 10#$n % 10 )); h=$(( 10#$n % 100 ))
+        if [ "$d" -ge 2 ] && [ "$d" -le 4 ] && { [ "$h" -lt 12 ] || [ "$h" -gt 14 ]; }; then w="раза"
+        else w="раз"; fi
+        printf 'Пробовал %s %s на каждый запрос, ожидание до %s с.' "$n" "$w" "$GH_MT"
+    fi
+}
+
 # Спросить ключ и проверить его на месте. Непроверенный ключ сохранять
 # нельзя: человек уйдёт с ощущением, что всё настроено, и узнает правду
 # в середине установки.
@@ -1793,7 +2057,7 @@ token_prompt() {
         attempt=$((attempt+1))
         if ! IFS= read -rsp "  $(bi "Ключ (ввод скрыт)" "Key (input hidden)"): " t; then echo "" >&2; return 1; fi
         echo "" >&2
-        t="${t//[[:space:]]/}"
+        t="${t//[[:space:][:cntrl:]\"\\]/}"
         # Пустой ответ — это «не сейчас», а не промах. Считать его ошибкой и
         # спрашивать ещё дважды значит держать человека, который всего лишь
         # хотел посмотреть занятые порты.
@@ -1815,7 +2079,7 @@ token_prompt() {
                 return 0 ;;
             nonet)
                 warn "$(bi "До GitHub не достучаться — ключ проверить нечем. Сохраняю как есть." "GitHub is unreachable — the key cannot be checked. Saving as is.")"
-                [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(bi "Пробовал ${GH_TRIES} раза на каждый запрос, ожидание до ${GH_MT} с." "Tried ${GH_TRIES} times per request, waiting up to ${GH_MT} s.")"
+                [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(_gh_tries_say)"
                 token_save "$t"
                 return 0 ;;
             limited)
@@ -1855,7 +2119,7 @@ token_startup() {
             # Ключ, принесённый в переменной, сохраняем: иначе установка
             # одной командой работает ровно один раз, а следующий запуск
             # снова спрашивает ключ, который человек уже дал.
-            if [ "$TOKEN_FROM" = "env" ] && [ "$TOKEN" != "$(head -1 "$TOKEN_FILE" 2>/dev/null)" ]; then
+            if [ "$TOKEN_FROM" = "env" ] && [ ! -s "$TOKEN_FILE" ]; then
                 token_save "$TOKEN" && ok "$(bi "Ключ сохранён в ${TOKEN_FILE} (0600) — спрашивать не буду." "The key is saved to ${TOKEN_FILE} (0600) — it will not be asked again.")"
             fi ;;
         denied)
@@ -1863,12 +2127,16 @@ token_startup() {
             token_where ;;
         nonet)
             warn "$(bi "До GitHub не достучаться. Ключ оставляю как есть — он, скорее всего, ни при чём." "GitHub is unreachable. Keeping the key as is — it is most likely not the cause.")"
-            [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(bi "Пробовал ${GH_TRIES} раза на каждый запрос, ожидание до ${GH_MT} с." "Tried ${GH_TRIES} times per request, waiting up to ${GH_MT} s.")" ;;
+            [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(_gh_tries_say)" ;;
         limited)
             warn "$(bi "GitHub временно не отвечает по ключу клуба: исчерпан общий лимит — 5000 запросов в час на всех. Снова заработает к $(gh_reset_text). Ключ исправен и остаётся на месте." "GitHub is temporarily refusing the club key: its shared limit of 5000 requests an hour for everyone is used up. It works again by $(gh_reset_text). The key is fine and stays in place.")" ;;
         *)
-            err "$(bi "Сохранённый ключ больше не работает: GitHub его не принимает." "The saved key no longer works: GitHub rejects it.")"
-            token_forget
+            if [ "$TOKEN_FROM" = "file" ]; then
+                err "$(bi "Сохранённый ключ больше не работает: GitHub его не принимает." "The saved key no longer works: GitHub rejects it.")"
+                token_forget
+            else
+                err "$(bi "Переданный ключ больше не работает: GitHub его не принимает." "The provided key no longer works: GitHub rejects it.")"
+            fi
             TOKEN=""; TOKEN_FROM=""
             token_prompt || warn "$(bi "Продолжаю без ключа: доступны проверка портов и карта портов." "Continuing without a key: the port check and the port map still work.")" ;;
     esac
@@ -1923,18 +2191,20 @@ ref_sha() {
 # fetch_raw <owner/repo> <ref> <path> <dest>
 # Ключ — в конфиг-файле curl с режимом 0600, не в argv.
 fetch_raw() {
-    local repo="$1" ref="$2" path="$3" dest="$4" cfg url rc sha
+    local repo="$1" ref="$2" path="$3" dest="$4" cfg url rc=0 sha code=""
     # Скачивание идёт на глазах у человека: о каждом повторе — сразу, и про
     # хеш ветки, и про сам файл.
     local GH_SAY=1 GH_DOWN_FILE="" GH_WHAT=""
     # Метка «сети нет» на одно скачивание: исчерпал попытки запрос хеша —
     # сам файл не ждёт по второму кругу.
     GH_DOWN_FILE=$(mktemp "${TMPDIR:-/tmp}/goinst-down.XXXXXX") || GH_DOWN_FILE=""
+    [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_add "$GH_DOWN_FILE"; _gh_tmp_add "${GH_DOWN_FILE}.v4"; }
     : > "${GH_DOWN_FILE:-/dev/null}" 2>/dev/null
-    cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-curl.XXXXXX") || return 1
+    cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-curl.XXXXXX") || { [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_del "$GH_DOWN_FILE"; _gh_tmp_del "${GH_DOWN_FILE}.v4"; }; return 1; }
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
     {
-        echo 'silent'; echo 'location'; echo 'fail'
+        echo 'silent'; echo 'location'
         gh_cfg_net; echo 'max-time = 180'
         [ -n "$TOKEN" ] && printf 'header = "Authorization: token %s"\n' "$TOKEN"
     } > "$cfg"
@@ -1946,9 +2216,11 @@ fetch_raw() {
         url="https://raw.githubusercontent.com/${repo}/${ref}/${path}"
     fi
     GH_WHAT="${path}"
-    gh_curl --config "$cfg" -o "$dest" "$url" >/dev/null; rc=$?
-    rm -f "$cfg" "${GH_DOWN_FILE:-}" "${GH_DOWN_FILE:+${GH_DOWN_FILE}.v4}"
-    if [ "$rc" -ne 0 ] || [ ! -s "$dest" ]; then
+    code=$(gh_curl --config "$cfg" -o "$dest" -w '%{http_code}' "$url"); rc=$?
+    _gh_cfg_del "$cfg"
+    [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_del "$GH_DOWN_FILE"; _gh_tmp_del "${GH_DOWN_FILE}.v4"; }
+    if [ "$rc" -ne 0 ] || [ "$code" != 200 ] || [ ! -s "$dest" ]; then
+        rm -f "$dest"
         # Ни до какого ответа GitHub дело не дошло: имя, соединение, TLS,
         # обрыв. Ключ тут не проверялся, винить его нельзя.
         if _gh_net_rc "$rc"; then
@@ -1982,10 +2254,7 @@ prod_repo() {
 prod_ref() {
     local v="GOINST_REF_$1"
     if [ -n "${!v:-}" ]; then printf '%s' "${!v}"; return; fi
-    case "$1" in
-        godns) printf 'dev' ;;   # на GitHub у goDNS есть только dev
-        *)     printf 'main' ;;
-    esac
+    printf 'main'
 }
 # Файл, который надо скачать и запустить.
 prod_entry() {
@@ -2001,7 +2270,8 @@ prod_entry() {
 
 # stdin: при `curl | bash` он занят самим скриптом — перецепляем на терминал.
 reattach_tty() {
-    if [ ! -t 0 ] && { true < /dev/tty; } 2>/dev/null; then
+    [ -n "${GOINST_TEST:-}" ] && [ -z "${GOINST_TEST_REATTACH:-}" ] && return 0
+    if [ ! -t 0 ] && [ -p /dev/stdin ] && { true < /dev/tty; } 2>/dev/null; then
         exec < /dev/tty
     fi
 }
@@ -2159,11 +2429,11 @@ run_product_installer() {
     say "$(bi "Скачиваю ${entry} из ${repo}@${ref}…" "Downloading ${entry} from ${repo}@${ref}…")"
     fetch_raw "$repo" "$ref" "$entry" "$work/$entry" || return 1
     chmod 700 "$work/$entry"
-    echo ""
-    hr
-    echo -e "  ${BOLD}$(bi "Передаю управление установщику" "Handing over to the installer") $(prod_name "$id")${NC}"
-    hr
-    echo ""
+    echo "" >&2
+    hr >&2
+    echo -e "  ${BOLD}$(bi "Передаю управление установщику" "Handing over to the installer") $(prod_name "$id")${NC}" >&2
+    hr >&2
+    echo "" >&2
     case "$id" in
         # bootstrap goVLESS клонирует репозиторий в /opt/govless-installer; ключ читает из GH_TOKEN.
         # Смену ветки у установленного загрузчик goVLESS делает сам с 1.3.7;
@@ -2215,13 +2485,15 @@ _hhmm() { date -d "@$1" +%H:%M 2>/dev/null || date -r "$1" +%H:%M 2>/dev/null ||
 # gh_limited → 0, пока действует отметка об исчерпанном лимите; печатает
 # время сброса «ЧЧ:ММ». Прошедшая отметка удаляется.
 gh_limited() {
-    local until="" now
+    local until="" now u
     [ -r "$GH_LIMIT_FILE" ] || return 1
     read -r until < "$GH_LIMIT_FILE" 2>/dev/null || true
-    case "$until" in ''|*[!0-9]*) return 1 ;; esac
+    case "$until" in ''|*[!0-9]*) rm -f "$GH_LIMIT_FILE" 2>/dev/null; return 1 ;; esac
+    if [ "${#until}" -gt 10 ]; then rm -f "$GH_LIMIT_FILE" 2>/dev/null; return 1; fi
     now=$(_ver_now)
-    if [ "$now" -ge "$until" ]; then rm -f "$GH_LIMIT_FILE" 2>/dev/null; return 1; fi
-    _hhmm "$until"
+    u=$(( 10#$until ))
+    if [ "$now" -ge "$u" ] || [ "$u" -gt $(( now + 86400 )) ]; then rm -f "$GH_LIMIT_FILE" 2>/dev/null; return 1; fi
+    _hhmm "$u"
     return 0
 }
 # «к 15:00» или «к началу следующего часа», когда отметки нет.
@@ -2234,23 +2506,34 @@ gh_reset_text() {
 # записана. Признаки: x-ratelimit-remaining: 0 (основной лимит) или
 # retry-after (вторичный, за частоту).
 gh_limit_mark() {
-    local h rem reset retry now until
+    local h rem reset retry now until max_u
     [ -r "$1" ] || return 1
     h=$(tr -d '\r' < "$1" | tr '[:upper:]' '[:lower:]')
-    rem=$(sed -n -E 's/^x-ratelimit-remaining:[[:space:]]*([0-9]+).*/\1/p' <<<"$h" | tail -1)
-    reset=$(sed -n -E 's/^x-ratelimit-reset:[[:space:]]*([0-9]+).*/\1/p' <<<"$h" | tail -1)
-    retry=$(sed -n -E 's/^retry-after:[[:space:]]*([0-9]+).*/\1/p' <<<"$h" | tail -1)
+    rem=$(sed -n -E 's/^x-ratelimit-remaining:[[:space:]]*([0-9]{1,10})[[:space:]]*$/\1/p' <<<"$h" | tail -1)
+    reset=$(sed -n -E 's/^x-ratelimit-reset:[[:space:]]*([0-9]{1,10})[[:space:]]*$/\1/p' <<<"$h" | tail -1)
+    retry=$(sed -n -E 's/^retry-after:[[:space:]]*([0-9]{1,5})[[:space:]]*$/\1/p' <<<"$h" | tail -1)
     now=$(_ver_now)
-    if [ -n "$retry" ]; then until=$(( now + retry ))
-    elif [ "$rem" = "0" ]; then until="${reset:-$(( now + 3600 ))}"
+    max_u=$(( now + 86400 ))
+    if [ -n "$retry" ]; then until=$(( now + 10#$retry ))
+    elif [ "$rem" = "0" ]; then
+        if [ -n "$reset" ]; then until=$(( 10#$reset ))
+        else until=$(( now + 3600 )); fi
     else return 1; fi
-    mkdir -p "$VER_CACHE" 2>/dev/null || true
-    printf '%s\n' "$until" > "$GH_LIMIT_FILE" 2>/dev/null || true
+    [ "$until" -gt "$max_u" ] && until="$max_u"
+    ( umask 077; mkdir -p "$VER_CACHE" 2>/dev/null && chmod 700 "$VER_CACHE" 2>/dev/null; printf '%s\n' "$until" > "$GH_LIMIT_FILE" ) 2>/dev/null || true
+    chmod 600 "$GH_LIMIT_FILE" 2>/dev/null || true
     return 0
 }
 
 _gh_etag_save() {  # _gh_etag_save <заголовки> <файл метки>
-    tr -d '\r' < "$1" | sed -n -E 's/^[Ee][Tt][Aa][Gg]:[[:space:]]*(.+)$/\1/p' | head -1 > "$2" 2>/dev/null || true
+    local et
+    et=$(tr -d '\r' < "$1" | sed -n -E 's/^[Ee][Tt][Aa][Gg]:[[:space:]]*(.+)$/\1/p' | tail -1) || et=""
+    et="${et%"${et##*[![:space:]]}"}"
+    if [[ "$et" =~ ^(W/)?\"[^\"[:cntrl:]]{1,128}\"$ ]]; then
+        ( umask 077; printf '%s\n' "$et" > "$2" ) 2>/dev/null || true
+    else
+        rm -f -- "$2" 2>/dev/null || true
+    fi
 }
 
 # gh_get <url> <cfg> <куда> [Accept] → 0 и тело в файле; 2 — лимит
@@ -2264,8 +2547,13 @@ gh_get() {
     body="$GH_HTTP_CACHE/$key.body"; etag="$GH_HTTP_CACHE/$key.etag"
     mkdir -p "$GH_HTTP_CACHE" 2>/dev/null && chmod 700 "$GH_HTTP_CACHE" 2>/dev/null
     [ -n "$accept" ] && extra+=(-H "Accept: $accept")
-    if [ -s "$body" ] && [ -s "$etag" ]; then extra+=(-H "If-None-Match: $(head -1 "$etag")"); fi
+    if [ -s "$body" ] && [ -s "$etag" ]; then
+        local et=""
+        IFS= read -r et < "$etag" 2>/dev/null || true
+        [[ "$et" =~ ^(W/)?\"[^\"[:cntrl:]]{1,128}\"$ ]] && extra+=(-H "If-None-Match: $et")
+    fi
     hdr=$(mktemp "${TMPDIR:-/tmp}/goinst-hdr.XXXXXX") || return 1
+    _gh_tmp_add "$hdr"
     rm -f "$out"
     # ${extra[@]+…}: пустой массив под set -u в bash до 4.4 — «unbound variable».
     code=$(gh_curl --config "$cfg" --max-time "${GOINST_VER_TIMEOUT:-$GH_MT}" ${extra[@]+"${extra[@]}"} \
@@ -2275,20 +2563,20 @@ gh_get() {
         200)
             cp -f "$out" "$body" 2>/dev/null || true
             _gh_etag_save "$hdr" "$etag"
-            rm -f "$hdr"; return 0 ;;
+            _gh_tmp_del "$hdr"; return 0 ;;
         304)
             # На 304 тела нет, и curl файла не создаёт.
-            rm -f "$hdr"
+            _gh_tmp_del "$hdr"
             cp -f "$body" "$out" 2>/dev/null && return 0
             return 1 ;;
         403|429)
-            if gh_limit_mark "$hdr"; then rm -f "$hdr" "$out"; return 2; fi ;;
+            if gh_limit_mark "$hdr"; then _gh_tmp_del "$hdr"; rm -f "$out"; return 2; fi ;;
     esac
-    rm -f "$hdr" "$out"
+    _gh_tmp_del "$hdr"; rm -f "$out"
     return 1
 }
 
-_ver_now() { printf '%s' "$(date +%s)"; }
+_ver_now() { if [ "$_BASH_PRINTF_T" = 1 ]; then printf '%(%s)T' -1; else date +%s; fi; }
 
 # Файл кеша: одна строка "<штамп> <версия>"; пустая версия — «спрашивали,
 # там нет».
@@ -2301,13 +2589,13 @@ _ver_cache_file() {
 }
 
 ver_cache_read() {   # ver_cache_read <id> <ref> → версия; rc 1 — нет свежего
-    local f stamp rest now
-    f=$(_ver_cache_file "$1" "$2")
+    local f="${VER_CACHE}/${1//[^A-Za-z0-9@_.-]/_}.${2//[^A-Za-z0-9@_.-]/_}" stamp rest now
     [ -r "$f" ] || return 1
     read -r stamp rest < "$f" 2>/dev/null || return 1
     case "$stamp" in ''|*[!0-9]*) return 1 ;; esac
-    now=$(_ver_now)
-    [ $(( now - stamp )) -lt "$VER_TTL" ] || return 1
+    [ "${#stamp}" -le 12 ] || return 1
+    _fmt_epoch_v now '%s' -1
+    [ $(( now - 10#$stamp )) -lt "$VER_TTL" ] || return 1
     printf '%s' "$rest"
     return 0
 }
@@ -2317,8 +2605,7 @@ ver_cache_read() {   # ver_cache_read <id> <ref> → версия; rc 1 — не
 # последнее известное. Иначе через минуту после опроса колонка версий
 # пустела бы до следующего такта, хотя ответ лежит на диске.
 ver_cache_get() {
-    local f stamp rest
-    f=$(_ver_cache_file "$1" "$2")
+    local f="${VER_CACHE}/${1//[^A-Za-z0-9@_.-]/_}.${2//[^A-Za-z0-9@_.-]/_}" stamp rest
     [ -r "$f" ] || return 1
     read -r stamp rest < "$f" 2>/dev/null || return 1
     case "$stamp" in ''|*[!0-9]*) return 1 ;; esac
@@ -2326,17 +2613,22 @@ ver_cache_get() {
     return 0
 }
 
-ver_cache_write() { local f; f=$(_ver_cache_file "$1" "$2"); printf '%s %s\n' "$(_ver_now)" "${3:-}" > "$f" 2>/dev/null || true; }
+ver_cache_write() {
+    local f="${VER_CACHE}/${1//[^A-Za-z0-9@_.-]/_}.${2//[^A-Za-z0-9@_.-]/_}" now
+    _fmt_epoch_v now '%s' -1
+    printf '%s %s\n' "$now" "${3:-}" > "$f" 2>/dev/null || true
+}
 # Прежнее значение с новым штампом: сведения не терялись, а переспрос ждал TTL.
 ver_cache_touch() { local v; v=$(ver_cache_get "$1" "$2") || v=""; ver_cache_write "$1" "$2" "$v"; }
 
 # Один запрос: сырой файл из ветки → номер версии. Ошибки молчат: отсутствие
 # ветки и отсутствие сети для этого экрана — не событие.
 _ver_fetch_one() {
-    local id="$1" ref="$2" cfg="$3" repo spec var path url tmp v=""
+    local id="$1" ref="$2" cfg="$3" repo spec var path url tmp v="" code="" rc=0 fail_net=0
     repo=$(prod_repo "$id")
     spec=$(prod_ver_spec "$id") || spec=""
     var="${spec#*|}"; [ "$var" = "$spec" ] && var=""
+    if gh_limited >/dev/null; then ver_cache_touch "$id" "$ref"; return 0; fi
     tmp=$(mktemp "${TMPDIR:-/tmp}/goinst-ver.XXXXXX") || return 0
     local at="$ref" sha="" shaf s0="" v0=""
     sha=$(ref_sha "$repo" "$ref" "$cfg") && at="$sha"
@@ -2350,14 +2642,24 @@ _ver_fetch_one() {
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         url="https://raw.githubusercontent.com/${repo}/${at}/${path}"
-        gh_curl --config "$cfg" --max-time "${GOINST_VER_TIMEOUT:-$GH_MT}" -o "$tmp" "$url" >/dev/null 2>&1 || continue
-        # Сначала ищем названную переменную, потом любую «…VERSION=».
-        # Второе спасает, когда продукт переименовал её у себя.
-        if [ -n "$var" ] && v=$(ver_extract "$tmp" "$var"); then break; fi
-        if v=$(ver_extract_any "$tmp"); then break; fi
-        v=""
+        rc=0
+        code=$(gh_curl --config "$cfg" --max-time "${GOINST_VER_TIMEOUT:-$GH_MT}" -o "$tmp" -w '%{http_code}' "$url" 2>/dev/null) || rc=$?
+        if [ "$rc" -eq 0 ] && [ "$code" = 200 ]; then
+            # Сначала ищем названную переменную, потом любую «…VERSION=».
+            # Второе спасает, когда продукт переименовал её у себя.
+            if [ -n "$var" ] && v=$(ver_extract "$tmp" "$var"); then break; fi
+            if v=$(ver_extract_any "$tmp"); then break; fi
+            v=""
+        elif _gh_net_rc "$rc" || [ "$code" = 000 ] || { [ -n "${GH_DOWN_FILE:-}" ] && [ -s "$GH_DOWN_FILE" ]; } || [[ "$code" =~ ^(5[0-9][0-9]|429|408)$ ]]; then
+            fail_net=1
+            break
+        fi
     done < <(prod_ver_paths "$id")
     rm -f "$tmp"
+    if [ -z "$v" ] && [ "$fail_net" = 1 ]; then
+        ver_cache_touch "$id" "$ref"
+        return 0
+    fi
     ver_cache_write "$id" "$ref" "$v"
     if [ -n "$sha" ] && [ -n "$v" ]; then printf '%s %s\n' "$sha" "$v" > "$shaf" 2>/dev/null || true; fi
     return 0
@@ -2377,8 +2679,17 @@ prod_installed_ref() {
         # взятый умолчанием, увёл бы человека на отладочную ветку pro.
         prod_free_lite govless && return 1
         f="$r/opt/govless-installer"
-        [ -d "$f/.git" ] || return 1
-        v=$(git -C "$f" rev-parse --abbrev-ref HEAD 2>/dev/null) || v=""
+        if [ -f "$f/.git/HEAD" ] && IFS= read -r v < "$f/.git/HEAD" 2>/dev/null; then
+            v="${v%$'\r'}"
+            case "$v" in
+                'ref: refs/heads/'*) v="${v#'ref: refs/heads/'}" ;;
+                *) v="" ;;
+            esac
+        elif [ -e "$f/.git" ]; then
+            v=$(git -C "$f" rev-parse --abbrev-ref HEAD 2>/dev/null) || v=""
+        else
+            return 1
+        fi
         case "$v" in ''|HEAD) return 1 ;; esac
         printf '%s' "$v"
         return 0
@@ -2408,7 +2719,7 @@ prod_installed_ref() {
         *) return 1 ;;
     esac
     [ -r "$f" ] || return 1
-    v=$(sed -n -E 's/^[[:space:]]*branch=(.+)$/\1/p' "$f" 2>/dev/null | head -1) || v=""
+    v=$(sed -n -E '/^[[:space:]]*branch=.+/{s/^[[:space:]]*branch=(.+)$/\1/p;q;}' "$f" 2>/dev/null) || v=""
     [ -n "$v" ] || return 1
     printf '%s' "$v"
 }
@@ -2569,9 +2880,10 @@ versions_fetch() {
     done
     [ "$need" -eq 1 ] || { VER_NET_TRIED="yes"; _ver_mark_ok "${ids[@]}"; return 0; }
     cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-vercurl.XXXXXX") || return 0
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
     {
-        echo 'silent'; echo 'location'; echo 'fail'
+        echo 'silent'; echo 'location'
         gh_cfg_net
         printf 'header = "Authorization: token %s"\n' "$TOKEN"
     } > "$cfg"
@@ -2581,6 +2893,7 @@ versions_fetch() {
     # задал вызывающий. После — одна строка о том, что было и почему.
     local vrun="" vdir=""
     if [ -z "$GH_DOWN_FILE" ] && vdir=$(mktemp -d "${TMPDIR:-/tmp}/goinst-vrun.XXXXXX"); then
+        _gh_tmp_add "$vdir"
         GH_DOWN_FILE="$vdir/down"; GH_RETRY_LOG="$vdir/retries"; vrun=1
     fi
     # Ветки — первым заходом: какие версии спрашивать, известно только
@@ -2591,7 +2904,9 @@ versions_fetch() {
         refs_fetch_one "$id" "$cfg" &
         vp+=("$!")
     done
-    if [ -n "$vrun" ]; then gh_wait_report ${vp[@]+"${vp[@]}"}; else wait; fi
+    _gh_bg_set ${vp[@]+"${vp[@]}"}
+    if [ -n "$vrun" ]; then gh_wait_report ${vp[@]+"${vp[@]}"}; elif [ "${#vp[@]}" -gt 0 ]; then wait "${vp[@]}" 2>/dev/null; fi
+    _gh_bg_clear
     vp=()
     for id in "${ids[@]}"; do
         for ref in $(prod_refs_probe "$id"); do
@@ -2602,8 +2917,10 @@ versions_fetch() {
     done
     # Ключ лежит в файле, пока идут запросы: удалять его можно только
     # после того, как все дочерние curl закончили им пользоваться.
-    if [ -n "$vrun" ]; then gh_wait_report ${vp[@]+"${vp[@]}"}; else wait; fi
-    rm -f "$cfg"
+    _gh_bg_set ${vp[@]+"${vp[@]}"}
+    if [ -n "$vrun" ]; then gh_wait_report ${vp[@]+"${vp[@]}"}; elif [ "${#vp[@]}" -gt 0 ]; then wait "${vp[@]}" 2>/dev/null; fi
+    _gh_bg_clear
+    _gh_cfg_del "$cfg"
     if [ -n "$vrun" ] && gh_can_say; then
         if [ -s "$GH_DOWN_FILE" ]; then
             warn "$(bi "GitHub не отвечает: $(gh_net_reason "$(head -1 "$GH_DOWN_FILE")"). Показываю прежние сведения о версиях." "GitHub does not answer: $(gh_net_reason "$(head -1 "$GH_DOWN_FILE")"). Showing the previous version data.")"
@@ -2611,7 +2928,7 @@ versions_fetch() {
             say "$(bi "Связь с GitHub неустойчива: сведения получены после повторов ($(wc -l < "$GH_RETRY_LOG" | tr -d ' ')). Причина сбоев: $(gh_net_reason "$(awk 'END{print $1}' "$GH_RETRY_LOG")")." "The GitHub connection is unstable: the data came after retries ($(wc -l < "$GH_RETRY_LOG" | tr -d ' ')). Cause of the failures: $(gh_net_reason "$(awk 'END{print $1}' "$GH_RETRY_LOG")").")"
         fi
     fi
-    [ -n "$vrun" ] && { rm -rf "$vdir"; GH_DOWN_FILE=""; GH_RETRY_LOG=""; }
+    [ -n "$vrun" ] && { _gh_tmp_del "$vdir"; GH_DOWN_FILE=""; GH_RETRY_LOG=""; }
     _ver_mark_ok "${ids[@]}"
     return 0
 }
@@ -2631,21 +2948,26 @@ ver_fill_refs() {
     done
     [ "$need" -eq 1 ] || return 0
     cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-vercurl.XXXXXX") || return 0
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
     {
-        echo 'silent'; echo 'location'; echo 'fail'
+        echo 'silent'; echo 'location'
         gh_cfg_net
         printf 'header = "Authorization: token %s"\n' "$TOKEN"
     } > "$cfg"
     local fdir="" fown=""
-    if [ -z "$GH_DOWN_FILE" ] && fdir=$(mktemp -d "${TMPDIR:-/tmp}/goinst-frun.XXXXXX"); then GH_DOWN_FILE="$fdir/down"; fown=1; fi
+    local -a fpids=()
+    if [ -z "$GH_DOWN_FILE" ] && fdir=$(mktemp -d "${TMPDIR:-/tmp}/goinst-frun.XXXXXX"); then _gh_tmp_add "$fdir"; GH_DOWN_FILE="$fdir/down"; fown=1; fi
     for ref in $(prod_refs "$id"); do
         ver_cache_read "$id" "$ref" >/dev/null && continue
         _ver_fetch_one "$id" "$ref" "$cfg" &
+        fpids+=("$!")
     done
-    wait
-    rm -f "$cfg"
-    [ -n "$fown" ] && { rm -rf "$fdir"; GH_DOWN_FILE=""; }
+    _gh_bg_set ${fpids[@]+"${fpids[@]}"}
+    [ "${#fpids[@]}" -gt 0 ] && wait "${fpids[@]}" 2>/dev/null
+    _gh_bg_clear
+    _gh_cfg_del "$cfg"
+    [ -n "$fown" ] && { _gh_tmp_del "$fdir"; GH_DOWN_FILE=""; }
     return 0
 }
 
@@ -2661,6 +2983,20 @@ ver_newer() {
     [ -n "$b" ] || return 1
     [ -n "$a" ] || return 0
     [ "$a" = "$b" ] && return 1
+    if [ "${#a}" -le 18 ] && [ "${#b}" -le 18 ] && \
+       [[ "$a" =~ ^([0-9]|[1-9][0-9]*)(\.([0-9]|[1-9][0-9]*))*$ ]] && \
+       [[ "$b" =~ ^([0-9]|[1-9][0-9]*)(\.([0-9]|[1-9][0-9]*))*$ ]]; then
+        local -a pa=() pb=()
+        local i na nb va vb
+        IFS='.' read -ra pa <<<"$a"
+        IFS='.' read -ra pb <<<"$b"
+        na=${#pa[@]}; nb=${#pb[@]}
+        for ((i = 0; i < na && i < nb; i++)); do
+            va="${pa[$i]}"; vb="${pb[$i]}"
+            if [ "$va" -ne "$vb" ]; then [ "$vb" -gt "$va" ]; return $?; fi
+        done
+        [ "$nb" -gt "$na" ]; return $?
+    fi
     top=$(printf '%s\n%s\n' "$a" "$b" | sort -V 2>/dev/null | tail -1) || return 1
     [ "$top" = "$b" ]
 }
@@ -2766,24 +3102,39 @@ self_fetch_versions() {
     for ref in $(self_refs); do ver_cache_read "$SELF_ID" "$ref" >/dev/null || need=1; done
     [ "$need" -eq 1 ] || { _self_ref_caught; return 0; }
     cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-self.XXXXXX") || return 0
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
-    { echo 'silent'; echo 'location'; echo 'fail'; gh_cfg_net
+    { echo 'silent'; echo 'location'; gh_cfg_net
       printf 'header = "Authorization: token %s"\n' "$TOKEN"; } > "$cfg"
+    local sdir="" sown=""
+    if [ -z "$GH_DOWN_FILE" ] && sdir=$(mktemp -d "${TMPDIR:-/tmp}/goinst-srun.XXXXXX"); then _gh_tmp_add "$sdir"; GH_DOWN_FILE="$sdir/down"; sown=1; fi
     if ! ver_cache_read "$SELF_ID" "@refs" >/dev/null; then
-        local names
+        local names="" rc=0 keep_old=0
         if [ -n "${GOINST_BRANCHES_FIXTURE:-}" ]; then
-            names=$(sed -n -E "s#^${GOINST_SELF_REPO}=(.*)\$#\1#p" "$GOINST_BRANCHES_FIXTURE" 2>/dev/null | head -1 | tr ' ' '\n')
-        else
-            local tmpb rc=0
-            names=""
-            if tmpb=$(mktemp "${TMPDIR:-/tmp}/goinst-selfr.XXXXXX"); then
-                gh_get "https://api.github.com/repos/${GOINST_SELF_REPO}/branches?per_page=100" "$cfg" "$tmpb" || rc=$?
-                names=$(sed -n -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$tmpb" 2>/dev/null) || names=""
-                rm -f "$tmpb"
+            local _fk _fv
+            if [ -r "$GOINST_BRANCHES_FIXTURE" ]; then
+                while IFS='=' read -r _fk _fv || [ -n "$_fk" ]; do
+                    if [ "$_fk" = "$GOINST_SELF_REPO" ]; then names="${_fv// /$'\n'}"; break; fi
+                done < "$GOINST_BRANCHES_FIXTURE"
             fi
-            [ "$rc" -eq 2 ] && ver_cache_touch "$SELF_ID" "@refs"
+        else
+            local tmpb
+            if tmpb=$(mktemp "${TMPDIR:-/tmp}/goinst-selfr.XXXXXX"); then
+                _gh_tmp_add "$tmpb"
+                GH_GET_CODE=""
+                gh_get "https://api.github.com/repos/${GOINST_SELF_REPO}/branches?per_page=100" "$cfg" "$tmpb" || rc=$?
+                if [ "$rc" -eq 2 ] || { [ "$rc" -ne 0 ] && { { [ -n "${GH_DOWN_FILE:-}" ] && [ -s "$GH_DOWN_FILE" ]; } || [[ "${GH_GET_CODE:-000}" =~ ^(000|5[0-9][0-9]|429|408)$ ]]; }; }; then
+                    keep_old=1
+                    ver_cache_touch "$SELF_ID" "@refs"
+                elif [ "$rc" -eq 0 ]; then
+                    names=$(sed -n -E 's/.*"name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "$tmpb" 2>/dev/null) || names=""
+                fi
+                _gh_tmp_del "$tmpb"
+            else
+                keep_old=1
+            fi
         fi
-        if [ "${rc:-0}" -ne 2 ]; then
+        if [ "$keep_old" = 0 ]; then
             local sorted; sorted=$(printf '%s\n' "$names" | refs_sort)
             ver_cache_write "$SELF_ID" "@branches" "$sorted"
             ver_cache_write "$SELF_ID" "@refs" "$(refs_legacy "$sorted")"
@@ -2792,28 +3143,43 @@ self_fetch_versions() {
         local saved
         if [ -n "$names" ] && saved=$(self_ref_saved) && ! grep -qxF -- "$saved" <<<"$names"; then rm -f "$SELF_REF_FILE" 2>/dev/null; fi
     fi
-    local tmp v at s shaf s0 v0
+    local tmp v at s shaf s0 v0 code frc fail_net
+    local -a spids=()
     for ref in $(self_refs); do
         ver_cache_read "$SELF_ID" "$ref" >/dev/null && continue
         (
             tmp=$(mktemp "${TMPDIR:-/tmp}/goinst-selfv.XXXXXX") || exit 0
-            v=""; at=""; s=""
+            v=""; at=""; s=""; fail_net=0
             at="$ref"; s=$(ref_sha "$GOINST_SELF_REPO" "$ref" "$cfg") && at="$s"
             shaf="$(_ver_cache_file "$SELF_ID" "$ref").sha"; s0=""; v0=""
             if [ -n "$s" ] && [ -r "$shaf" ]; then read -r s0 v0 < "$shaf" 2>/dev/null || s0=""; fi
             if [ -n "$s" ] && [ "$s0" = "$s" ] && [ -n "$v0" ]; then
                 v="$v0"
-            elif gh_curl --config "$cfg" --max-time "${GOINST_VER_TIMEOUT:-$GH_MT}" -o "$tmp" \
-                 "https://raw.githubusercontent.com/${GOINST_SELF_REPO}/${at}/go-installer.sh" >/dev/null 2>&1; then
-                v=$(ver_extract "$tmp" "GOINST_VERSION") || v=""
-                if [ -n "$s" ] && [ -n "$v" ]; then printf '%s %s\n' "$s" "$v" > "$shaf" 2>/dev/null || true; fi
+            else
+                frc=0
+                code=$(gh_curl --config "$cfg" --max-time "${GOINST_VER_TIMEOUT:-$GH_MT}" -o "$tmp" -w '%{http_code}' \
+                     "https://raw.githubusercontent.com/${GOINST_SELF_REPO}/${at}/go-installer.sh" 2>/dev/null) || frc=$?
+                if [ "$frc" -eq 0 ] && [ "$code" = 200 ]; then
+                    v=$(ver_extract "$tmp" "GOINST_VERSION") || v=""
+                    if [ -n "$s" ] && [ -n "$v" ]; then printf '%s %s\n' "$s" "$v" > "$shaf" 2>/dev/null || true; fi
+                elif _gh_net_rc "$frc" || [ "$code" = 000 ] || { [ -n "${GH_DOWN_FILE:-}" ] && [ -s "$GH_DOWN_FILE" ]; } || [[ "$code" =~ ^(5[0-9][0-9]|429|408)$ ]]; then
+                    fail_net=1
+                fi
             fi
             rm -f "$tmp"
-            ver_cache_write "$SELF_ID" "$ref" "$v"
+            if [ -z "$v" ] && [ "$fail_net" = 1 ]; then
+                ver_cache_touch "$SELF_ID" "$ref"
+            else
+                ver_cache_write "$SELF_ID" "$ref" "$v"
+            fi
         ) &
+        spids+=("$!")
     done
-    wait
-    rm -f "$cfg"
+    _gh_bg_set ${spids[@]+"${spids[@]}"}
+    [ "${#spids[@]}" -gt 0 ] && wait "${spids[@]}" 2>/dev/null
+    _gh_bg_clear
+    _gh_cfg_del "$cfg"
+    [ -n "$sown" ] && { _gh_tmp_del "$sdir"; GH_DOWN_FILE=""; }
     _self_ref_caught
     return 0
 }
@@ -2878,6 +3244,10 @@ digest_build() {
         [ -n "$all" ] || all="$refs"
         for ref in $all; do
             v=$(ver_cache_get "$id" "$ref") || v=""
+            if [ -z "$v" ]; then
+                err "$(bi "${id}@${ref}: версия не получена." "${id}@${ref}: version not fetched.")"
+                bad=1
+            fi
             sha=""; read -r sha rest < "$(_ver_cache_file "$id" "$ref").sha" 2>/dev/null || sha=""
             printf '%s %s %s %s\n' "$id" "$ref" "${v:--}" "${sha:--}"
         done
@@ -2890,10 +3260,15 @@ digest_build() {
 # не пишется ничего. Каждое поле сверяется со строгим образцом: значения
 # попадают на экран и в имена файлов кеша.
 digest_apply() {
-    local f="$1" l fmt="" gen="" now id ref rest v sha seen=" "
+    local f="$1" l fmt="" gen="" now id ref rest v sha seen=" " sz nlines=0 g
     local -a rows=()
     [ -r "$f" ] || return 1
+    sz=$(wc -c < "$f" 2>/dev/null) || return 1
+    sz="${sz//[^0-9]/}"
+    [ -n "$sz" ] && [ "$sz" -le 65536 ] || return 1
     while IFS= read -r l || [ -n "$l" ]; do
+        nlines=$(( nlines + 1 ))
+        [ "$nlines" -le 256 ] || return 1
         case "$l" in
             format=*)    fmt="${l#format=}" ;;
             generated=*) gen="${l#generated=}" ;;
@@ -2903,22 +3278,37 @@ digest_apply() {
     done < "$f"
     [ "$fmt" = 1 ] || return 1
     case "$gen" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#gen}" -le 10 ] || return 1
     now=$(_ver_now)
-    [ $(( now - gen )) -lt "$DIGEST_MAX_AGE" ] || return 1
+    g=$(( 10#$gen ))
+    [ "$g" -le $(( now + 300 )) ] || return 1
+    [ $(( now - g )) -lt "$DIGEST_MAX_AGE" ] || return 1
     # Сначала проверить всё, потом писать: полсводки в кеше хуже старого кеша.
     # Незнакомый продукт пропускаем, а не отвергаем сводку: её собирает
     # goInstaller из main, и новый продукт появится в ней раньше, чем
     # обновятся серверы, — иначе все они разом ушли бы спрашивать сами.
     local -a mine=()
+    local -A ref_cnt=()
     for l in ${rows[@]+"${rows[@]}"}; do
         read -r id ref rest <<<"$l"
         case " ${PRODUCTS[*]} $SELF_ID " in *" $id "*) mine+=("$l") ;; *) continue ;; esac
         if [ "$ref" = "@refs" ]; then
-            [[ "$rest" =~ ^[A-Za-z0-9._-]+(\ [A-Za-z0-9._-]+)*$ ]] || return 1
+            [[ "$rest" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(\ [A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || return 1
+            case " $rest " in *.sha\ *|*..*) return 1 ;; esac
+            local r_tok rc_n=0
+            for r_tok in $rest; do
+                [ "${#r_tok}" -le 64 ] || return 1
+                rc_n=$(( rc_n + 1 )); [ "$rc_n" -le 8 ] || return 1
+            done
             seen+="$id "
         else
-            [[ "$ref" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+            [ "${#ref}" -le 64 ] || return 1
+            [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+            case "$ref" in *.sha|*..*) return 1 ;; esac
+            ref_cnt[$id]=$(( ${ref_cnt[$id]:-0} + 1 ))
+            [ "${ref_cnt[$id]}" -le 8 ] || return 1
             read -r v sha <<<"$rest"
+            [ "${#v}" -le 64 ] || return 1
             [[ "$v" =~ ^(-|[0-9][A-Za-z0-9._+-]*)$ ]] || return 1
             [[ "$sha" =~ ^(-|[0-9a-f]{40})$ ]] || return 1
         fi
@@ -2926,7 +3316,8 @@ digest_apply() {
     for id in "${PRODUCTS[@]}" "$SELF_ID"; do
         case "$seen" in *" $id "*) ;; *) return 1 ;; esac
     done
-    mkdir -p "$VER_CACHE" 2>/dev/null || return 1
+    ( umask 077; mkdir -p "$VER_CACHE" ) 2>/dev/null || return 1
+    chmod 700 "$VER_CACHE" 2>/dev/null || true
     # Полный список веток (@branches) собирается из строки @refs и строки
     # версии test: ветка test есть, когда у неё названа версия.
     local -A dg_refs=() dg_test=()
@@ -2966,22 +3357,26 @@ _refs_with_test() {
 # 1 — сводки нет или ей нельзя верить (зовущий спрашивает сам). Запрос
 # условный: пока сводка та же, GitHub отвечает 304 и в лимит его не пишет.
 digest_fetch() {
-    local cfg out rc=0
+    local cfg out rc=0 ddir="" down=""
     [ -z "${GOINST_NO_NET:-}" ] || return 1
     [ -n "${TOKEN:-}" ] || return 1
     command -v curl >/dev/null 2>&1 || return 1
     mkdir -p "$VER_CACHE" 2>/dev/null || return 1
     chmod 700 "$VER_CACHE" 2>/dev/null || true
-    cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-dg.XXXXXX") || return 1
+    if [ -z "$GH_DOWN_FILE" ] && ddir=$(mktemp -d "${TMPDIR:-/tmp}/goinst-dgrun.XXXXXX"); then _gh_tmp_add "$ddir"; GH_DOWN_FILE="$ddir/down"; down=1; fi
+    cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-dg.XXXXXX") || { [ -n "$down" ] && { _gh_tmp_del "$ddir"; GH_DOWN_FILE=""; }; return 1; }
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
-    { echo 'silent'; echo 'location'; gh_cfg_net
+    { echo 'silent'; echo 'location'; echo 'max-filesize = 65536'; gh_cfg_net
       printf 'header = "Authorization: token %s"\n' "$TOKEN"; } > "$cfg"
-    out=$(mktemp "${TMPDIR:-/tmp}/goinst-dgo.XXXXXX") || { rm -f "$cfg"; return 1; }
+    out=$(mktemp "${TMPDIR:-/tmp}/goinst-dgo.XXXXXX") || { _gh_cfg_del "$cfg"; [ -n "$down" ] && { _gh_tmp_del "$ddir"; GH_DOWN_FILE=""; }; return 1; }
+    _gh_tmp_add "$out"
     gh_get "https://api.github.com/repos/${GOINST_SELF_REPO}/contents/${DIGEST_PATH}?ref=${DIGEST_REF}" \
         "$cfg" "$out" "application/vnd.github.raw" || rc=$?
-    rm -f "$cfg"
+    _gh_cfg_del "$cfg"
+    [ -n "$down" ] && { _gh_tmp_del "$ddir"; GH_DOWN_FILE=""; }
     if [ "$rc" -eq 0 ] && ! digest_apply "$out"; then rc=1; fi
-    rm -f "$out"
+    _gh_tmp_del "$out"
     return "$rc"
 }
 
@@ -3021,7 +3416,11 @@ self_update() {
 # ветку, в которой goInstaller живёт дальше. rc 0 — скрипт на диске заменён
 # (меню пора закрыть), 1 — ничего не менялось.
 self_branch_flow() {
-    local refs=() own r i=0 c v kind kw=0 kl mark pick pv def=y
+    local refs=() own r i=0 c v kind kw=0 kl mark pick pv def=y rc=0
+    if osup_busy_refuse; then
+        echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true
+        return 1
+    fi
     ensure_token || return 1
     self_fetch_versions
     own=$(self_own_ref)
@@ -3047,9 +3446,10 @@ self_branch_flow() {
     read_line c || return 1
     [ -n "$c" ] || return 1
     case "$c" in
-        [0-9]*) [ "$c" -ge 1 ] && [ "$c" -le "${#refs[@]}" ] || { warn "$(bi "Неверный ввод." "Invalid input.")"; return 1; } ;;
-        *) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
+        ''|*[!0-9]*) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
     esac
+    c=$(( 10#$c ))
+    [ "$c" -ge 1 ] && [ "$c" -le "${#refs[@]}" ] || { warn "$(bi "Неверный ввод." "Invalid input.")"; return 1; }
     pick="${refs[$((c-1))]}"
     pv=$(ver_cache_get "$SELF_ID" "$pick") || pv=""
     if [ -z "$pv" ]; then
@@ -3073,8 +3473,11 @@ self_branch_flow() {
         say "$(bi "Когда ${GOINST_SELF_REF} догонит эту ветку по версии, обновления вернутся на ${GOINST_SELF_REF}." "Once ${GOINST_SELF_REF} catches up with this branch, updates return to ${GOINST_SELF_REF}.")"
     fi
     confirm "$(bi "Перевести goInstaller на ветку" "Switch goInstaller to branch") ${pick}, ${pv}?" "$def" || return 1
-    self_update "$pick" || true
-    return 0
+    self_update "$pick" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true
+    fi
+    return "$rc"
 }
 
 # ── самоустановка ───────────────────────────────────────────────────────
@@ -3140,13 +3543,17 @@ self_ref_find() {
     gh_limited >/dev/null && { echo limit; return 2; }
     mkdir -p "$VER_CACHE" 2>/dev/null || { echo fail; return 2; }
     cfg=$(mktemp "${TMPDIR:-/tmp}/goinst-self.XXXXXX") || { echo fail; return 2; }
+    _gh_cfg_add "$cfg"
     chmod 600 "$cfg"
-    { echo 'silent'; echo 'location'; echo 'fail'; gh_cfg_net
+    { echo 'silent'; echo 'location'; gh_cfg_net
       printf 'header = "Authorization: token %s"\n' "$TOKEN"; } > "$cfg"
     # Сети нет — первый исчерпавший попытки запрос ставит метку, прочие не ждут.
     GH_DOWN_FILE=$(mktemp "${TMPDIR:-/tmp}/goinst-down.XXXXXX") || GH_DOWN_FILE=""
-    list=$(mktemp "${TMPDIR:-/tmp}/goinst-selfr.XXXXXX") || { rm -f "$cfg" ${GH_DOWN_FILE:+"$GH_DOWN_FILE" "${GH_DOWN_FILE}.v4"}; echo fail; return 2; }
-    res=$(mktemp -d "${TMPDIR:-/tmp}/goinst-selfv.XXXXXX") || { rm -f "$cfg" "$list" ${GH_DOWN_FILE:+"$GH_DOWN_FILE" "${GH_DOWN_FILE}.v4"}; echo fail; return 2; }
+    [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_add "$GH_DOWN_FILE"; _gh_tmp_add "${GH_DOWN_FILE}.v4"; }
+    list=$(mktemp "${TMPDIR:-/tmp}/goinst-selfr.XXXXXX") || { _gh_cfg_del "$cfg"; [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_del "$GH_DOWN_FILE"; _gh_tmp_del "${GH_DOWN_FILE}.v4"; }; echo fail; return 2; }
+    _gh_tmp_add "$list"
+    res=$(mktemp -d "${TMPDIR:-/tmp}/goinst-selfv.XXXXXX") || { _gh_cfg_del "$cfg"; _gh_tmp_del "$list"; [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_del "$GH_DOWN_FILE"; _gh_tmp_del "${GH_DOWN_FILE}.v4"; }; echo fail; return 2; }
+    _gh_tmp_add "$res"
     # Поиск идёт на глазах: без строки до ответа на мёртвой сети было бы
     # минуты тишины. Повторы списка — на экран (GH_SAY=1), проб — нет: они
     # параллельные, строки перемешались бы.
@@ -3188,7 +3595,9 @@ self_ref_find() {
         pids+=("$!")
     done <<<"$cands"
     # Ждём только свои запросы: у меню бывают другие фоновые задачи.
+    _gh_bg_set ${pids[@]+"${pids[@]}"}
     [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}" 2>/dev/null
+    _gh_bg_clear
     # Каждая ветка этой версии — целиком, с той же проверкой, что у
     # self_update: скрипт, эта версия, разбирается bash. Тот же хеш — тот же
     # файл, второй раз не качаем.
@@ -3206,11 +3615,13 @@ self_ref_find() {
             at="$sha"; [ "$at" = - ] && at="$ref"
             f="$res/f.$k"
             GH_WHAT="go-installer.sh ($(bi "ветка" "branch") ${ref})"
-            if ! { gh_curl --config "$cfg" --max-time 180 -o "$f" \
-                       "https://raw.githubusercontent.com/${GOINST_SELF_REPO}/${at}/go-installer.sh" >/dev/null &&
+            local fcode="" frc=0
+            fcode=$(gh_curl --config "$cfg" --max-time 180 -o "$f" -w '%{http_code}' \
+                       "https://raw.githubusercontent.com/${GOINST_SELF_REPO}/${at}/go-installer.sh") || frc=$?
+            if ! { [ "$frc" -eq 0 ] && [ "$fcode" = 200 ] &&
                    looks_like_script "$f" && [ "$(ver_extract "$f" "GOINST_VERSION")" = "$GOINST_VERSION" ] &&
                    bash -n "$f" 2>/dev/null; }; then
-                fail=1; continue
+                rm -f "$f"; fail=1; continue
             fi
         fi
         hits+=("$ref"); hfile+=("$f"); hsha+=("$sha")
@@ -3228,7 +3639,9 @@ self_ref_find() {
         elif [ "$lrc" -ne 0 ] || [ -z "$pairs" ] || [ "$fail" -eq 1 ] || [ "${#hits[@]}" -gt 0 ]; then n=fail
         fi
     fi
-    rm -rf "$cfg" "$list" "$res" ${GH_DOWN_FILE:+"$GH_DOWN_FILE" "${GH_DOWN_FILE}.v4"}
+    _gh_cfg_del "$cfg"
+    _gh_tmp_del "$list"; _gh_tmp_del "$res"
+    [ -n "$GH_DOWN_FILE" ] && { _gh_tmp_del "$GH_DOWN_FILE"; _gh_tmp_del "${GH_DOWN_FILE}.v4"; }
     case "$n" in
         ok) printf '%s' "${hits[0]}"; return 0 ;;
         "") return 1 ;;
@@ -3254,12 +3667,12 @@ _self_find_why() {
 # версия в нескольких ветках, а goinstall есть, — обновить его из нужной;
 # иначе — запуск из файла. Команда — в конце, без точки: её копируют.
 self_fix_hint() {
-    if [ -n "$SELF_REF_HIT" ] && ! grep -qx "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
+    if [ -n "$SELF_REF_HIT" ] && ! grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
         bi "запустите goinstall снова, обновив команду: goinstall --self-update ${SELF_REF_HIT}" "start goinstall again after updating the command: goinstall --self-update ${SELF_REF_HIT}"
         return 0
     fi
     if [ -n "$SELF_REF_MANY" ] && [ -f "$GOINST_BIN" ] && looks_like_script "$GOINST_BIN" &&
-       ! grep -qx "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
+       ! grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
         bi "обновите команду из нужной ветки (${SELF_REF_MANY// /, }) и запустите goinstall снова: goinstall --self-update <ветка>" "update the command from the right branch (${SELF_REF_MANY// /, }) and start goinstall again: goinstall --self-update <branch>"
         return 0
     fi
@@ -3302,7 +3715,7 @@ self_install() {
     # Пока идёт обновление Ubuntu, свой файл не переписываем.
     osup_busy && return 0
     [ -f "$GOINST_BIN" ] && had=1
-    if [ -x "$GOINST_BIN" ] && grep -q "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
+    if [ -x "$GOINST_BIN" ] && grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then
         { [ -f "$0" ] && looks_like_script "$0" && ! cmp -s "$0" "$GOINST_BIN"; } || return 0
         same=1
     fi
@@ -3370,95 +3783,105 @@ self_install() {
 MENU_TITLE=""; MENU_SUB=""; MENU_ITEMS=(); PICK_KEY=""
 MENU_ROW=(); MENU_KEY=()
 
-# Длина в СИМВОЛАХ. `${#s}` считает символы только при UTF-8-локали, а на
-# сервере часто LANG=C — там кириллица в колонке разъезжается ровно вдвое.
-# Продолжающие байты UTF-8 (10xxxxxx) символа не начинают: вычитаем их.
-str_len() {
-    local s="$1"
-    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
-        *[Uu][Tt][Ff]*) printf '%s' "${#s}"; return 0 ;;
-    esac
-    s="${s//[$'\x80'-$'\xbf']/}"
-    printf '%s' "${#s}"
+# Длина в СИМВОЛАХ. `${#s}` считает символы только при настоящей UTF-8-локали,
+# а на сервере бывает LANG=C или неустановленная локаль — там кириллица в
+# колонке разъезжается вдвое. Проба по живому UTF-8-знаку (без вилок) точнее
+# имени переменной. Продолжающие байты UTF-8 (10xxxxxx) символа не начинают.
+_str_len_v() {  # _str_len_v <var> <строка>
+    local __sl_u='─' __sl_s="$2"
+    if [ "${#__sl_u}" -eq 1 ]; then printf -v "$1" '%s' "${#__sl_s}"; return 0; fi
+    __sl_s="${__sl_s//[$'\x80'-$'\xbf']/}"
+    printf -v "$1" '%s' "${#__sl_s}"
 }
+str_len() { local __out=""; _str_len_v __out "$1"; printf '%s' "$__out"; }
 
 # str_cut <строка> <сколько символов> — обрезать, не порвав символ.
-# Одна реализация на обе локали: в UTF-8 `${s:i:1}` возвращает символ и
-# внутренний цикл просто не срабатывает, в C-локали — байт, и цикл
-# дочитывает продолжения. Отдельной ветки «в C не режем» быть не должно:
-# LANG под sudo и cron часто не задан вовсе, и такая ветка означала бы, что
-# колонки разъезжаются именно там, где никто не смотрит.
-str_cut() {
-    local s="$1" w="$2" out="" i=0 n=0 len=${#s}
-    while [ "$i" -lt "$len" ] && [ "$n" -lt "$w" ]; do
-        out+="${s:i:1}"; i=$((i+1))
-        while [ "$i" -lt "$len" ]; do
-            case "${s:i:1}" in
-                [$'\x80'-$'\xbf']) out+="${s:i:1}"; i=$((i+1)) ;;
+# В живом UTF-8 — за O(1) срезом bash; в байтовой C-локали дочитывает
+# продолжающие байты UTF-8.
+_str_cut_v() {  # _str_cut_v <var> <строка> <сколько символов>
+    local __sc_u='─' __sc_s="$2" __sc_w="$3"
+    if [ "$__sc_w" -le 0 ]; then printf -v "$1" ''; return 0; fi
+    if [ "${#__sc_u}" -eq 1 ]; then printf -v "$1" '%s' "${__sc_s:0:$__sc_w}"; return 0; fi
+    local __sc_out="" __sc_i=0 __sc_n=0 __sc_len=${#__sc_s}
+    while [ "$__sc_i" -lt "$__sc_len" ] && [ "$__sc_n" -lt "$__sc_w" ]; do
+        __sc_out+="${__sc_s:__sc_i:1}"; __sc_i=$((__sc_i+1))
+        while [ "$__sc_i" -lt "$__sc_len" ]; do
+            case "${__sc_s:__sc_i:1}" in
+                [$'\x80'-$'\xbf']) __sc_out+="${__sc_s:__sc_i:1}"; __sc_i=$((__sc_i+1)) ;;
                 *) break ;;
             esac
         done
-        n=$((n+1))
+        __sc_n=$((__sc_n+1))
     done
-    printf '%s' "$out"
+    printf -v "$1" '%s' "$__sc_out"
 }
+str_cut() { local __out=""; _str_cut_v __out "$1" "$2"; printf '%s' "$__out"; }
 
 # cut_to <строка> <ширина> — обрезать до ширины, отметив обрез многоточием.
-cut_to() {
-    local s="$1" w="$2"
-    if [ "$(str_len "$s")" -gt "$w" ]; then printf '%s…' "$(str_cut "$s" "$((w-1))")"
-    else printf '%s' "$s"; fi
+_cut_to_v() {  # _cut_to_v <var> <строка> <ширина>
+    local __ct_s="$2" __ct_w="$3" __ct_n=0 __ct_r=""
+    if [ "$__ct_w" -le 0 ]; then printf -v "$1" ''; return 0; fi
+    _str_len_v __ct_n "$__ct_s"
+    if [ "$__ct_n" -gt "$__ct_w" ]; then
+        if [ "$__ct_w" -eq 1 ]; then printf -v "$1" '…'; return 0; fi
+        _str_cut_v __ct_r "$__ct_s" "$((__ct_w-1))"
+        printf -v "$1" '%s…' "$__ct_r"
+    else
+        printf -v "$1" '%s' "$__ct_s"
+    fi
 }
+cut_to() { local __out=""; _cut_to_v __out "$1" "$2"; printf '%s' "$__out"; }
 
 # cut_words <строка> <ширина> — как cut_to, но по границе слова: пояснение
 # «продукты оста…» теряло смысл. Последнее слово отбрасывается, только если
 # до него остаётся хотя бы половина ширины; висящие «,;:—» перед многоточием
 # убираются.
-cut_words() {
-    local s="$1" w="$2" t n rest
-    if [ "$(str_len "$s")" -le "$w" ]; then printf '%s' "$s"; return 0; fi
-    [ "$w" -ge 2 ] || { cut_to "$s" "$w"; return 0; }
-    t=$(str_cut "$s" "$((w-1))"); n=$(str_cut "$s" "$w"); rest="${n#"$t"}"
-    if [ "$rest" != " " ] && [[ "$t" == *" "* ]] && [ "$(str_len "${t% *}")" -ge $(( w / 2 )) ]; then t="${t% *}"; fi
+_cut_words_v() {  # _cut_words_v <var> <строка> <ширина>
+    local __cw_s="$2" __cw_w="$3" __cw_l=0 __cw_t="" __cw_n="" __cw_rest="" __cw_pl=0
+    if [ "$__cw_w" -le 0 ]; then printf -v "$1" ''; return 0; fi
+    _str_len_v __cw_l "$__cw_s"
+    if [ "$__cw_l" -le "$__cw_w" ]; then printf -v "$1" '%s' "$__cw_s"; return 0; fi
+    if [ "$__cw_w" -lt 2 ]; then _cut_to_v "$1" "$__cw_s" "$__cw_w"; return 0; fi
+    _str_cut_v __cw_t "$__cw_s" "$((__cw_w-1))"; _str_cut_v __cw_n "$__cw_s" "$__cw_w"; __cw_rest="${__cw_n#"$__cw_t"}"
+    if [ "$__cw_rest" != " " ] && [[ "$__cw_t" == *" "* ]]; then
+        _str_len_v __cw_pl "${__cw_t% *}"
+        [ "$__cw_pl" -ge $(( __cw_w / 2 )) ] && __cw_t="${__cw_t% *}"
+    fi
     while :; do
-        case "$t" in
-            *" ") t="${t% }" ;;  *",") t="${t%,}" ;;  *";") t="${t%;}" ;;
-            *":") t="${t%:}" ;;  *"—") t="${t%—}" ;;  *"-") t="${t%-}" ;;
+        case "$__cw_t" in
+            *" ") __cw_t="${__cw_t% }" ;;  *",") __cw_t="${__cw_t%,}" ;;  *";") __cw_t="${__cw_t%;}" ;;
+            *":") __cw_t="${__cw_t%:}" ;;  *"—") __cw_t="${__cw_t%—}" ;;  *"-") __cw_t="${__cw_t%-}" ;;
             *) break ;;
         esac
     done
-    printf '%s…' "$t"
+    printf -v "$1" '%s…' "$__cw_t"
 }
+cut_words() { local __out=""; _cut_words_v __out "$1" "$2"; printf '%s' "$__out"; }
 
 # pad_to <строка> <ширина> — дополнить пробелами до ширины в символах.
 # Слишком длинное обрезаем: одно длинное имя иначе сдвигает всю строку.
-pad_to() {
-    local s="$1" w="$2" n
-    n=$(str_len "$s")
-    if [ "$n" -gt "$w" ]; then cut_to "$s" "$w"; return 0; fi
-    printf '%s%*s' "$s" "$((w-n))" ''
+_pad_to_v() {  # _pad_to_v <var> <строка> <ширина>
+    local __pt_s="$2" __pt_w="$3" __pt_n=0
+    _str_len_v __pt_n "$__pt_s"
+    if [ "$__pt_n" -gt "$__pt_w" ]; then _cut_to_v "$1" "$__pt_s" "$__pt_w"; return 0; fi
+    printf -v "$1" '%s%*s' "$__pt_s" "$((__pt_w-__pt_n))" ''
 }
+pad_to() { local __out=""; _pad_to_v __out "$1" "$2"; printf '%s' "$__out"; }
 
-_st_color() {
-    case "$1" in
-        g) printf '%s' "$GREEN" ;; y) printf '%s' "$YELLOW" ;;
-        r) printf '%s' "$RED" ;;  *) printf '%s' "$DIM" ;;
+_st_color_v() {  # _st_color_v <var> <код>
+    case "$2" in
+        g) printf -v "$1" '%s' "$GREEN" ;; y) printf -v "$1" '%s' "$YELLOW" ;;
+        r) printf -v "$1" '%s' "$RED" ;;  *) printf -v "$1" '%s' "$DIM" ;;
     esac
 }
+_st_color() { local __out=""; _st_color_v __out "$1"; printf '%s' "$__out"; }
 
 # Строки готовим ЗАРАНЕЕ: перерисовка по нажатию клавиши должна быть чистым
-# printf. Сборка строки дёргает pad_to и _st_color, и делать это на каждое
-# нажатие — тот самый «список, который перезагружается».
+# printf. Сборка строки работает без подоболочек (*_v).
 menu_build_rows() {
     MENU_ROW=(); MENU_KEY=()
-    local it key name st extra sub stc sttext exc extext
+    local it key name st extra sub stc sttext exc extext _nl _sl _stl _exl _pn _ps _pe _cs _ce _cw
     local w_name="${MENU_W_NAME:-16}" w_st="${MENU_W_STATUS:-22}" w_ex="${MENU_W_EXTRA:-0}"
-    # Служебные пункты главного меню (MENU_SVC: без колонки «доступно», с
-    # пояснением) — пояснения в ОДНОЙ колонке svc_col и целиком: «продукты
-    # оста…» теряло смысл. Колонка — первая, где помещаются все их пояснения и
-    # подписи без состояния («Обновить сведения о версиях»): общая с
-    # описаниями продуктов, потом сразу за самой длинной такой подписью, потом
-    # сразу за состоянием (тогда длинное пояснение режется по слову).
     local svc="" svc_col=0 c ok nl sl
     if [ -n "${MENU_SVC:-}" ] && [ -n "${MENU_W_ROW:-}" ]; then
         local -a sn=() ss=()
@@ -3466,13 +3889,13 @@ menu_build_rows() {
             IFS='|' read -r key name st extra sub <<<"$it"
             [ "$key" = "-" ] || [ -z "$sub" ] || [ -n "${extra#?:}" ] && continue
             svc=1
-            if [ "$(str_len "$name")" -gt "$w_name" ]; then
-                # Длинная подпись с состоянием («o) Ubuntu 22.04 → 24.04») —
-                # всегда своя раскладка, колонку она не решает.
+            _str_len_v _nl "$name"
+            if [ "$_nl" -gt "$w_name" ]; then
                 [ -n "${st#?:}" ] && continue
-                sn+=("$(str_len "$name")")
+                sn+=("$_nl")
             fi
-            ss+=("$(str_len "$sub")")
+            _str_len_v _sl "$sub"
+            ss+=("$_sl")
         done
         if [ -n "$svc" ]; then
             local base=$(( w_name + 2 + w_st + 2 )) c0
@@ -3485,18 +3908,12 @@ menu_build_rows() {
                 for nl in ${sn[@]+"${sn[@]}"}; do [ "$nl" -le $(( c - 2 )) ] || ok=""; done
                 [ -n "$ok" ] && break
             done
-            # Не влезло нигде — за самой длинной подписью: подписи выровнены,
-            # длинное пояснение режется по слову.
             [ -n "$ok" ] || c=$c0
             svc_col=$c
         fi
     fi
     for it in "${MENU_ITEMS[@]}"; do
         IFS='|' read -r key name st extra sub <<<"$it"
-        # «-» — разделитель. С подписью — строка для чтения: видна, но не
-        # выбирается (движки продуктов в меню «Компоненты»).
-        # Без имени, с подписью — строка пояснения под пунктом (кто обновляет
-        # движок, как починить окружение бота); «r:» — красным.
         if [ "$key" = "-" ] && [ -z "$name" ] && [ -n "$sub" ]; then
             case "$sub" in r:*) MENU_ROW+=("${RED}${sub#r:}${NC}") ;; g:*) MENU_ROW+=("${GREEN}${sub#g:}${NC}") ;;
                 y:*) MENU_ROW+=("${YELLOW}${sub#y:}${NC}") ;; *) MENU_ROW+=("${DIM}${sub}${NC}") ;; esac
@@ -3508,64 +3925,75 @@ menu_build_rows() {
         case "$stc" in g|y|r|d) ;; *) stc="d"; sttext="$st" ;; esac
         exc="${extra%%:*}"; extext="${extra#*:}"
         case "$exc" in g|y|r|d) ;; *) exc="d"; extext="$extra" ;; esac
-        # Подпись шире колонки имени (колонку держат пояснения продуктов) —
-        # строка своей раскладкой: имя целиком, состояние, пояснение — сколько
-        # влезет в окно. Иначе «Ubuntu 22.04 → 24.04» резалось бы посередине.
-        if [ -n "${MENU_W_ROW:-}" ] && [ "$(str_len "$name")" -gt "$w_name" ]; then
+        _str_len_v _nl "$name"
+        if [ -n "${MENU_W_ROW:-}" ] && [ "$_nl" -gt "$w_name" ]; then
             local row="$name" room col
-            # Ни состояния, ни версии («r) Обновить сведения о версиях», «x)
-            # Удалить goInstaller») — пояснение в колонку служебных пунктов,
-            # если имя до неё помещается, а пояснение за ней — целиком: своя
-            # раскладка ставила его вплотную к имени.
-            if [ -n "$svc" ] && [ -z "$sttext" ] && [ -z "$extext" ] && [ -n "$sub" ] && [ "$(str_len "$name")" -le $(( svc_col - 2 )) ] \
-                && [ "$(str_len "$sub")" -le $(( MENU_W_ROW - svc_col )) ]; then
-                MENU_ROW+=("$(pad_to "$name" "$svc_col")${DIM}${sub}${NC}"); MENU_KEY+=("$key"); continue
+            _str_len_v _sl "$sub"
+            if [ -n "$svc" ] && [ -z "$sttext" ] && [ -z "$extext" ] && [ -n "$sub" ] && [ "$_nl" -le $(( svc_col - 2 )) ] \
+                && [ "$_sl" -le $(( MENU_W_ROW - svc_col )) ]; then
+                _pad_to_v _pn "$name" "$svc_col"
+                MENU_ROW+=("${_pn}${DIM}${sub}${NC}"); MENU_KEY+=("$key"); continue
             fi
             col=$(( w_name + 2 + w_st + 2 )); [ "$w_ex" -gt 0 ] && col=$(( col + w_ex + 2 ))
-            if [ -z "$svc" ] && [ -z "$sttext" ] && [ -z "$extext" ] && [ -n "$sub" ] && [ "$(str_len "$name")" -le $(( col - 2 )) ]; then
+            if [ -z "$svc" ] && [ -z "$sttext" ] && [ -z "$extext" ] && [ -n "$sub" ] && [ "$_nl" -le $(( col - 2 )) ]; then
                 case "${MENU_W_SUB:-}" in ''|*[!0-9]*|0) ;; *)
-                    MENU_ROW+=("$(pad_to "$name" "$col")${DIM}$(cut_words "$sub" "$MENU_W_SUB")${NC}"); MENU_KEY+=("$key"); continue ;;
+                    _pad_to_v _pn "$name" "$col"; _cut_words_v _cw "$sub" "$MENU_W_SUB"
+                    MENU_ROW+=("${_pn}${DIM}${_cw}${NC}"); MENU_KEY+=("$key"); continue ;;
                 esac
             fi
-            room=$(( MENU_W_ROW - $(str_len "$name") ))
-            [ -n "$sttext" ] && { row+="  $(_st_color "$stc")${sttext}${NC}"; room=$(( room - 2 - $(str_len "$sttext") )); }
-            [ -n "$extext" ] && [ "$w_ex" -gt 0 ] && { row+="  $(_st_color "$exc")${extext}${NC}"; room=$(( room - 2 - $(str_len "$extext") )); }
-            if [ -n "$sub" ] && [ "$room" -ge 10 ]; then row+="  ${DIM}$(cut_words "$sub" $(( room - 2 )))${NC}"; fi
+            room=$(( MENU_W_ROW - _nl ))
+            if [ -n "$sttext" ]; then _st_color_v _cs "$stc"; _str_len_v _stl "$sttext"; row+="  ${_cs}${sttext}${NC}"; room=$(( room - 2 - _stl )); fi
+            if [ -n "$extext" ] && [ "$w_ex" -gt 0 ]; then _st_color_v _ce "$exc"; _str_len_v _exl "$extext"; row+="  ${_ce}${extext}${NC}"; room=$(( room - 2 - _exl )); fi
+            if [ -n "$sub" ] && [ "$room" -ge 10 ]; then _cut_words_v _cw "$sub" $(( room - 2 )); row+="  ${DIM}${_cw}${NC}"; fi
             MENU_ROW+=("$row"); MENU_KEY+=("$key"); continue
         fi
-        # Пункт-действие без колонок («a) Обновить всё (3)») — имя целиком:
-        # колонка имени ему не нужна, а обрезанное число теряло смысл.
         if [ -z "$st" ] && [ -z "$extra" ]; then
-            [ -n "$sub" ] && case "${MENU_W_SUB:-}" in ''|*[!0-9]*|0) ;; *) sub=$(cut_to "$sub" $(( MENU_W_SUB + w_name + w_st - $(str_len "$name") ))) ;; esac
-            MENU_ROW+=("$(printf '%s  %s%s%s' "$name" "$DIM" "$sub" "$NC")"); MENU_KEY+=("$key"); continue
+            if [ -n "$sub" ]; then
+                case "${MENU_W_SUB:-}" in ''|*[!0-9]*|0) ;; *) _cut_to_v sub "$sub" $(( MENU_W_SUB + w_name + w_st - _nl )) ;; esac
+                MENU_ROW+=("${name}  ${DIM}${sub}${NC}")
+            else
+                MENU_ROW+=("${name}")
+            fi
+            MENU_KEY+=("$key"); continue
         fi
-        # Подпись обрезаем по ширине окна: перенос длинной строки сбил бы
-        # раскладку экрана — на каждый пункт стало бы по две строки.
-        # Служебный пункт — пояснение в колонке svc_col.
+        _pad_to_v _pn "$name" "$w_name"; _st_color_v _cs "$stc"
         if [ -n "$svc" ] && [ -z "$extext" ] && [ -n "$sub" ]; then
-            if [ $(( MENU_W_ROW - svc_col )) -ge 12 ]; then sub=$(cut_words "$sub" $(( MENU_W_ROW - svc_col ))); else sub=""; fi
-            MENU_ROW+=("$(printf '%s  %s%s%s  %s%s%s' \
-                "$(pad_to "$name" "$w_name")" \
-                "$(_st_color "$stc")" "$(pad_to "$sttext" $(( svc_col - w_name - 4 )))" "$NC" \
-                "$DIM" "$sub" "$NC")")
+            if [ $(( MENU_W_ROW - svc_col )) -ge 12 ]; then _cut_words_v sub "$sub" $(( MENU_W_ROW - svc_col )); else sub=""; fi
+            if [ -n "$sub" ]; then
+                _pad_to_v _ps "$sttext" $(( svc_col - w_name - 4 ))
+                MENU_ROW+=("${_pn}  ${_cs}${_ps}${NC}  ${DIM}${sub}${NC}")
+            elif [ -n "$sttext" ]; then
+                MENU_ROW+=("${_pn}  ${_cs}${sttext}${NC}")
+            else
+                MENU_ROW+=("${name}")
+            fi
             MENU_KEY+=("$key"); continue
         fi
         case "${MENU_W_SUB:-}" in
             ''|*[!0-9]*) ;;
             0) sub="" ;;
-            *) sub=$(cut_words "$sub" "$MENU_W_SUB") ;;
+            *) _cut_words_v sub "$sub" "$MENU_W_SUB" ;;
         esac
         if [ "$w_ex" -gt 0 ]; then
-            MENU_ROW+=("$(printf '%s  %s%s%s  %s%s%s  %s%s%s' \
-                "$(pad_to "$name" "$w_name")" \
-                "$(_st_color "$stc")" "$(pad_to "$sttext" "$w_st")" "$NC" \
-                "$(_st_color "$exc")" "$(pad_to "$extext" "$w_ex")" "$NC" \
-                "$DIM" "$sub" "$NC")")
+            _st_color_v _ce "$exc"
+            if [ -n "$sub" ]; then
+                _pad_to_v _ps "$sttext" "$w_st"; _pad_to_v _pe "$extext" "$w_ex"
+                MENU_ROW+=("${_pn}  ${_cs}${_ps}${NC}  ${_ce}${_pe}${NC}  ${DIM}${sub}${NC}")
+            elif [ -n "$extext" ]; then
+                _pad_to_v _ps "$sttext" "$w_st"
+                MENU_ROW+=("${_pn}  ${_cs}${_ps}${NC}  ${_ce}${extext}${NC}")
+            elif [ -n "$sttext" ]; then
+                MENU_ROW+=("${_pn}  ${_cs}${sttext}${NC}")
+            else
+                MENU_ROW+=("${name}")
+            fi
+        elif [ -n "$sub" ]; then
+            _pad_to_v _ps "$sttext" "$w_st"
+            MENU_ROW+=("${_pn}  ${_cs}${_ps}${NC}  ${DIM}${sub}${NC}")
+        elif [ -n "$sttext" ]; then
+            MENU_ROW+=("${_pn}  ${_cs}${sttext}${NC}")
         else
-            MENU_ROW+=("$(printf '%s  %s%s%s  %s%s%s' \
-                "$(pad_to "$name" "$w_name")" \
-                "$(_st_color "$stc")" "$(pad_to "$sttext" "$w_st")" "$NC" \
-                "$DIM" "$sub" "$NC")")
+            MENU_ROW+=("${name}")
         fi
         MENU_KEY+=("$key")
     done
@@ -3597,14 +4025,21 @@ menu_fit_widths() {
         [ "$key" = "-" ] && [ -z "$st$extra$sub" ] && continue
         # shellcheck disable=SC2254
         [ -n "$keys" ] && case "$key" in $keys) ;; *) continue ;; esac
-        l=$(str_len "$name"); [ "$l" -gt "$w" ] && w=$l
+        _str_len_v l "$name"; [ "$l" -gt "$w" ] && w=$l
     done
     fixed=$(( 6 + 2 + MENU_W_STATUS ))
     [ "${MENU_W_EXTRA:-0}" -gt 0 ] && fixed=$(( fixed + MENU_W_EXTRA + 2 ))
+    if [ "$cols" -lt 60 ] && [ "$fixed" -gt $(( cols - 10 )) ]; then
+        local cap=$(( cols - 16 )); [ "$cap" -lt 6 ] && cap=6
+        [ "$MENU_W_STATUS" -gt "$cap" ] && MENU_W_STATUS=$cap
+        fixed=$(( 6 + 2 + MENU_W_STATUS ))
+        [ "${MENU_W_EXTRA:-0}" -gt 0 ] && fixed=$(( fixed + MENU_W_EXTRA + 2 ))
+    fi
     [ "$w" -gt $(( cols - fixed )) ] && w=$(( cols - fixed ))
     [ "$msub" -gt 0 ] && [ "$w" -gt $(( cols - fixed - 2 - msub )) ] && w=$(( cols - fixed - 2 - msub ))
     [ "$w" -lt "$min" ] && w=$min
-    MENU_W_NAME=$w; MENU_W_ROW=$(( cols - 6 ))
+    if [ "$cols" -lt 60 ] && [ "$w" -gt $(( cols - 10 )) ]; then w=$(( cols - 10 )); [ "$w" -lt 4 ] && w=4; fi
+    MENU_W_NAME=$w; MENU_W_ROW=$(( cols - 6 )); [ "$MENU_W_ROW" -lt 10 ] && MENU_W_ROW=10
     if [ -n "$keys" ]; then MENU_SVC=1; else MENU_SVC=""; fi
     MENU_W_SUB=$(( cols - fixed - w - 2 ))
     [ "$MENU_W_SUB" -lt 12 ] && MENU_W_SUB=0
@@ -3625,22 +4060,28 @@ menu_is_interactive() {
     [ "$lines" -ge "$need" ]
 }
 
-_menu_next() {  # _menu_next <текущий> <шаг> — ход с пропуском разделителей
-    local cur="$1" step="$2" n="${#MENU_KEY[@]}" i=0
-    while [ "$i" -lt "$n" ]; do
-        cur=$(( (cur + step + n) % n ))
-        [ "${MENU_KEY[$cur]}" = "-" ] || { printf '%s' "$cur"; return 0; }
-        i=$((i+1))
+_menu_next_v() {  # _menu_next_v <var> <текущий> <шаг> — ход с пропуском разделителей
+    local __mn_cur="$2" __mn_step="$3" __mn_n="${#MENU_KEY[@]}" __mn_i=0
+    while [ "$__mn_i" -lt "$__mn_n" ]; do
+        __mn_cur=$(( (__mn_cur + __mn_step + __mn_n) % __mn_n ))
+        [ "${MENU_KEY[$__mn_cur]}" = "-" ] || { printf -v "$1" '%s' "$__mn_cur"; return 0; }
+        __mn_i=$((__mn_i+1))
     done
-    printf '%s' "$1"
+    printf -v "$1" '%s' "$2"
 }
+_menu_next() { local __out=""; _menu_next_v __out "$1" "$2"; printf '%s' "$__out"; }
 
+_MENU_HR='────────────────────────────────────────────────────────────'
 _menu_paint() {
-    local cur="$1" i n
+    local cur="$1" i n hint cols hr_w
+    if [ "$LANG_CODE" = en ]; then hint="↑↓ move · Enter open · digit jumps · q quit"
+    else hint="↑↓ выбрать · Enter открыть · цифра сразу · q выход"; fi
+    cols=$(menu_cols)
+    hr_w=$(( cols - 4 )); [ "$hr_w" -gt 60 ] && hr_w=60; [ "$hr_w" -lt 10 ] && hr_w=10
     printf '\033[H'
     printf '  %b\033[K\n' "${CYAN}${BOLD}${MENU_TITLE}${NC}"
     [ -n "$MENU_SUB" ] && printf '  %b\033[K\n' "${DIM}${MENU_SUB}${NC}"
-    printf '  %b\033[K\n' "${DIM}$(printf '─%.0s' {1..60})${NC}"
+    printf '  %b\033[K\n' "${DIM}${_MENU_HR:0:$hr_w}${NC}"
     n=${#MENU_ROW[@]}
     for ((i=0; i<n; i++)); do
         if [ "${MENU_KEY[$i]}" = "-" ]; then printf '    %b\033[K\n' "${MENU_ROW[$i]}"; continue; fi
@@ -3652,7 +4093,7 @@ _menu_paint() {
     done
     printf '\033[K\n'
     if [ -n "${MENU_FOOTER_INFO:-}" ]; then printf '  %b\033[K\n' "${DIM}${MENU_FOOTER_INFO}${NC}"; fi
-    printf '  %b\033[K\n' "${DIM}$(bi "↑↓ выбрать · Enter открыть · цифра сразу · q выход" "↑↓ move · Enter open · digit jumps · q quit")${NC}"
+    printf '  %b\033[K\n' "${DIM}${hint}${NC}"
     printf '\033[J'
 }
 
@@ -3660,7 +4101,7 @@ _menu_paint() {
 # процесс на КАЖДОЕ нажатие.
 KEY=""
 _menu_read_key() {
-    local k rest="" rc t="${1:-}"
+    local k rest="" rc t="${1:-}" ch more
     KEY=""
     if [ -n "$t" ]; then IFS= read -rsn1 -t "$t" k; rc=$?
     else IFS= read -rsn1 k; rc=$?; fi
@@ -3671,18 +4112,42 @@ _menu_read_key() {
         return 0
     fi
     case "$k" in
-        '')  KEY="enter"; return 0 ;;                        # Enter — открыть
-        q|Q) KEY="quit";  return 0 ;;
+        ''|$'\r')
+            while IFS= read -rsn1 -t 0.01 more; do
+                case "$more" in ''|$'\r') ;; *) while IFS= read -rsn1 -t 0.01 more; do :; done; KEY="other"; return 0 ;; esac
+            done
+            KEY="enter"; return 0 ;;                         # Enter — открыть
         $'\033')
             IFS= read -rsn2 -t 0.2 rest 2>/dev/null || rest=""
             case "$rest" in
-                '[A') KEY="up" ;;   '[B') KEY="down" ;;
-                '[C') KEY="enter" ;; '[D') KEY="quit" ;;
+                '[A'|OA) KEY="up" ;;   '[B'|OB) KEY="down" ;;
+                '[C'|OC) KEY="enter" ;; '[D'|OD) KEY="quit" ;;
                 '')   KEY="quit" ;;                          # голый Esc
-                *)    KEY="other" ;;
+                '['[A-Za-z~]|O?) KEY="other" ;;
+                '['*)
+                    # Дочитываем хвост CSI до конечного байта: без этого F2 (\033[12~)
+                    # проливает «2» в следующее чтение и открывает второй продукт.
+                    while IFS= read -rsn1 -t 0.02 ch; do
+                        case "$ch" in '~'|[A-Za-z]) break ;; esac
+                    done
+                    KEY="other" ;;
+                *)
+                    while IFS= read -rsn1 -t 0.02 ch; do :; done
+                    KEY="other" ;;
             esac
             return 0 ;;
-        *) KEY="$k"; return 0 ;;
+        *)
+            if IFS= read -rsn1 -t 0.01 more; then
+                local burst="$more"
+                while IFS= read -rsn1 -t 0.01 more; do burst+="$more"; done
+                burst="${burst//$'\r'/}"; burst="${burst//"$k"/}"
+                if [ -n "$burst" ]; then KEY="other"; return 0; fi
+            fi
+            case "$k" in
+                q|Q) KEY="quit" ;;
+                *) KEY="$k" ;;
+            esac
+            return 0 ;;
     esac
 }
 
@@ -3692,6 +4157,7 @@ _menu_ru_key() {
     case "$KEY" in
         з|З) KEY=p ;; к|К) KEY=r ;; д|Д) KEY=l ;; г|Г) KEY=u ;; й|Й) KEY=quit ;;
         с|С) KEY=c ;; ф|Ф) KEY=a ;; щ|Щ) KEY=o ;; ы|Ы) KEY=s ;; л|Л) KEY=k ;; у|У) KEY=e ;;
+        ч|Ч) KEY=x ;; и|И) KEY=b ;;
     esac
 }
 
@@ -3703,41 +4169,59 @@ pick_menu() {
     local cur n i left refresh="${MENU_REFRESH_SEC:-0}" next_at=0
     n=${#MENU_KEY[@]}
     [ "$n" -gt 0 ] || return 1
-    cur=0; [ "${MENU_KEY[0]}" = "-" ] && cur=$(_menu_next 0 1)
-    # Ctrl-C не должен оставить терминал без курсора. EXIT не трогаем:
-    # ловушка на нём — общая для скрипта, и своя её бы затёрла.
-    trap '_menu_restore; exit 130' INT
+    cur=0; [ "${MENU_KEY[0]}" = "-" ] && _menu_next_v cur 0 1
+    # Ctrl-C / TERM / HUP не должны оставить терминал без курсора.
+    _PICK_MENU_TRAP_PID="$BASHPID"
+    _MENU_WINCH=0
+    trap '_MENU_WINCH=1' WINCH
+    trap '_menu_restore; _gh_cfg_clean; exit 130' INT
+    trap '_menu_restore; _gh_cfg_clean; exit 143' TERM
+    trap '_menu_restore; _gh_cfg_clean; exit 129' HUP
     case "$refresh" in ''|*[!0-9]*) refresh=0 ;; esac
     [ "$refresh" -gt 0 ] && next_at=$(( SECONDS + refresh ))
     printf '\033[?25l'; clear
     while true; do
+        if [ "$_MENU_WINCH" = 1 ]; then
+            _MENU_WINCH=0
+            menu_build_rows
+            n=${#MENU_KEY[@]}
+            [ "$n" -gt 0 ] || { PICK_KEY=""; break; }
+            [ "$cur" -lt "$n" ] || cur=0
+            [ "${MENU_KEY[$cur]}" = "-" ] && _menu_next_v cur "$cur" 1
+            clear
+        fi
         _menu_paint "$cur"
         # Отсчёт от SECONDS, а не «тайм-аут на каждое чтение»: иначе любое
         # нажатие клавиши отодвигало бы обновление ещё на три минуты.
+        # Шаг чтения ≤ 1 с: SIGWINCH и сигналы обрабатываются без задержки.
         if [ "$refresh" -gt 0 ]; then
             left=$(( next_at - SECONDS )); [ "$left" -ge 1 ] || left=1
+            [ "$left" -gt 1 ] && left=1
             _menu_read_key "$left"
         else
-            _menu_read_key
+            _menu_read_key 1
         fi
         case "$KEY" in
             tick)
-                # Обновление на месте: без clear и без выхода из меню, курсор
-                # остаётся где был. Иначе раз в три минуты человека
-                # выбрасывало бы наверх списка посреди чтения.
-                if [ -n "${MENU_REFRESH_HOOK:-}" ]; then "$MENU_REFRESH_HOOK" >/dev/null 2>&1 || true; fi
-                menu_build_rows
-                n=${#MENU_KEY[@]}
-                [ "$n" -gt 0 ] || { PICK_KEY=""; break; }
-                [ "$cur" -lt "$n" ] || cur=0
-                [ "${MENU_KEY[$cur]}" = "-" ] && cur=$(_menu_next "$cur" 1)
-                next_at=$(( SECONDS + refresh )) ;;
-            up)    cur=$(_menu_next "$cur" -1) ;;
-            down)  cur=$(_menu_next "$cur" 1) ;;
+                if [ "$refresh" -gt 0 ] && [ "$SECONDS" -ge "$next_at" ]; then
+                    # Обновление на месте: без clear и без выхода из меню, курсор
+                    # остаётся где был. Иначе раз в три минуты человека
+                    # выбрасывало бы наверх списка посреди чтения.
+                    if [ -n "${MENU_REFRESH_HOOK:-}" ]; then "$MENU_REFRESH_HOOK" >/dev/null 2>&1 || true; fi
+                    menu_build_rows
+                    n=${#MENU_KEY[@]}
+                    [ "$n" -gt 0 ] || { PICK_KEY=""; break; }
+                    [ "$cur" -lt "$n" ] || cur=0
+                    [ "${MENU_KEY[$cur]}" = "-" ] && _menu_next_v cur "$cur" 1
+                    next_at=$(( SECONDS + refresh ))
+                fi ;;
+            up)    _menu_next_v cur "$cur" -1 ;;
+            down)  _menu_next_v cur "$cur" 1 ;;
             enter) PICK_KEY="${MENU_KEY[$cur]}"; break ;;
             quit)  PICK_KEY=""; break ;;
             other) ;;
             *)
+                case "$KEY" in [A-Z]) KEY="${KEY,}" ;; esac
                 _menu_ru_key
                 [ "$KEY" = quit ] && { PICK_KEY=""; break; }
                 for ((i=0; i<n; i++)); do
@@ -3745,7 +4229,8 @@ pick_menu() {
                 done ;;
         esac
     done
-    trap - INT
+    trap - WINCH INT TERM HUP
+    _PICK_MENU_TRAP_PID=""
     printf '\033[?25h'; clear
     [ -n "$PICK_KEY" ] || return 1
     return 0
@@ -3768,8 +4253,12 @@ _pick_menu_plain() {
         for ((i=0; i<n; i++)); do
             if [ "${MENU_KEY[$i]}" = "$c" ]; then PICK_KEY="$c"; return 0; fi
         done
-        # Русская раскладка — как в стрелочном меню: «ы» — s, «з» — p.
-        KEY="$c"; _menu_ru_key
+        # Заглавная латиница и русская раскладка — как в стрелочном меню: «Q»/«й» — выход, «ы» — s, «з» — p.
+        KEY="$c"
+        case "$KEY" in [A-Z]) KEY="${KEY,}" ;; esac
+        [ "$KEY" = q ] && { PICK_KEY=""; return 1; }
+        _menu_ru_key
+        [ "$KEY" = quit ] && { PICK_KEY=""; return 1; }
         for ((i=0; i<n; i++)); do
             if [ "${MENU_KEY[$i]}" = "$KEY" ]; then PICK_KEY="$KEY"; return 0; fi
         done
@@ -3804,11 +4293,18 @@ _pf_first_blocker() {
 }
 
 prod_readiness() {
+    with_scan_cache _prod_readiness_run "$@"
+}
+_prod_readiness_run() {
     local id="$1" rc m first="" i=0 modes=()
     read -r -a modes <<<"$(prod_modes "$id")"
     [ "${#modes[@]}" -gt 0 ] || modes=(pro)
     for m in "${modes[@]}"; do
-        preflight "$id" "$m" >/dev/null 2>&1; rc=$?
+        if [ "${_PF_CACHE_ID:-}" = "$id" ] && [ "${_PF_CACHE_MODE:-}" = "$m" ]; then
+            rc="$_PF_CACHE_RC"; PF_LINES="$_PF_CACHE_LINES"
+        else
+            preflight "$id" "$m" >/dev/null 2>&1; rc=$?
+        fi
         if [ "$i" -eq 0 ]; then
             case "$rc" in
                 0) printf 'g:%s' "$(bi "готов" "ready")"; return 0 ;;
@@ -3851,12 +4347,12 @@ ask_mode() {
         *" lazy "*) again=$(bi "Установщик продукта спросит режим ещё раз — кроме Ленивого pro: он запускается сразу." "The product installer asks the mode again — except Lazy pro, which starts straight away.") ;;
         *)          again=$(bi "Установщик продукта спросит ещё раз." "The product installer asks again.") ;;
     esac
-    echo ""
-    echo -e "  $(bi "Какой режим планируете? Здесь это нужно, чтобы проверить правильный набор портов." "Which mode do you plan? Here it selects the right port set to check.") ${again}"
+    echo "" >&2
+    echo -e "  $(bi "Какой режим планируете? Здесь это нужно, чтобы проверить правильный набор портов." "Which mode do you plan? Here it selects the right port set to check.") ${again}" >&2
     for m in "${modes[@]}"; do
         i=$((i+1))
         [ "$m" = "$def" ] && defidx=$i
-        echo -e "  ${CYAN}${i})${NC} $(mode_name "$m") ${DIM}— $(mode_desc "$id" "$m")${NC}"
+        echo -e "  ${CYAN}${i})${NC} $(mode_name "$m") ${DIM}— $(mode_desc "$id" "$m")${NC}" >&2
     done
     # Что значит Enter, сказано вслух: у goAmnezia pro это Lite, как у его
     # мастера, у остальных — первый пункт.
@@ -3864,8 +4360,9 @@ ask_mode() {
     [ -z "$c" ] && c=$defidx
     # «1a» раньше доходил до `[ -ge ]` и сыпал в экран «integer expression expected».
     case "$c" in
-        *[!0-9]*) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
+        ''|*[!0-9]*) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
     esac
+    c=$(( 10#$c ))
     if [ "$c" -lt 1 ] || [ "$c" -gt "${#modes[@]}" ]; then
         warn "$(bi "Неверный ввод." "Invalid input.")"; return 1
     fi
@@ -3907,17 +4404,17 @@ ask_ref() {
         [ -n "$found" ] || def=""
     fi
 
-    echo ""
-    echo -e "  $(bi "С какой ветки ставить?" "Which branch to install from?")"
+    echo "" >&2
+    echo -e "  $(bi "С какой ветки ставить?" "Which branch to install from?")" >&2
     # Пометки разной длины («стабильная», «предвыпускная проверка»): колонку
     # версий ровняем по самой длинной, в символах.
     local kw=0 kl
-    for r in "${refs[@]}"; do kl=$(str_len "$(ref_kind "$r")"); [ "$kl" -gt "$kw" ] && kw="$kl"; done
+    for r in "${refs[@]}"; do _str_len_v kl "$(ref_kind "$r")"; [ "$kl" -gt "$kw" ] && kw="$kl"; done
     i=0
     for r in "${refs[@]}"; do
         i=$((i+1))
         v=$(ver_cache_get "$id" "$r") || v=""
-        kind=$(pad_to "$(ref_kind "$r")" "$kw")
+        _pad_to_v kind "$(ref_kind "$r")" "$kw"
         mark=""
         if [ -n "$v" ] && [ -n "$inst" ] && ver_newer "$inst" "$v"; then
             mark=" ${GREEN}$(bi "новее установленной" "newer than installed") ${inst}${NC}"
@@ -3931,17 +4428,18 @@ ask_ref() {
             else v="${DIM}$(bi "версия не спрошена" "version not fetched")${NC}"; fi
         fi
         [ -n "$def" ] && [ "$r" = "$def" ] && mark="${mark} ${DIM}· $(bi "сейчас стоит с неё" "installed from it now")${NC}"
-        printf "  ${CYAN}%d)${NC} %-7s ${DIM}%s${NC}  %b%b\n" "$i" "$r" "$kind" "$v" "$mark"
+        printf "  ${CYAN}%d)${NC} %-7s ${DIM}%s${NC}  %b%b\n" "$i" "$r" "$kind" "$v" "$mark" >&2
     done
-    if [ -n "$def" ]; then echo -e "  ${DIM}$(bi "Enter — оставить ту, с которой стоит" "Enter keeps the branch it is installed from"): ${refs[$((defidx-1))]}${NC}"
-    else echo -e "  ${DIM}Enter — ${refs[0]}${NC}"; fi
+    if [ -n "$def" ]; then echo -e "  ${DIM}$(bi "Enter — оставить ту, с которой стоит" "Enter keeps the branch it is installed from"): ${refs[$((defidx-1))]}${NC}" >&2
+    else echo -e "  ${DIM}Enter — ${refs[0]}${NC}" >&2; fi
     read_line c || return 1
     [ -z "$c" ] && c="$defidx"
     case "$c" in
-        [0-9]*) [ "$c" -ge 1 ] && [ "$c" -le "${#refs[@]}" ] || { warn "$(bi "Неверный ввод." "Invalid input.")"; return 1; }
-                REF="${refs[$((c-1))]}" ;;
-        *) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
+        ''|*[!0-9]*) warn "$(bi "Неверный ввод." "Invalid input.")"; return 1 ;;
     esac
+    c=$(( 10#$c ))
+    [ "$c" -ge 1 ] && [ "$c" -le "${#refs[@]}" ] || { warn "$(bi "Неверный ввод." "Invalid input.")"; return 1; }
+    REF="${refs[$((c-1))]}"
     return 0
 }
 
@@ -3984,23 +4482,23 @@ free_takeover_note() {
 
 install_flow() {
     local id="$1" rc
-    if osup_busy_refuse; then echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true; return 0; fi
+    if osup_busy_refuse; then echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true; return 0; fi
     free_takeover_note "$id"
     if ! mode_resolve "$id"; then ask_mode "$id" || return 0; fi
     preflight "$id" "$MODE"; rc=$?
     if [ "$rc" -eq 1 ]; then
-        echo ""
+        echo "" >&2
         if [ -n "${GOINST_FORCE:-}" ]; then
             warn "$(bi "GOINST_FORCE задан — продолжаю несмотря на препятствия." "GOINST_FORCE is set — continuing despite blockers.")"
         else
             # Мешает только ОС — порты ни при чём, к карте портов не зовём.
             [ "$PF_MUST" -gt "$PF_OSMUST" ] && say "$(bi "Карта портов: пункт «p» в главном меню." "Port map: item 'p' in the main menu.")"
-            echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true
+            echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true
             return 0
         fi
     fi
     ask_ref "$id" || return 0
-    echo ""
+    echo "" >&2
     local vsel; vsel=$(ver_cache_get "$id" "$REF") || vsel=""
     # Что изменится — до вопроса: «сейчас → станет», понижение версии словом.
     ref_change_say "$id" "$REF"
@@ -4017,17 +4515,17 @@ install_flow() {
         confirm "$(bi "Запустить установщик" "Launch the installer") $(prod_name "$id") — $(bi "ветка" "branch") ${REF}${vsel:+, ${vsel}}?" "$cdef" || return 0
     fi
     run_product_installer "$id"; rc=$?
-    echo ""
+    echo "" >&2
     [ "$rc" -eq 0 ] && ok "$(bi "Установщик $(prod_name "$id") завершился." "The $(prod_name "$id") installer has finished.")"
     installer_postcheck "$id" "$REF" "$rc" || true
     shield_postcheck "$id"
-    echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true
+    echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true
     return 0
 }
 
 # Короткий статус для `--list`: там колонок нет, только версия или прочерк.
 status_line() {
-    local id="$1" v free
+    local id="$1" v free kst
     if prod_installed "$id"; then
         v=$(prod_version "$id")
         if free=$(prod_free_edition "$id"); then
@@ -4036,6 +4534,9 @@ status_line() {
             return 0
         fi
         printf "${GREEN}[%s%s]${NC}" "$(bi "установлен" "installed")" "${v:+ $v}"
+    elif [ -z "${GOINST_FAKE_INSTALLED+x}" ] && [ "$id" = goamnezia ] && kst=$(_goamnezia_key_install_state); then
+        v=$(prod_version "$id")
+        printf "${YELLOW}[%s: %s%s]${NC}" "$(bi "установка не завершена" "incomplete")" "$kst" "${v:+ $v}"
     else
         printf "${DIM}[—]${NC}"
     fi
@@ -4115,7 +4616,7 @@ product_menu() {
             3)
                 if ! mode_resolve "$id"; then ask_mode "$id" || continue; fi
                 preflight "$id" "$MODE" || true
-                echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true ;;
+                echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true ;;
             0) return 0 ;;
         esac
     done
@@ -4140,6 +4641,7 @@ menu_items_main() {
     # секунд: свежий пуш должен появляться, пока экран открыт.
     MENU_REFRESH_SEC="${GOINST_MENU_REFRESH:-180}"
     case "$MENU_REFRESH_SEC" in ''|*[!0-9]*) MENU_REFRESH_SEC=0 ;; esac
+    if [ -z "${TOKEN:-}" ] || [ -n "${GOINST_NO_NET:-}" ]; then MENU_REFRESH_SEC=0; fi
     MENU_REFRESH_HOOK="menu_refresh_main"
     menu_footer_info
     MENU_SUB="$OS_PRETTY"
@@ -4213,8 +4715,8 @@ menu_items_main() {
     for it in "${MENU_ITEMS[@]}"; do
         IFS='|' read -r k nm a b _ <<<"$it"
         [ "$k" = "-" ] && continue
-        l=$(str_len "${a#?:}"); [ "$l" -gt "$ws" ] && ws=$l
-        l=$(str_len "${b#?:}"); [ "$l" -gt "$we" ] && we=$l
+        _str_len_v l "${a#?:}"; [ "$l" -gt "$ws" ] && ws=$l
+        _str_len_v l "${b#?:}"; [ "$l" -gt "$we" ] && we=$l
     done
     [ "$ws" -le 22 ] || ws=22; [ "$we" -le 16 ] || we=16
     MENU_W_STATUS=$ws; [ "$MENU_W_EXTRA" -gt 0 ] && MENU_W_EXTRA=$we
@@ -4258,10 +4760,10 @@ main_menu() {
             # пункт мёртвым, а таких пунктов в меню уже заводилось.
             [1-9])
                 [ "$PICK_KEY" -le "${#PRODUCTS[@]}" ] && product_menu "${PRODUCTS[$((PICK_KEY-1))]}" ;;
-            p) show_ports; echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true ;;
+            p) show_ports; echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true ;;
             r) versions_forget; ensure_token && { versions_fetch; self_fetch_versions; } ;;
-            u) self_update; echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true; return 0 ;;
-            b) if self_branch_flow; then echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") "; read -r || true; return 0; fi ;;
+            u) self_update; echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true; return 0 ;;
+            b) if self_branch_flow; then echo -ne "  $(bi "Нажмите Enter, чтобы вернуться" "Press Enter to return") " >&2; read -r || true; return 0; fi ;;
             l) lang_pick "$LANG_CODE" && lang_persist ;;
             c) components_menu ;;
             s) shield_menu ;;
@@ -4278,8 +4780,9 @@ main_menu() {
 # крупный ответ GitHub с сертификатом застревает на узком месте, и TLS
 # рвётся по таймауту: curl (28), то при опросе версий, то при скачивании
 # установщика. Ключ при этом ни при чём, а сообщение винило его.
-# Это единственное место, где goInstaller меняет систему, и только по
-# ответу «1) Да»: так решил заказчик (5.10). Без согласия — лишь сказать.
+# Одно из четырёх исключений (наряду с пакетами apt, обновлением Ubuntu и
+# защитой от сканеров), где goInstaller меняет систему, и только по ответу
+# «1) Да»: так решил заказчик (5.10). Без согласия — лишь сказать.
 NET_TARGET="${GOINST_NET_TARGET:-api.github.com}"
 NET_DEV=""; NET_IFMTU=""; NET_PMTU=""; NET_IP=""
 
@@ -4288,7 +4791,7 @@ NET_DEV=""; NET_IFMTU=""; NET_PMTU=""; NET_IP=""
 # пакеты вовсе (20.250.119.72 для api.github.com отвечал только на 56 байт),
 # и тогда по нему размер не узнать никогда.
 _net_resolve() { getent ahostsv4 "$1" 2>/dev/null | awk '!s[$1]++{print $1}'; }
-_net_route_dev() { ip -4 route get "$1" 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1; }
+_net_route_dev() { local r; r=$(ip -4 route get "$1" 2>/dev/null) || r=""; sed -n '/ dev [^ ]/{s/.* dev \([^ ]*\).*/\1/p;q;}' <<<"$r"; }
 _net_if_mtu() { cat "/sys/class/net/$1/mtu" 2>/dev/null; }
 # _net_ping_df <ip> <размер данных> [ожидание, с] → вывод ping; rc 0 — пакет прошёл.
 _net_ping_df() { LC_ALL=C ping -4 -n -c1 -W"${3:-2}" -M do -s "$2" "$1" 2>&1; }
@@ -4340,9 +4843,10 @@ net_mtu_probe() {
             [ "$cur" -lt "$NET_IFMTU" ] && { NET_PMTU="$cur"; return 1; }
             return 0
         fi
-        m=$(printf '%s\n' "$out" | sed -n -E 's/.*mtu ?= ?([0-9]+).*/\1/p' | head -1)
+        m=$(printf '%s\n' "$out" | sed -n -E '/mtu ?= ?[0-9]/{s/.*mtu ?= ?([0-9]{1,5}).*/\1/p;q;}')
         case "$m" in ''|*[!0-9]*) m="" ;; esac
-        if [ -n "$m" ] && [ "$m" -lt "$cur" ]; then cur="$m"; quiet=0; continue; fi
+        [ -n "$m" ] && m=$(( 10#$m ))
+        if [ -n "$m" ] && [ "$m" -ge 1228 ] && [ "$m" -lt "$cur" ]; then cur="$m"; quiet=0; continue; fi
         # Тот же размер ещё раз — ядро могло не успеть запомнить ответ.
         quiet=$((quiet + 1)); [ "$quiet" -ge 2 ] && break
     done
@@ -4366,12 +4870,24 @@ net_mtu_probe() {
 # именно эту карту, а не просто наличие файлов.
 net_persist_kind() {
     local dev="$1" r="${GOINST_FS_ROOT:-}" f
-    if [ -r "$r/etc/network/interfaces" ] && grep -Eq "^[[:space:]]*iface[[:space:]]+${dev}[[:space:]]+inet" "$r/etc/network/interfaces"; then
+    if [ -r "$r/etc/network/interfaces" ] && awk -v dev="$dev" '$1 == "iface" && $2 == dev && $3 == "inet" { f = 1; exit } END { exit !f }' "$r/etc/network/interfaces" 2>/dev/null; then
         printf 'ifupdown'; return 0
     fi
     for f in "$r"/etc/netplan/*.yaml; do
         [ -r "$f" ] || continue
-        grep -Eq "^[[:space:]]+${dev}:[[:space:]]*$" "$f" && { printf 'netplan'; return 0; }
+        awk -v dev="$dev" '
+            /^[ \t]*ethernets:[ \t]*$/ { match($0, /^[ \t]*/); ei = RLENGTH; in_eth = 1; next }
+            in_eth && /^[ \t]*[^ \t#]/ {
+                match($0, /^[ \t]*/)
+                if (RLENGTH <= ei) { in_eth = 0 }
+                else {
+                    s = substr($0, RLENGTH + 1)
+                    sub(/[ \t]*$/, "", s)
+                    if (s == dev ":") { f = 1; exit }
+                }
+            }
+            END { exit !f }
+        ' "$f" 2>/dev/null && { printf 'netplan'; return 0; }
     done
     printf 'none'
 }
@@ -4457,8 +4973,12 @@ net_mtu_offer() {
         say "$(bi "Исправить: goinstall --net, или вручную ip link set dev ${NET_DEV} mtu ${NET_PMTU}." "To fix: goinstall --net, or by hand ip link set dev ${NET_DEV} mtu ${NET_PMTU}.")"
         return 0
     fi
+    CONFIRM_EOF=""; CONFIRM_BAD=""
     if ! confirm "$(bi "Изменить размер пакета сетевой карты ${NET_DEV} на ${NET_PMTU}?" "Change the packet size of network card ${NET_DEV} to ${NET_PMTU}?")" y; then
-        mkdir -p "$(dirname "$NET_DECLINE_FILE")" 2>/dev/null && printf '%s\n' "${NET_DEV}:${NET_PMTU}" > "$NET_DECLINE_FILE" 2>/dev/null
+        if [ -z "${CONFIRM_EOF:-}" ] && [ -z "${CONFIRM_BAD:-}" ]; then
+            mkdir -p "$(dirname "$NET_DECLINE_FILE")" 2>/dev/null && chmod 700 "$(dirname "$NET_DECLINE_FILE")" 2>/dev/null
+            ( umask 077; printf '%s\n' "${NET_DEV}:${NET_PMTU}" > "$NET_DECLINE_FILE" ) 2>/dev/null; chmod 600 "$NET_DECLINE_FILE" 2>/dev/null
+        fi
         say "$(bi "Оставил как есть. Вручную: ip link set dev ${NET_DEV} mtu ${NET_PMTU}. Спросить снова: goinstall --net" "Left as is. By hand: ip link set dev ${NET_DEV} mtu ${NET_PMTU}. Ask again: goinstall --net")"
         return 0
     fi
@@ -4519,15 +5039,34 @@ goinst_remove_list() {  # что именно уйдёт — для показа
     return 0
 }
 
+# Безопасный путь каталога для rm -rf: абсолютный, без «..», минимум два сегмента,
+# не системный каталог.
+_safe_rm_dir() {
+    local p="${1:-}" c
+    [ -n "$p" ] || return 1
+    case "$p" in /*) ;; *) return 1 ;; esac
+    case "/$p/" in */../*|*/./*) return 1 ;; esac
+    c="$p"
+    while [[ "$c" == *//* ]]; do c="${c//\/\//\/}"; done
+    while [ "${#c}" -gt 1 ] && [ "${c%/}" != "$c" ]; do c="${c%/}"; done
+    [ -L "$c" ] && return 1
+    case "$c" in /*/*) ;; *) return 1 ;; esac
+    case "$c" in
+        /usr/bin|/usr/sbin|/usr/lib|/usr/local|/usr/local/bin|/usr/share|/var/lib|/var/log|/etc/systemd|/etc/systemd/system|/etc/profile.d|/etc/ssh) return 1 ;;
+    esac
+    return 0
+}
+
 # goinst_remove <keep|drop> — сделать, без вопросов. rc 1 — каталог странный.
 goinst_remove() {
-    local key="$1" f
+    local key="$1" f atgt gdir sdir
     osup_busy_refuse && return 1
     # Страховка от пустой или подменённой переменной: rm -rf «/» недопустим.
-    case "$GOINST_DIR" in
-        /*/*|/opt/go-installer) ;;
-        *) err "$(bi "Каталог goInstaller задан странно (${GOINST_DIR:-пусто}) — ничего не удаляю." "The goInstaller directory looks wrong (${GOINST_DIR:-empty}) — removing nothing.")"; return 1 ;;
-    esac
+    gdir="$GOINST_DIR"
+    while [ "${#gdir}" -gt 1 ] && [ "${gdir%/}" != "$gdir" ]; do gdir="${gdir%/}"; done
+    if [ -L "$gdir" ] || ! _safe_rm_dir "$gdir"; then
+        err "$(bi "Каталог goInstaller задан странно (${GOINST_DIR:-пусто}) — ничего не удаляю." "The goInstaller directory looks wrong (${GOINST_DIR:-empty}) — removing nothing.")"; return 1
+    fi
     if command -v systemctl >/dev/null 2>&1 && [ -e "$SUM_UNIT_DIR/goinstall-watch.timer" ]; then
         systemctl disable --now goinstall-watch.timer >/dev/null 2>&1 || true
     fi
@@ -4535,27 +5074,33 @@ goinst_remove() {
     # Защита от сканеров: таймер, служба и своя таблица nft — до каталога,
     # иначе таймер звал бы удалённую команду. Таблица не снялась — сказать.
     shield_teardown || warn "$(bi "Таблицу nft защиты от сканеров снять не вышло: nft delete table inet ${SHIELD_TABLE}" "Could not remove the scanner protection nft table: nft delete table inet ${SHIELD_TABLE}")"
-    case "$SHIELD_DIR" in "$GOINST_DIR"/*) ;; /*/*) rm -rf "$SHIELD_DIR" ;; esac
+    _shield_paths
+    sdir="${SHIELD_DIR:-}"
+    while [ "${#sdir}" -gt 1 ] && [ "${sdir%/}" != "$sdir" ]; do sdir="${sdir%/}"; done
+    case "$sdir" in "$gdir"/*) ;; *) [ ! -L "$sdir" ] && _safe_rm_dir "$sdir" && rm -rf -- "$sdir" ;; esac
     # Следы прерванного обновления Ubuntu: скрипт входа, служба, apt.conf.d.
     _osup_paths; rm -f "$OSUP_HOOK" 2>/dev/null
     { [ -e "$OSUP_UNITF" ] || [ -e "$OSUP_APTCONF" ]; } && osup_cleanup
     command -v systemctl >/dev/null 2>&1 && systemctl daemon-reload >/dev/null 2>&1
     # Псевдоним — только если это наш: ссылка на goinstall или наш скрипт.
-    if [ -L "$GOINST_BIN_ALIAS" ]; then rm -f "$GOINST_BIN_ALIAS"
-    elif grep -q '^GOINST_VERSION=' "$GOINST_BIN_ALIAS" 2>/dev/null; then rm -f "$GOINST_BIN_ALIAS"; fi
+    if [ -L "$GOINST_BIN_ALIAS" ]; then
+        atgt=$(readlink "$GOINST_BIN_ALIAS" 2>/dev/null) || atgt=""
+        case "$atgt" in "$GOINST_BIN"|goinstall|*/goinstall) rm -f -- "$GOINST_BIN_ALIAS" ;; esac
+    elif grep -q '^GOINST_VERSION=' "$GOINST_BIN_ALIAS" 2>/dev/null; then rm -f -- "$GOINST_BIN_ALIAS"; fi
     if [ -e "$GOINST_BIN" ] && ! grep -q '^GOINST_VERSION=' "$GOINST_BIN" 2>/dev/null; then
         warn "$(bi "${GOINST_BIN} — не goInstaller, оставляю." "${GOINST_BIN} is not goInstaller, leaving it.")"
     else
         rm -f "$GOINST_BIN"
     fi
+    [ -L "$gdir" ] && return 1
     if [ "$key" = keep ] && [ -f "$TOKEN_FILE" ]; then
-        for f in "$GOINST_DIR"/* "$GOINST_DIR"/.[!.]*; do
-            [ -e "$f" ] || continue
-            [ "$f" = "$TOKEN_FILE" ] && continue
-            rm -rf "$f"
+        for f in "$gdir"/* "$gdir"/.[!.]* "$gdir"/..?*; do
+            [ -e "$f" ] || [ -L "$f" ] || continue
+            if [ "$f" = "$TOKEN_FILE" ] || [ "$f" -ef "$TOKEN_FILE" ]; then continue; fi
+            rm -rf -- "$f"
         done
     else
-        rm -rf "$GOINST_DIR"
+        rm -rf -- "$gdir"
     fi
     return 0
 }
@@ -4568,7 +5113,7 @@ goinst_remove_done() {  # goinst_remove_done <keep|drop>
 
 # goinst_uninstall [--yes] [--keep-key|--drop-key] — команда --uninstall.
 goinst_uninstall() {
-    local yes="" key="" a list
+    local yes="" key="" a list f
     for a in "$@"; do
         case "$a" in
             --yes|-y) yes=1 ;;
@@ -4588,7 +5133,7 @@ goinst_uninstall() {
     fi
     print_header "$(bi "Удаление goInstaller" "Removing goInstaller")"
     say "$(bi "Будет удалено:" "Will be removed:")"
-    printf '      %s\n' $list >&2
+    while IFS= read -r f; do [ -n "$f" ] && printf '      %s\n' "$f" >&2; done <<<"$list"
     if shield_installed; then say "$(bi "Защита от сканеров снимется вместе с ним: правила nft, таймер, списки, статистика." "Scanner protection goes with it: the nft rules, the timer, the lists, the statistics.")"
     elif _shield_has_stats; then say "$(bi "Статистика защиты от сканеров удалится вместе с ним." "Scanner protection statistics go with it.")"; fi
     say "$(bi "Не тронется: продукты, их команды и настройки; размер пакета сетевой карты." "Untouched: the products, their commands and settings; the network card packet size.")"
@@ -4671,11 +5216,26 @@ USAGE
 
 valid_id() { local p; for p in "${PRODUCTS[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
+_ik_pending_rollback() {
+    local d="${GOINST_DIR}/install-key" pend=""
+    [ -d "$d" ] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    pend=$(_ik_py pending "$d" 2>/dev/null) || return 1
+    [[ "$pend" =~ ^[0-9a-f]{16}$ ]] || return 1
+    printf '%s' "$pend"
+}
+
 list_products() {
-    local n
+    local n pend=""
     for n in "${PRODUCTS[@]}"; do
         printf "  %-16s %s\n" "$(prod_name "$n")" "$(status_line "$n")"
     done
+    pend=$(_ik_pending_rollback) || pend=""
+    if [ -n "$pend" ]; then
+        printf '\n' >&2
+        warn "$(bi "Обнаружена незавершённая установка по ключу (${pend})." "An interrupted key installation was found (${pend}).")"
+        say "$(bi "Откат:" "Rollback:") goinstall --install-key rollback --iid ${pend}"
+    fi
 }
 
 # Таблица версий: что стоит на сервере и что лежит в каждой ветке.
@@ -4800,7 +5360,21 @@ comp_apt_ok() {
 _comp_dpkg()   { dpkg-query -W -f='${Package}|${Version}|${source:Package}|${db:Status-Abbrev}\n' 2>/dev/null; }
 _comp_policy() { LC_ALL=C apt-cache policy "$@" 2>/dev/null; }
 _comp_holds()  { apt-mark showhold 2>/dev/null; }
-_comp_t() { if command -v timeout >/dev/null 2>&1; then timeout "$@"; else shift; "$@"; fi; }
+_comp_t() {
+    if command -v timeout >/dev/null 2>&1; then
+        if [ "${1:-}" = --fg ]; then
+            shift
+            timeout --foreground "$@"
+            local rc=$?
+            if [ "$rc" -eq 125 ] && ! timeout --foreground 1 true 2>/dev/null; then timeout "$@"; return $?; fi
+            return "$rc"
+        fi
+        timeout "$@"
+    else
+        [ "${1:-}" = --fg ] && shift
+        shift; "$@"
+    fi
+}
 # _deb_newer <стоит> <кандидат> — кандидат новее. dpkg сравнивает по правилам
 # Debian; без него (тесты на macOS) — просто «другая версия».
 _deb_newer() {
@@ -4814,7 +5388,7 @@ comp_py_name() {
     l=$(readlink "$r/usr/bin/python3" 2>/dev/null) || l=""
     l="${l##*/}"
     case "$l" in python3.[0-9]*) printf '%s' "$l"; return 0 ;; esac
-    if [ -z "$r" ] && l=$(python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])' 2>/dev/null); then printf '%s' "$l"; return 0; fi
+    if [ -z "$r" ] && l=$(python3 -I -c 'import sys; print("python%d.%d" % sys.version_info[:2])' 2>/dev/null); then printf '%s' "$l"; return 0; fi
     return 1
 }
 # Продукты строки: сначала стоящие; не стоит ни один — весь список, приглушённо
@@ -4863,9 +5437,9 @@ comp_lists_age() {
 comp_lists_when() {
     local now
     [ "$COMP_LISTS_T" -gt 0 ] || { COMP_LISTS_TXT=""; return 0; }
-    printf -v now '%(%s)T' -1
-    if [ $(( now - COMP_LISTS_T )) -lt 86400 ]; then printf -v COMP_LISTS_TXT '%(%H:%M)T' "$COMP_LISTS_T"
-    else printf -v COMP_LISTS_TXT '%(%d.%m)T' "$COMP_LISTS_T"; fi
+    _fmt_epoch_v now '%s' -1
+    if [ $(( now - 10#$COMP_LISTS_T )) -lt 86400 ]; then _fmt_epoch_v COMP_LISTS_TXT '%H:%M' "$(( 10#$COMP_LISTS_T ))"
+    else _fmt_epoch_v COMP_LISTS_TXT '%d.%m' "$(( 10#$COMP_LISTS_T ))"; fi
 }
 # Подпись свежести: «списки apt от 14:05» / «списки apt не скачаны».
 comp_lists_label() {
@@ -4877,8 +5451,8 @@ comp_lists_stale() {
     local now max="${GOINST_APT_MAXAGE:-43200}"
     case "$max" in ''|*[!0-9]*) max=43200 ;; esac
     [ "$COMP_LISTS_T" -gt 0 ] || return 0
-    printf -v now '%(%s)T' -1
-    [ $(( now - COMP_LISTS_T )) -gt "$max" ]
+    _fmt_epoch_v now '%s' -1
+    [ $(( now - 10#$COMP_LISTS_T )) -gt $(( 10#$max )) ]
 }
 
 # comp_apt_load — строки компонентов apt. Массивы по строкам:
@@ -4897,18 +5471,19 @@ comp_apt_load() {
     comp_lists_age; comp_lists_when
     comp_apt_ok || return 1
     COMP_APT=1
-    local -A ver=() srcof=() held=() cand=() inme=()
+    local -A ver=() srcof=() by_src=() held=() cand=() inme=()
     local -a names=() grp=() own=() want=()
     while IFS='|' read -r p v s st; do
         [ -n "$p" ] || continue
         case "${st:1:1}" in i|U|F|W|t) ;; *) continue ;; esac
-        p="${p%%:*}"; ver[$p]="$v"; s="${s%% *}"; srcof[$p]="${s:-$p}"; names+=("$p")
+        p="${p%%:*}"; ver[$p]="$v"; s="${s%% *}"; s="${s:-$p}"; srcof[$p]="$s"
+        by_src[$s]+="${by_src[$s]:+ }$p"; names+=("$p")
     done < <(_comp_dpkg)
     while read -r p; do [ -n "$p" ] && held[${p%%:*}]=1; done < <(_comp_holds)
     py=$(comp_py_name) || py=""
     if [ -z "$py" ]; then
         # /usr/bin/python3 не прочитать — самый новый стоящий python3.X.
-        for p in "${names[@]}"; do case "$p" in python3.[0-9]|python3.[0-9][0-9]) [ -z "$py" ] || [ "${p#python3.}" -gt "${py#python3.}" ] && py="$p" ;; esac; done
+        for p in ${names[@]+"${names[@]}"}; do case "$p" in python3.[0-9]|python3.[0-9][0-9]) [ -z "$py" ] || [ "${p#python3.}" -gt "${py#python3.}" ] && py="$p" ;; esac; done
     fi
     # Проход 1: стоящие пакеты каждой группы и их родня по исходному пакету.
     for id in "${COMP_IDS[@]}"; do
@@ -4916,27 +5491,28 @@ comp_apt_load() {
         if [ "$id" = python3 ]; then [ -n "$py" ] || continue; mains="${mains//@py/$py}"; extras="${extras//@py/$py}"; fi
         m=""
         for p in $mains; do [ -n "${ver[$p]:-}" ] && { m="$p"; break; }; done
+        [ "$id" = tools ] || [ -n "$m" ] || continue
         members=""; inme=()
         [ -n "$m" ] && { members="$m"; inme[$m]=1; }
         set -f
         for pat in $extras; do
             case "$pat" in
-                *[\*\?]*) for p in "${names[@]}"; do [[ "$p" == $pat ]] && [ -z "${inme[$p]:-}" ] && { members+=" $p"; inme[$p]=1; }; done ;;
+                *[\*\?]*) for p in ${names[@]+"${names[@]}"}; do [[ "$p" == $pat ]] && [ -z "${inme[$p]:-}" ] && { members+=" $p"; inme[$p]=1; }; done ;;
                 *) [ -n "${ver[$pat]:-}" ] && [ -z "${inme[$pat]:-}" ] && { members+=" $pat"; inme[$pat]=1; } ;;
             esac
         done
         set +f
-        if [ "$id" = tools ]; then [ -n "$members" ] || continue
-        else [ -n "$m" ] || continue; fi
+        [ -n "$members" ] || continue
         cnt=0; for p in $members; do cnt=$(( cnt + 1 )); done
         own+=("$members")
         # Родня по исходному пакету: nginx тянет nginx-common и
         # libnginx-mod-stream той же версии. Зависимости из других исходных
         # пакетов apt дотянет сам.
-        src=" "; for p in $members; do src+="${srcof[$p]} "; done
-        for p in "${names[@]}"; do
-            [ -z "${inme[$p]:-}" ] || continue
-            case "$src" in *" ${srcof[$p]} "*) members+=" $p"; inme[$p]=1 ;; esac
+        local _mb="$members" _sib
+        for p in $_mb; do
+            for _sib in ${by_src[${srcof[$p]}]:-}; do
+                [ -z "${inme[$_sib]:-}" ] && { members+=" $_sib"; inme[$_sib]=1; }
+            done
         done
         CA_ID+=("$id"); CA_MAIN+=("$m"); CA_VER+=("${m:+${ver[$m]}}"); CA_N+=("$cnt"); grp+=("$members")
         CA_NAME+=("$(comp_title "$id" "$py")")
@@ -4967,7 +5543,7 @@ comp_apt_load() {
         # у утилит curl считается один раз, хоть с ним и libcurl.
         for p in ${own[$i]}; do case "$upsrc" in *" ${srcof[$p]} "*) k=$(( k + 1 )) ;; esac; done
         CA_UP+=("$up"); CA_HOLD+=("$hd"); CA_UPN+=("$k")
-        if [ -n "$up" ] && [ -n "$m" ] && _deb_newer "${ver[$m]}" "${cand[$m]:-}"; then CA_CAND+=("${cand[$m]}"); else CA_CAND+=(""); fi
+        if [ -n "$up" ] && [ -n "$m" ] && [[ " $up " == *" $m="* ]]; then CA_CAND+=("${cand[$m]}"); else CA_CAND+=(""); fi
         [ -n "$up" ] && COMP_NUP=$(( COMP_NUP + 1 ))
         spec=$(comp_spec "$id"); comp_prods "${spec##*|}"
         CA_PROD+=("$COMP_PRODS"); CA_PRODM+=("$COMP_PRODM")
@@ -5015,7 +5591,7 @@ comp_bots_load() {
     for id in govless gotelegram godns goamnezia; do
         d="$r$(comp_bot_venv "$id")"; cfg="$d/pyvenv.cfg"
         [ -f "$cfg" ] || continue
-        vv=$(sed -n -E 's/^version(_info)?[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+).*/\2/p' "$cfg" 2>/dev/null | head -1) || vv=""
+        vv=$(sed -n -E '/^version(_info)?[[:space:]]*=[[:space:]]*[0-9]+\.[0-9]+/{s/^version(_info)?[[:space:]]*=[[:space:]]*([0-9]+\.[0-9]+).*/\2/p;q;}' "$cfg" 2>/dev/null) || vv=""
         rv=$(_comp_t 5 "$d/bin/python" -V 2>&1) || rv=""
         [[ "$rv" =~ Python[[:space:]]+([0-9]+\.[0-9]+) ]] && rv="${BASH_REMATCH[1]}" || rv=""
         CB_ID+=("$id"); CB_VENV+=("${d#"$r"}"); CB_VER+=("${vv:-$rv}")
@@ -5067,8 +5643,18 @@ comp_engines_load() {
     # на любой Ubuntu; нет его — строки нет, а не догадка.
     f="$(prod_config_file goamnezia)"; v=""
     if [ -r "$f" ] && grep -q '"image_tag"' "$f" 2>/dev/null && command -v python3 >/dev/null 2>&1; then
-        v=$(_comp_t 5 python3 -I -c 'import json, re, sys
-d = json.load(open(sys.argv[1], encoding="utf-8"))
+        v=$(_comp_t 5 python3 -I -c 'import json, os, re, stat, sys
+try:
+    st = os.stat(sys.argv[1])
+    if not stat.S_ISREG(st.st_mode) or st.st_size > 1048576:
+        sys.exit(0)
+    with open(sys.argv[1], "rb") as fh:
+        raw = fh.read(1048577)
+    if len(raw) > 1048576:
+        sys.exit(0)
+    d = json.loads(raw.decode("utf-8"))
+except Exception:
+    sys.exit(0)
 p = d.get("profiles") if isinstance(d, dict) else None
 t = set()
 for x in (p.values() if isinstance(p, dict) else []):
@@ -5115,29 +5701,31 @@ print(", ".join(sorted(t)))' "$f" 2>/dev/null) || v=""
 # Журнал: ${GOINST_DIR}/logs/components-<дата>.log, каталог 0700.
 comp_log_file() {
     local d="${GOINST_DIR}/logs" f
-    mkdir -p "$d" 2>/dev/null; chmod 700 "$d" 2>/dev/null
+    ( umask 077; mkdir -p "$d" ) 2>/dev/null; chmod 700 "$d" 2>/dev/null
     f="$d/components-$(date +%Y-%m-%d).log"
     # Полный вывод apt — только root: файл 0600, как и каталог.
-    [ -e "$f" ] || { : > "$f"; } 2>/dev/null; chmod 600 "$f" 2>/dev/null
+    ( umask 077; [ -e "$f" ] || : > "$f" ) 2>/dev/null; chmod 600 "$f" 2>/dev/null
     printf '%s' "$f"
 }
 # Отметка последней попытки apt-get update, удачной или нет: без неё экран
 # при недоступных зеркалах начинал новую проверку на каждом входе.
 comp_try_file() { printf '%s/.apt-check' "$GOINST_DIR"; }
 comp_try_mark() {
-    mkdir -p "$GOINST_DIR" 2>/dev/null
-    printf '%(%s)T\n' -1 > "$(comp_try_file)" 2>/dev/null || true
+    ( umask 077; mkdir -p "$GOINST_DIR" ) 2>/dev/null; chmod 700 "$GOINST_DIR" 2>/dev/null || true
+    ( umask 077; printf '%s\n' "$(_ver_now)" > "$(comp_try_file)" ) 2>/dev/null || true
 }
 # Пора ли проверить списки при входе на экран: списки старше 12 часов И
 # прошлая попытка старше часа (GOINST_APT_RETRY, секунды).
 comp_autocheck_due() {
-    local now t retry="${GOINST_APT_RETRY:-3600}"
+    local now t="" tf retry="${GOINST_APT_RETRY:-3600}"
     case "$retry" in ''|*[!0-9]*) retry=3600 ;; esac
     comp_lists_stale || return 1
-    t=$(head -1 "$(comp_try_file)" 2>/dev/null) || t=""
+    tf=$(comp_try_file)
+    [ -r "$tf" ] && IFS= read -r t < "$tf" 2>/dev/null || true
     case "$t" in ''|*[!0-9]*) return 0 ;; esac
-    printf -v now '%(%s)T' -1
-    [ $(( now - t )) -ge "$retry" ]
+    [ "${#t}" -le 12 ] || return 0
+    _fmt_epoch_v now '%s' -1
+    [ $(( now - 10#$t )) -ge $(( 10#$retry )) ]
 }
 # comp_refresh — apt-get update с ограничением времени; вывод в журнал.
 # rc 0 — списки свежие; иначе причина словами в COMP_REFRESH_WHY.
@@ -5147,9 +5735,9 @@ comp_refresh() {
     if osup_busy; then COMP_REFRESH_WHY=$(osup_busy_text); return 1; fi
     comp_try_mark
     log=$(comp_log_file)
-    out=$(LC_ALL=C _comp_t 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o DPkg::Lock::Timeout=60 update 2>&1) || rc=$?
+    out=$(LC_ALL=C _comp_t --fg 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o DPkg::Lock::Timeout=60 update 2>&1) || rc=$?
     { printf '== %s apt-get update (rc=%s)\n' "$(date '+%F %T')" "$rc"; printf '%s\n' "$out"; } >> "$log" 2>/dev/null
-    if [ "$rc" -eq 0 ]; then printf '%(%s)T\n' -1 > "$(comp_ok_file)" 2>/dev/null; return 0; fi
+    if [ "$rc" -eq 0 ]; then printf '%s\n' "$(_ver_now)" > "$(comp_ok_file)" 2>/dev/null; return 0; fi
     case "$out" in
         *"Could not get lock"*|*"Unable to lock"*|*"is held by process"*) COMP_REFRESH_WHY=$(bi "apt занят другим процессом" "apt is busy with another process") ;;
         *"Temporary failure resolving"*|*"Could not resolve"*|*"Failed to fetch"*|*"Unable to connect"*|*"Connection failed"*) COMP_REFRESH_WHY=$(bi "нет связи с репозиториями" "the repositories are unreachable") ;;
@@ -5329,9 +5917,14 @@ comp_update() {
     fi
     comp_apt_ok || { err "$(bi "apt недоступен." "apt is unavailable.")"; return 1; }
     comp_apt_load >/dev/null 2>&1
+    local -A seen_idx=()
     for a in "${ids[@]}"; do
-        if [ "$a" = all ]; then for ((i = 0; i < ${#CA_ID[@]}; i++)); do [ -n "${CA_UP[$i]}" ] && idx+=("$i"); done
-        elif comp_idx "$a" && [ -n "${CA_UP[$COMP_I]}" ]; then idx+=("$COMP_I")
+        if [ "$a" = all ]; then
+            for ((i = 0; i < ${#CA_ID[@]}; i++)); do
+                if [ -n "${CA_UP[$i]}" ] && [ -z "${seen_idx[$i]:-}" ]; then seen_idx[$i]=1; idx+=("$i"); fi
+            done
+        elif comp_idx "$a" && [ -n "${CA_UP[$COMP_I]}" ]; then
+            if [ -z "${seen_idx[$COMP_I]:-}" ]; then seen_idx[$COMP_I]=1; idx+=("$COMP_I"); fi
         else say "$(comp_title "$a"): $(if comp_idx "$a"; then if [ -n "${CA_HOLD[$COMP_I]}" ]; then bi "закреплён (apt-mark hold), не обновляется" "held (apt-mark hold), not updated"; else bi "новее нет" "nothing newer"; fi; else bi "не стоит" "not installed"; fi)"; fi
     done
     [ "${#idx[@]}" -gt 0 ] || { ok "$(bi "Обновлять нечего." "Nothing to update.")"; return 2; }
@@ -5383,7 +5976,7 @@ _comp_menu_note() {  # _comp_menu_note <текст> [r]
     local l pre="${2:+$2:}" w
     w=$(( $(menu_cols) - 9 )); [ "$w" -ge 20 ] || w=20
     ui_wrap "$1" "$w"
-    for l in "${UI_WRAP[@]}"; do MENU_ITEMS+=("-||||${pre}  ${l}"); done
+    for l in ${UI_WRAP[@]+"${UI_WRAP[@]}"}; do MENU_ITEMS+=("-||||${pre}  ${l}"); done
 }
 menu_items_components() {
     local i k st ex l ws=0 we=0 up
@@ -5552,14 +6145,14 @@ _shield_paths() {
 # Набор задаёт «сейчас» (сводка при входе сверяет с ним возраст снимка).
 _shield_now() {
     if [ -n "${GOINST_TEST:-}" ] && [[ "${GOINST_SHIELD_NOW:-}" =~ ^[0-9]{1,12}$ ]]; then printf '%s' "$GOINST_SHIELD_NOW"; return 0; fi
-    printf '%(%s)T' -1
+    _ver_now
 }
 
 # Все вызовы nft — только здесь (страж в наборе). В наборе — только
 # заглушка GOINST_SHIELD_NFT: настоящий nft тесты не трогают никогда.
 _shield_nft_bin() {
     local b d dirs="/usr/sbin /sbin /usr/local/sbin"
-    b=$(command -v nft 2>/dev/null) && [ -x "$b" ] && { printf '%s' "$b"; return 0; }
+    b=$(command -v nft 2>/dev/null) && case "$b" in /*) [ -x "$b" ] && { printf '%s' "$b"; return 0; } ;; esac
     if [ -n "${GOINST_TEST:-}" ]; then
         [ -n "${GOINST_SHIELD_SBIN:-}" ] || return 1
         dirs="$GOINST_SHIELD_SBIN"
@@ -5723,10 +6316,11 @@ def cmd_list(path, fam, dst, wide=None, chk_pub=None):
         if len(seen) > MAXN:
             fail(4, 'many %d' % MAXN)
     res = sorted(seen)
-    if chk_pub == 'pub' and res and all(any(n.overlaps(m) for m in SPECIAL[fam]) for n in res):
+    pub_res = [n for n in res if not any(n.overlaps(m) for m in SPECIAL[fam])]
+    if chk_pub == 'pub' and res and not pub_res:
         fail(5, 'special')
     write(dst, res)
-    print('%d %d' % (len(res), units(res, fam)))
+    print('%d %d' % (len(pub_res), units(pub_res, fam)))
 
 def cmd_within(sub, sup):
     # Каждая сеть sub — внутри какой-то сети sup. sup слит: сети не
@@ -5748,6 +6342,8 @@ def cmd_hits(l4, l6, exf, *addrs):
             a = ipaddress.ip_address(s.strip())
         except ValueError:
             continue
+        if a.version == 6 and a.ipv4_mapped:
+            a = a.ipv4_mapped
         if any(m.version == a.version and a in m for m in ex):
             continue
         for n in nets:
@@ -5787,6 +6383,8 @@ def cmd_casc(d, scan, vk, addrf, *addrs):
             a = ipaddress.ip_address(s.strip())
         except ValueError:
             continue
+        if a.version == 6 and a.ipv4_mapped:
+            a = a.ipv4_mapped
         if find(allow, a) is not None:
             continue
         for name, t in sets:
@@ -5904,7 +6502,10 @@ def cmd_tvk(path, name, l4, l6, d4, d6):
     # Формат файла (02.11.2026): блок «---» / «# Networks announced by ASn» /
     # «# AS-Name (ORG): ИМЯ (ORG)», под ним голые сети до следующего блока;
     # либо «# NET-Name: сеть ИМЯ …» и сеть следующей строкой.
-    scan = {4: load(l4), 6: load(l6)}
+    import bisect
+    scan = {4: collapse(load(l4)), 6: collapse(load(l6))}
+    keys = {f: [int(n.network_address) for n in scan[f]] for f in (4, 6)}
+    minp = {4: 16, 6: 32}
     found = {4: set(), 6: set()}
     who = re.compile(r'(?<![A-Za-z0-9-])' + re.escape(name) + r'(?![A-Za-z0-9-])')
     try:
@@ -5928,12 +6529,23 @@ def cmd_tvk(path, name, l4, l6, d4, d6):
                 n = ipaddress.ip_network(tok, strict=False)
             except ValueError:
                 continue
-            if n.prefixlen < WIDE[n.version]:
+            f = n.version
+            if n.prefixlen < minp[f]:
                 continue
-            if any(n.overlaps(m) for m in scan[n.version]):
-                found[n.version].add(n)
-    r4 = collapse(found[4])[:1000]
-    r6 = collapse(found[6])[:1000]
+            sc = scan[f]
+            i = bisect.bisect_right(keys[f], int(n.network_address)) - 1
+            if i >= 0 and n.subnet_of(sc[i]):
+                found[f].add(n)
+    r4 = collapse(found[4])
+    r6 = collapse(found[6])
+    if units(r4, 4) > 128:
+        r4 = []
+    else:
+        r4 = r4[:1000]
+    if units(r6, 6) > 1024:
+        r6 = []
+    else:
+        r6 = r6[:1000]
     write(d4, r4)
     write(d6, r6)
     print(len(r4) + len(r6))
@@ -6259,9 +6871,9 @@ def rd(path, limit=LIMIT):
 def wr(path, rows):
     tmp = path + '.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         fh.write(''.join(r + '\n' for r in rows))
-    os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
 def kvr(path):
@@ -6682,6 +7294,8 @@ FILES = ('hours', 'days', 'ports', 'ports_all', 'pprev', 'addrs', 'own_h', 'own_
 
 class St:
     def __init__(self, sd):
+        if os.path.islink(sd):
+            raise OSError(1, 'link')
         self.sd = sd
     def p(self, n):
         return os.path.join(self.sd, n)
@@ -6817,14 +7431,14 @@ RXPP = re.compile(r'[0-9]{1,5}/(?:tcp|udp)')
 RXPEER = re.compile(r'[0-9]{1,12} [0-9]{1,12} [0-9]{1,6} [0-9]{1,12} [0-9]{1,12} '
                     r'(?:\*|-|[0-9]{1,5}/(?:tcp|udp)(?:,[0-9]{1,5}/(?:tcp|udp)){0,2})')
 
-def peer_snap(S, pad, pval, ppl, pw, pdel, lastp, now):
+def peer_snap(S, pad, pval, ppl, pidx, pu_c, pu_del, pu_last, now):
     # Пишет peer.tmp, → владельцы его строк. Память — по PEERMAX, а не по
     # числу адресов такта (в pair4/pair6 их до 49 тыс.): из новых адресов —
     # не больше PEERMAX лучших (не больше 3 портов в такте, больше попыток),
     # порты и время — вторым проходом только по отобранным; прежние строки
     # держатся строкой и разбираются, только если адрес есть в такте.
-    # pw — адрес → [вес, пар такта], pdel — попытки такта, lastp — адрес →
-    # ~владелец (после прохода по базе — у всех адресов пар).
+    # pidx — адрес → индекс, pu_c — пар такта, pu_del — попытки такта,
+    # pu_last — ~владелец (после прохода по базе — у всех адресов пар).
     import heapq
     lo = hb(now) - 2 * 86400
     R = {}
@@ -6833,19 +7447,19 @@ def peer_snap(S, pad, pval, ppl, pw, pdel, lastp, now):
         if len(p) == 2 and addr_ok(p[0]) and RXPEER.fullmatch(p[1]) and int(p[1].split(' ', 2)[1]) >= lo:
             R[p[0]] = p[1]
     hp = []
-    for ad, x in pw.items():
+    for ad, ix in pidx.items():
         if ad in R:
             continue
-        att = pdel.get(ad, 0)
+        att = pu_del[ix]
         if att <= 0:
             continue
-        k = (x[1] <= 3, att, ad)
+        k = (pu_c[ix] <= 3, att, ad)
         if len(hp) < PEERMAX:
             heapq.heappush(hp, k)
         elif k > hp[0]:
             heapq.heapreplace(hp, k)
     # T: адрес → [последний раз, номера портов (не больше 4: 4 — это «*»)].
-    T = {ad: [0] for ad in R if ad in pw}
+    T = {ad: [0] for ad in R if ad in pidx}
     for _, _, ad in hp:
         T[ad] = [0]
     hp = None
@@ -6868,7 +7482,8 @@ def peer_snap(S, pad, pval, ppl, pw, pdel, lastp, now):
                  None if q[5] == '*' else set() if q[5] == '-' else set(q[5].split(','))]
             if h > r[1]:
                 r[1] = h; r[2] += 1
-        r[3] += pdel.get(ad, 0); r[4] = ~lastp[ad]
+        ix = pidx[ad]
+        r[3] += pu_del[ix]; r[4] = ~pu_last[ix]
         if r[5] is not None:
             r[5] |= ps
             if len(r[5]) > 3 or not all(RXPP.fullmatch(y) for y in r[5]):
@@ -7108,15 +7723,21 @@ def cmd_snap(sd, live, ownf, boot, now):
     def hv(v):
         c = (v >> 36) - 1
         return v & MASK, (None if c < 0 else c)
-    # Последний порт адреса — по самой свежей паре (lastp: адрес → упакованная
-    # пара; после прохода по базе — ~владелец, если адрес в базе).
-    lastp = {}
+    # Последний порт адреса — по самой свежей паре: один словарь pidx (адрес →
+    # индекс) и плотные массивы вместо трёх отдельных словарей по 49 тыс. ключей.
+    # pu_last: упакованная пара, после прохода по базе — ~владелец; pu_del —
+    # попытки за такт (Python int, безопасно для 19-значных счётчиков).
+    pidx = {}
+    pu_last = array('q')
     for ad, v in zip(pad, pval):
-        x = lastp.get(ad)
-        if x is None or v & MASK >= x & MASK:
-            lastp[ad] = v
-    # Попытки за такт у адресов с парами — вес их портов у владельца.
-    pdel = {}
+        ix = pidx.get(ad)
+        if ix is None:
+            pidx[ad] = len(pu_last)
+            pu_last.append(v)
+        elif (v & MASK) >= (pu_last[ix] & MASK):
+            pu_last[ix] = v
+    m_p = len(pu_last)
+    pu_del = [0] * m_p
     # Проход по базе: строки без перемен — как есть, адреса из листинга — с
     # новыми числами, затем новые адреса. По ходу — числа для сводки и
     # «последний раз» каждой строки (предел базы).
@@ -7138,8 +7759,8 @@ def cmd_snap(sd, live, ownf, boot, now):
                 continue
             ad = p[0]
             h = hits.pop(ad, None)
-            lp = lastp.get(ad)
-            if h is None and lp is None:
+            ix = pidx.get(ad)
+            if h is None and ix is None:
                 try:
                     la = int(p[2]); o = int(p[4])
                 except ValueError:
@@ -7155,11 +7776,11 @@ def cmd_snap(sd, live, ownf, boot, now):
                     if reown:
                         row[3] = owner(ad)
                     d = hit(row, False, *hv(h))
-                    if lp is not None:
-                        pdel[ad] = d
-                if lp is not None:
-                    row[8] = ppl[lp >> 36]
-                    lastp[ad] = ~row[3]
+                    if ix is not None:
+                        pu_del[ix] = d
+                if ix is not None:
+                    row[8] = ppl[pu_last[ix] >> 36]
+                    pu_last[ix] = ~row[3]
                 out.write(fmt_row(ad, row))
                 la = row[1]; o = row[3]
             lasts.append(la)
@@ -7178,11 +7799,11 @@ def cmd_snap(sd, live, ownf, boot, now):
             if not back:
                 naddr += 1
             d = hit(row, not back, last, cnt)
-            lp = lastp.get(ad)
-            if lp is not None:
-                pdel[ad] = d
-                row[8] = ppl[lp >> 36]
-                lastp[ad] = ~o
+            ix = pidx.get(ad)
+            if ix is not None:
+                pu_del[ix] = d
+                row[8] = ppl[pu_last[ix] >> 36]
+                pu_last[ix] = ~o
             out.write(fmt_row(ad, row))
             lasts.append(last)
             used.add(o)
@@ -7209,29 +7830,31 @@ def cmd_snap(sd, live, ownf, boot, now):
     # (К8-ЗАМ1: +1 за пару в такте ставило 3389 с 8 попытками выше 18080 с
     # 70): попытки адреса за такт делятся между его портами такта по
     # попыткам этих портов; счётчиков нет — поровну; не меньше 1 на пару.
-    pw = {}
+    pu_w = [0] * m_p
+    pu_c = array('I', [0]) * m_p
     for ad, v in zip(pad, pval):
-        x = pw.get(ad)
-        if x is None:
-            x = pw[ad] = [0, 0]
-        x[0] += dpc.get(ppl[v >> 36], 0); x[1] += 1
+        ix = pidx[ad]
+        pu_w[ix] += dpc.get(ppl[v >> 36], 0)
+        pu_c[ix] += 1
     for ad, v in zip(pad, pval):
-        x = lastp[ad]
+        ix = pidx[ad]
+        x = pu_last[ix]
         if x < 0:
             o = ~x
         else:
-            o = owner(ad); lastp[ad] = ~o
+            o = owner(ad); pu_last[ix] = ~o
         pp = ppl[v >> 36]; last = v & MASK
-        d = pdel.get(ad, 0); x = pw[ad]
-        w = max(1, d * dpc.get(pp, 0) // x[0] if x[0] > 0 else d // x[1])
+        d = pu_del[ix]; sw = pu_w[ix]
+        w = max(1, d * dpc.get(pp, 0) // sw if sw > 0 else d // pu_c[ix])
         for R, k in ((dOH, (hb(last), o)), (dOD, (dkx(last), o))):
-            x = oagg(R, k)
-            if x[3] is None:
-                x[3] = {}
-            x[3][pp] = x[3].get(pp, 0) + w
+            ag = oagg(R, k)
+            if ag[3] is None:
+                ag[3] = {}
+            ag[3][pp] = ag[3].get(pp, 0) + w
         c = oall(o)[3]; c[pp] = c.get(pp, 0) + w
-    poid = peer_snap(S, pad, pval, ppl, pw, pdel, lastp, now)
-    pad = pval = lastp = pdel = pw = None
+    own = oid = pu_w = None
+    poid = peer_snap(S, pad, pval, ppl, pidx, pu_c, pu_del, pu_last, now)
+    pad = pval = pidx = pu_c = pu_del = pu_last = None
     # Предел базы: лишние — по давности последнего раза, вытесненные — в
     # фильтр Gone. С запасом 5 %: иначе каждый такт на пределе переписывал
     # бы базу второй раз.
@@ -7240,10 +7863,47 @@ def cmd_snap(sd, live, ownf, boot, now):
         os.replace(nw, S.p('addrs') + '.tmp')
     else:
         keep = MAXADDR - MAXADDR // 20
-        s = sorted(lasts)
-        thr = s[n - keep]
-        tie = keep - (n - bisect.bisect_right(s, thr))
-        s = None
+        bk = {}
+        for x in lasts:
+            b = x >> 12
+            bk[b] = bk.get(b, 0) + 1
+        if len(bk) <= 65536:
+            rem = n - keep
+            tb = 0
+            for b in sorted(bk):
+                c = bk[b]
+                if rem < c:
+                    tb = b
+                    break
+                rem -= c
+            bk = None
+            sub = {}
+            gt = 0
+            lo_b = tb << 12
+            hi_b = lo_b + 4095
+            for x in lasts:
+                if x > hi_b:
+                    gt += 1
+                elif x >= lo_b:
+                    sub[x] = sub.get(x, 0) + 1
+            thr = lo_b
+            for x in sorted(sub):
+                c = sub[x]
+                if rem < c:
+                    thr = x
+                    break
+                rem -= c
+            for x, c in sub.items():
+                if x > thr:
+                    gt += c
+            sub = None
+            tie = keep - gt
+        else:
+            bk = None
+            s = sorted(lasts)
+            thr = s[n - keep]
+            tie = keep - (n - bisect.bisect_right(s, thr))
+            s = None
         na24 = {}
         away = 0
         used = set()
@@ -7820,8 +8480,7 @@ def cmd_ui(sd, infof, now):
         nw = rp = '-'
         if p != 'all':
             lo = now - PER[p]
-            nw = sum(1 for r in X.A.values() if r[1] >= lo and r[0] >= lo)
-            rp = sum(1 for r in X.A.values() if r[1] >= lo and r[0] < lo)
+            nw, rp = X.A.newrep(lo)
         P('per', p, fi, X.naddr(p), fw + sr, nw, rp)
     hs = h24(now)
     vin = []
@@ -7966,7 +8625,7 @@ _shield_stats_tick() {
     [ $(( $(_shield_now) - s )) -ge 300 ] || return 0
     shield_stats_snap
 }
-_shield_has_stats() { _shield_stats_paths; [ -f "$SHIELD_STATS/meta" ]; }
+_shield_has_stats() { _shield_stats_paths; [ ! -L "$SHIELD_STATS" ] && [ -f "$SHIELD_STATS/meta" ]; }
 # Сведения для отчёта: режимы, список, имя сервера, чей порт (SSH — по
 # настройкам sshd, прочие — по слушателю; нет слушателя — «свободен»).
 _shield_stats_info() {  # _shield_stats_info <куда>
@@ -8002,7 +8661,7 @@ _shield_stats_info() {  # _shield_stats_info <куда>
             case "$po" in ''|*[!0-9]*) continue ;; esac
             [ -z "${seen[$po/$pr]:-}" ] || continue
             seen["$po/$pr"]=1
-            l=$(port_holders "$pr" "$po" | head -n 1)
+            l=$(port_holders "$pr" "$po"); l="${l%%$'\n'*}"
             IFS='|' read -r who _ l _ <<<"$l"
             # Ничей порт контейнера — «docker:имя»: подпись — имя контейнера.
             case "$l" in ''|system) l="${who#*:}" ;; *) l=$(prod_name "$l") ;; esac
@@ -8023,7 +8682,10 @@ shield_stats_cli() {
     case "$a:$b" in top:|top:24h|top:7d|top:30d|top:all|reset:|size:|*:) ;; *) usage; return 64 ;; esac
     command -v python3 >/dev/null 2>&1 || { err "$(bi "Нет python3 — статистику не прочесть." "python3 is missing — cannot read the statistics.")"; return 1; }
     if [ "$a" = reset ]; then
-        _shield_has_stats || { say "$(bi "Статистики нет — обнулять нечего." "There are no statistics — nothing to reset.")"; return 0; }
+        osup_busy_refuse && return 1
+        if [ ! -L "$SHIELD_STATS" ]; then
+            _shield_has_stats || { say "$(bi "Статистики нет — обнулять нечего." "There are no statistics — nothing to reset.")"; return 0; }
+        fi
         if [ -z "$yes" ]; then
             if [ ! -t 0 ]; then err "$(bi "Без терминала спросить некого: goinstall --shield stats reset --yes" "No terminal to ask: goinstall --shield stats reset --yes")"; return 64; fi
             if shield_installed; then
@@ -8037,6 +8699,10 @@ shield_stats_cli() {
         if [ -n "${SHIELD_GONE:-}" ]; then ok "$(bi "Статистика удалена: ${SHIELD_STATS}." "The statistics are deleted: ${SHIELD_STATS}.")"; return 0; fi
         ok "$(bi "Статистика обнулена. Списки сетей и правила защиты не менялись." "The statistics are reset. Network lists and protection rules are unchanged.")"
         return 0
+    fi
+    if [ -L "$SHIELD_STATS" ]; then
+        err "$(bi "${SHIELD_STATS} — ссылка, а не каталог; через ссылку не читаю — удалите её сами" "${SHIELD_STATS} is a link, not a directory; I do not read through a link — remove it yourself")"
+        return 1
     fi
     if ! _shield_has_stats && ! shield_installed; then
         say "$(bi "Защита от сканеров не стоит, статистики нет." "Scanner protection is not installed, there are no statistics.")"; return 3
@@ -8066,7 +8732,7 @@ _shield_stats_size_print() {
     done <<<"$1"
     kb=$(( (by + 1023) / 1024 ))
     printf '%s\n' "$(pad_to "$(bi "на диске" "on disk")" 22)${kb} $(bi "КБ" "KB")"
-    printf '%s\n' "$(pad_to "$(bi "собирается с" "collected since")" 22)$([ "$st" -gt 0 ] && printf '%(%d.%m.%Y %H:%M)T' "$st" || printf '—')"
+    printf '%s\n' "$(pad_to "$(bi "собирается с" "collected since")" 22)$([ "$st" -gt 0 ] && _fmt_epoch '%d.%m.%Y %H:%M' "$st" || printf '—')"
     printf '%s\n' "$(pad_to "$(bi "адресов в базе" "addresses in the base")" 22)${rows} $(bi "из" "of") ${mx}"
     printf '%s\n' "$(pad_to "$(bi "адресов всего" "addresses in total")" 22)${na}"
     printf '%s\n' "$(pad_to "$(bi "каталог" "directory")" 22)${SHIELD_STATS}"
@@ -8086,7 +8752,7 @@ shield_stats_reset() {
     _shield_lock_say || { SHIELD_ERR=$(bi "защита занята" "the protection is busy"); return 1; }
     # rm -r: внутри бывают каталоги (недописанный .tmp); ссылка внутри
     # удаляется сама, без того, на что она указывает.
-    for f in "$SHIELD_STATS"/* "$SHIELD_STATS"/.[!.]*; do
+    for f in "$SHIELD_STATS"/* "$SHIELD_STATS"/.[!.]* "$SHIELD_STATS"/..?*; do
         [ -e "$f" ] || [ -L "$f" ] || continue
         rm -rf -- "$f"
     done
@@ -8130,7 +8796,7 @@ _shield_set() {  # _shield_set <файл> <ключ=значение…> — з�
         done < "$f"
     fi
     for kv in "$@"; do kv="${kv//$'\n'/ }"; out+=("${kv//$'\r'/ }"); done
-    printf '%s\n' "${out[@]}" > "$f.tmp" 2>/dev/null && chmod 600 "$f.tmp" && mv -f "$f.tmp" "$f"
+    ( umask 077; printf '%s\n' ${out[@]+"${out[@]}"} > "$f.tmp" ) 2>/dev/null && chmod 600 "$f.tmp" && mv -f "$f.tmp" "$f"
 }
 # Текст из чужого вывода (ответ nft, ошибка) — одной строкой, без
 # управляющих символов: в журнал и на экран (echo -e не должен ничего раскрыть).
@@ -8139,12 +8805,12 @@ _shield_clean() { printf '%s' "$1" | tr -d '\000-\010\013-\037\177\\' | tr '\n\t
 shield_log() {
     _shield_paths
     [ -d "$SHIELD_DIR" ] || return 0
-    printf '[%(%F %T)T] %s\n' -1 "$*" >> "$SHIELD_LOG" 2>/dev/null
+    ( umask 077; printf '[%s] %s\n' "$(_fmt_epoch '%F %T' -1)" "$*" >> "$SHIELD_LOG" ) 2>/dev/null
     chmod 600 "$SHIELD_LOG" 2>/dev/null
     local s
     s=$(wc -c < "$SHIELD_LOG" 2>/dev/null) || s=0; s="${s//[^0-9]/}"
     if [ "${s:-0}" -gt 262144 ]; then
-        tail -n 2000 "$SHIELD_LOG" > "$SHIELD_LOG.tmp" 2>/dev/null && chmod 600 "$SHIELD_LOG.tmp" 2>/dev/null && mv -f "$SHIELD_LOG.tmp" "$SHIELD_LOG"
+        ( umask 077; tail -n 2000 "$SHIELD_LOG" > "$SHIELD_LOG.tmp" ) 2>/dev/null && chmod 600 "$SHIELD_LOG.tmp" 2>/dev/null && mv -f "$SHIELD_LOG.tmp" "$SHIELD_LOG"
     fi
     return 0
 }
@@ -8164,12 +8830,16 @@ _shield_lock_say() {  # _shield_lock_say [секунд ожидания]
 _shield_lock() {  # _shield_lock [секунд ожидания]
     if [ "${SHIELD_LOCKN:-0}" -gt 0 ]; then SHIELD_LOCKN=$(( SHIELD_LOCKN + 1 )); return 0; fi
     _shield_paths
-    if command -v flock >/dev/null 2>&1 && mkdir -p "$SHIELD_DIR" 2>/dev/null; then
-        chmod 700 "$SHIELD_DIR" 2>/dev/null
-        if exec {SHIELD_LOCKFD}>>"$SHIELD_DIR/.lock"; then
-            chmod 600 "$SHIELD_DIR/.lock" 2>/dev/null
+    if command -v flock >/dev/null 2>&1; then
+        mkdir -p "$SHIELD_DIR" 2>/dev/null || return 1
+        chmod 700 "$SHIELD_DIR" 2>/dev/null || true
+        ( umask 077; [ -e "$SHIELD_DIR/.lock" ] || : > "$SHIELD_DIR/.lock" ) 2>/dev/null || true
+        if { exec {SHIELD_LOCKFD}>>"$SHIELD_DIR/.lock"; } 2>/dev/null; then
+            chmod 600 "$SHIELD_DIR/.lock" 2>/dev/null || true
             if ! flock -w "${1:-60}" "$SHIELD_LOCKFD"; then exec {SHIELD_LOCKFD}>&-; SHIELD_LOCKFD=""; return 1; fi
-        else SHIELD_LOCKFD=""; fi
+        else
+            SHIELD_LOCKFD=""; return 1
+        fi
     fi
     SHIELD_LOCKN=1
     return 0
@@ -8223,6 +8893,8 @@ shield_ssh_ports() {
     local p out=" "
     for p in $(osup_ssh_ports --daemon 2>/dev/null) $(osup_ssh_cfg_ports 2>/dev/null) $(shield_ssh_sock_ports); do
         case "$p" in ''|*[!0-9]*) continue ;; esac
+        [ "${#p}" -le 5 ] || continue
+        p=$(( 10#$p ))
         [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || continue
         case "$out" in *" $p "*) ;; *) out+="$p " ;; esac
     done
@@ -8356,6 +9028,7 @@ _shield_gh_addrs() {
     if ! command -v getent >/dev/null 2>&1 || ! command -v timeout >/dev/null 2>&1; then printf -- '-%s\n' getent; return 0; fi
     for h in api.github.com raw.githubusercontent.com github.com codeload.github.com; do
         {
+            [ -n "${SHIELD_LOCKFD:-}" ] && exec {SHIELD_LOCKFD}>&- 2>/dev/null || true
             a=$(timeout 10 getent ahosts "$h" 2>/dev/null | awk '!s[$1]++ { print $1 }')
             if [ -n "$a" ]; then printf '%s\n' "$a"; else printf -- '-%s\n' "$h"; fi
         } &
@@ -8390,7 +9063,7 @@ _shield_gh_note() {
 _shield_vk_gh() {  # _shield_vk_gh <vk4> <vk6>
     local out rc
     SHIELD_GHNET=""; SHIELD_GHADDR=""
-    out=$(_shield_py hits "$1" "$2" "$SHIELD_DIR/exclude" "${SHIELD_GH[@]}" 2>/dev/null); rc=$?
+    out=$(_shield_py hits "$1" "$2" "$SHIELD_DIR/exclude" ${SHIELD_GH[@]+"${SHIELD_GH[@]}"} 2>/dev/null); rc=$?
     [ "$rc" = 7 ] && read -r _ SHIELD_GHNET SHIELD_GHADDR <<<"$out"
     return "$rc"
 }
@@ -8415,6 +9088,7 @@ shield_accept() {
         case "$dst" in vk*) [ -z "$SHIELD_VKERR" ] || continue ;; esac
         e=""; wl=""; pub=""
         case "$dst" in
+            scan4) pub="pub" ;;
             vk4) wl="$SHIELD_WIDE_VK4"; pub="pub" ;;
             vk6) pub="pub" ;;
         esac
@@ -8470,7 +9144,7 @@ shield_accept() {
     if [ -n "$SHIELD_ERR" ]; then rm -rf "$new"; return 1; fi
     # Сеть ВК с адресом GitHub отрезала бы сервер от обновлений (vk_output).
     # Не разрешились адреса — строка в журнал (REVIEW-3 №2а).
-    if [ -z "$SHIELD_VKERR" ] && ! _shield_vk_empty "$new"; then
+    if [ -z "${_IK_SHIELD_LISTS:-}" ] && [ -z "$SHIELD_VKERR" ] && ! _shield_vk_empty "$new"; then
         _shield_gh_resolve
         if _shield_gh_note; then
             _shield_vk_gh "$new/vk4" "$new/vk6"; rc=$?
@@ -8774,7 +9448,7 @@ _shield_check_stale() {  # правила на месте; список стар
 # (не скачался — upderr; скачался, но отклонён — rejwhy).
 _shield_stale_why() {  # _shield_stale_why <дата списка, с>
     local st="$SHIELD_DIR/status" w r
-    w=$(bi "список не обновлялся больше 3 суток (от $(printf '%(%d.%m)T' "$1"))" "the list has not updated for over 3 days (since $(printf '%(%d.%m)T' "$1"))")
+    w=$(bi "список не обновлялся больше 3 суток (от $(_fmt_epoch '%d.%m' "$1"))" "the list has not updated for over 3 days (since $(_fmt_epoch '%d.%m' "$1"))")
     r=$(_shield_get "$st" upderr) || r=""
     if [ -n "$r" ]; then w+=" — $(bi "не скачался" "the download failed"): ${r}"
     else
@@ -8962,9 +9636,12 @@ shield_apt_nft() {
         case ":$p:" in *:/usr/sbin:*) ;; *) p="${p:+$p:}/usr/sbin" ;; esac
         case ":$p:" in *:/sbin:*) ;; *) p="${p:+$p:}/sbin" ;; esac
     fi
-    PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 install --no-install-recommends nftables >/dev/null 2>&1 && return 0
-    PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 update >/dev/null 2>&1 || true
-    PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 install --no-install-recommends nftables >/dev/null 2>&1
+    (
+        [ -n "${SHIELD_LOCKFD:-}" ] && exec {SHIELD_LOCKFD}>&-
+        PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 install --no-install-recommends nftables >/dev/null 2>&1 && exit 0
+        PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 update >/dev/null 2>&1 || true
+        PATH="$p" DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=300 install --no-install-recommends nftables >/dev/null 2>&1
+    )
 }
 # Можно ли здесь вообще: python3, systemd, nft работает или его можно
 # поставить (не в контейнере). rc 1 — нельзя, SHIELD_ERR словами.
@@ -9000,7 +9677,7 @@ shield_runner_src() {
     local f
     for f in "$GOINST_BIN" "$GOINST_SELF_PATH"; do
         [ -f "$f" ] || continue
-        grep -qx "GOINST_VERSION=\"${GOINST_VERSION}\"" "$f" 2>/dev/null || continue
+        grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$f" 2>/dev/null || continue
         grep -q '^shield_cli()' "$f" 2>/dev/null || continue
         printf '%s' "$f"; return 0
     done
@@ -9185,7 +9862,7 @@ shield_install() {
         err "$(bi "Таймеру защиты нечего запускать: нет файла скрипта версии ${GOINST_VERSION} (скрипт запущен не из файла, а goinstall другой версии). Чтобы поставить защиту, $(self_fix_hint)" "The protection timer would have nothing to run: no ${GOINST_VERSION} script file (the script is not running from a file, and goinstall is another version). To set up the protection, $(self_fix_hint)")"
         return 1
     fi
-    mkdir -p "$SHIELD_DIR" && chmod 700 "$SHIELD_DIR" || { err "$(bi "Не создать ${SHIELD_DIR}." "Cannot create ${SHIELD_DIR}.")"; return 1; }
+    ( umask 077; mkdir -p "$SHIELD_DIR" ) && chmod 700 "$SHIELD_DIR" || { err "$(bi "Не создать ${SHIELD_DIR}." "Cannot create ${SHIELD_DIR}.")"; return 1; }
     _shield_lock_say || return 1
     d=$(mktemp -d "${TMPDIR:-/tmp}/goinst-shield.XXXXXX") || { _shield_unlock; return 1; }
     say "$(bi "Скачиваю списки AS_Network_List…" "Downloading the AS_Network_List lists…")"
@@ -9276,9 +9953,11 @@ shield_install() {
     # списком: что не будет работать (решение владельца 03.11.2026).
     [ "$vk" = 1 ] && _shield_vk_say on
     say "$(bi "Списки обновляются сами раз в сутки. «ВК: не выпускать» и исключения — в меню «Защита от сканеров»." "The lists update themselves daily. “VK: block outbound” and exclusions are in the “Scanner protection” menu.")"
-    _shield_casc_offer
-    [ "$vk" = 1 ] && _shield_tty && _shield_vkc_ask
-    _shield_node_say
+    if [ -z "${_IK_SHIELD_LISTS:-}" ]; then
+        _shield_casc_offer
+        [ "$vk" = 1 ] && _shield_tty && _shield_vkc_ask
+        _shield_node_say
+    fi
     return 0
 }
 
@@ -9319,9 +9998,9 @@ shield_state() {
     [ "$(_shield_get "$SHIELD_DIR/settings" scan)" = 1 ] && SHS_SCAN=1
     [ "$(_shield_get "$SHIELD_DIR/settings" vk)" = 1 ] && SHS_VK=1
     now=$(_shield_now); d=$(_shield_num "$m" date)
-    [ "$d" -gt 0 ] && { SHS_DATE=$(printf '%(%d.%m)T' "$d"); SHS_AGE=$(( now - d )); }
+    [ "$d" -gt 0 ] && { _fmt_epoch_v SHS_DATE '%d.%m' "$(( 10#$d ))"; SHS_AGE=$(( now - 10#$d )); }
     SHS_N=$(_shield_num "$st" nets); SHS_NX=$(_shield_num "$st" nx)
-    c=$(_shield_num "$st" check); [ "$c" -gt 0 ] && SHS_CHECK=$(printf '%(%d.%m %H:%M)T' "$c")
+    c=$(_shield_num "$st" check); [ "$c" -gt 0 ] && _fmt_epoch_v SHS_CHECK '%d.%m %H:%M' "$c"
     r=$(_shield_num "$st" rej); [ "$r" -gt 0 ] && [ "$r" -ge "$d" ] && SHS_REJ=$(_shield_get "$st" rejwhy)
     SHS_UPDERR=$(_shield_get "$st" upderr) || SHS_UPDERR=""
     SHS_VKREJ=$(_shield_get "$st" vkwhy) || SHS_VKREJ=""
@@ -9346,7 +10025,7 @@ shield_state() {
     if [ "$SHS_ST" = ok ] && [ "$SHS_AGE" -gt 259200 ]; then
         SHS_ST=bad; SHS_WHY=$(_shield_stale_why "$d"); SHS_WHYS=$(_shield_why_short stale)
     fi
-    c=$(_shield_num "$st" applied); [ "$c" -gt 0 ] && SHS_SINCE=$(printf '%(%d.%m %H:%M)T' "$c")
+    c=$(_shield_num "$st" applied); [ "$c" -gt 0 ] && _fmt_epoch_v SHS_SINCE '%d.%m %H:%M' "$c"
     _shield_text
 }
 _shield_text() {
@@ -9527,7 +10206,7 @@ if mode == 'pro' or (mode != 'lite' and dom in (None, '')):
 if not isinstance(dom, str):
     sys.exit(2)
 d = dom.strip().lower().rstrip('.')
-if len(d) > 253 or '..' in d or not re.fullmatch(r'[a-z0-9][a-z0-9.-]*\.[a-z]{2,}', d):
+if len(d) > 253 or '..' in d or not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})', d):
     sys.exit(2)
 print(d)
 PY
@@ -9658,6 +10337,7 @@ _shield_vkc_leak() {
 shield_set_vkc() {  # <all|direct>
     local old f
     shield_installed || return 3
+    osup_busy_refuse && return 1
     f="$SHIELD_DIR/settings"
     if ! _shield_kaskad_pro 3; then
         err "$(bi "Режим ВК для клиентов каскада — только на узле $(prod_name gokaskad) 3.x, а его здесь нет." "The VK mode for cascade clients is only for a $(prod_name gokaskad) 3.x node, and there is none here.")"
@@ -9717,7 +10397,7 @@ _shield_vkc_ask() {
     if [ "$want" = "$cur" ]; then say "$(bi "Оставил как есть:" "Left as is:") $(_shield_vkc_name "$cur")."; return 0; fi
     shield_set_vkc "$want"
 }
-shield_do_vkc() { _shield_vkc_ask; }
+shield_do_vkc() { osup_busy_refuse && return 1; _shield_vkc_ask; }
 # Строка status (только goKaskad pro).
 _shield_vkc_status() {
     local m
@@ -9903,12 +10583,15 @@ def read(path, limit=MAXF):
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return None
-        data = b''
-        while len(data) <= limit:
+        chunks = []
+        tot = 0
+        while tot <= limit:
             b = os.read(fd, 65536)
             if not b:
                 break
-            data += b
+            chunks.append(b)
+            tot += len(b)
+        data = b''.join(chunks)
     except OSError:
         return None
     finally:
@@ -9944,7 +10627,7 @@ def src_nat(t):
                 s = tag('dnat', p.group(1) if p else '', q.group(1) if q else '')
             node(addr_port(m.group(1)), s)
             continue
-        m = re.search(r'(?:^|[ \t])dnat(?:[ \t]+ip6?)?[ \t]+to[ \t]+(\[[0-9A-Fa-f:.]{2,45}\]|[0-9A-Fa-f:.]{2,45})(?:[ \t]|$)', l)
+        m = re.search(r'(?:^|[ \t])dnat(?:[ \t]+ip6?)?[ \t]+to[ \t]+(\[[0-9A-Fa-f:.]{2,45}\](?::[0-9]{1,5})?|[0-9A-Fa-f:.]{2,45})(?:[ \t;]|$)', l)
         if m:
             c = re.search(r'comment[ \t]+"kaskad:([0-9]{1,5}):(tcp|udp)"', l)
             if c:
@@ -10073,7 +10756,8 @@ def krun(path, args, tmo):
     except (OSError, ValueError):
         return None, False, None
     end = time.monotonic() + tmo
-    data = b''
+    chunks = []
+    nbytes = 0
     late = big = False
     rc = None
     fd = p.stdout.fileno()
@@ -10090,8 +10774,9 @@ def krun(path, args, tmo):
             b = os.read(fd, 65536)
             if not b:
                 break
-            data += b
-            if len(data) > MAXF:
+            chunks.append(b)
+            nbytes += len(b)
+            if nbytes > MAXF:
                 big = True
                 break
         if not late and not big:
@@ -10111,7 +10796,7 @@ def krun(path, args, tmo):
         p.stdout.close()
     if late or big:
         return None, late, None
-    return data, False, rc
+    return b''.join(chunks), False, rc
 
 def kbad(x):
     raise ValueError(x)
@@ -10435,7 +11120,7 @@ _shield_kctl() {  # _shield_kctl <tick|ui>
     now=$(_shield_now)
     if [ "${1:-ui}" != tick ]; then
         at=$(_shield_num "$d/meta" at)
-        [ "$at" -gt 0 ] && [ "$now" -ge "$at" ] && [ $(( now - at )) -lt 900 ] && return 0
+        [ "$at" -gt 0 ] && [ "$now" -ge $(( 10#$at )) ] && [ $(( now - 10#$at )) -lt 900 ] && return 0
     fi
     if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; }; then rm -f -- "$d"; fi
     [ -d "$d" ] || mkdir -m 700 "$d" 2>/dev/null || return 0
@@ -10901,7 +11586,7 @@ _shield_peer_scan() {
     shield_installed || return 1
     command -v python3 >/dev/null 2>&1 || return 1
     # Порты VPN (ss и docker ps) — только когда в статистике есть кандидаты.
-    if [ -s "$SHIELD_STATS/peer" ]; then
+    if [ ! -L "$SHIELD_STATS" ] && [ -s "$SHIELD_STATS/peer" ]; then
         while read -r p x; do
             [[ "$p" =~ ^[0-9]{1,5}/(tcp|udp)$ ]] && [[ "$x" =~ ^[a-z]{1,12}$ ]] || continue
             VP[$p]="$x"; vp+=("$p")
@@ -11064,10 +11749,11 @@ shield_exclude_cli() {  # shield_exclude_cli <add|del|list> [значение…
         [ -n "$out" ] || say "$(bi "Исключений нет." "No exclusions.")"
         return 0
     fi
+    osup_busy_refuse && return 1
     command -v python3 >/dev/null 2>&1 || { err "$(bi "Нет python3." "python3 is missing.")"; return 3; }
     if [ "$op" = add ]; then _shield_exclude_add "${v[@]}"; return $?; fi
     _shield_lock_say || return 3
-    shield_addrs > "$SHIELD_DIR/addrs" 2>/dev/null
+    ( umask 077; shield_addrs > "$SHIELD_DIR/addrs" ) 2>/dev/null; chmod 600 "$SHIELD_DIR/addrs" 2>/dev/null || true
     # Сначала каждое значение — в запись файла: номер — как в list, до
     # удаления (после него номера сдвинутся); иначе строка как записана,
     # потом — после приведения (5.188.140.17 → 5.188.140.17/32).
@@ -11120,11 +11806,13 @@ _shield_peer_pending() {
 # Включить/выключить часть: scan|vk 0|1. Выключено всё — таблица остаётся
 # ради счёта статистики (1.2.4); без счёта (stl=0) — снимается.
 shield_toggle() {  # shield_toggle <scan|vk> <0|1>
-    local scan vk
+    local scan vk old_scan old_vk
     shield_installed || return 3
+    osup_busy_refuse && return 1
     _shield_lock_say || return 1
     scan=$(_shield_get "$SHIELD_DIR/settings" scan) || scan=0
     vk=$(_shield_get "$SHIELD_DIR/settings" vk) || vk=0
+    old_scan="$scan"; old_vk="$vk"
     if [ "$1:$2" = vk:1 ]; then
         # Уже включён — менять нечего; находку такта (ghhit) не трогаем.
         [ "$vk" = 1 ] && { _shield_unlock; ok "$(bi "«ВК: не выпускать» уже включено." "“VK: block outbound” is already on.")"; return 0; }
@@ -11133,6 +11821,7 @@ shield_toggle() {  # shield_toggle <scan|vk> <0|1>
     if [ "$1" = scan ]; then scan="$2"; else vk="$2"; fi
     _shield_set "$SHIELD_DIR/settings" "scan=$scan" "vk=$vk"
     if ! shield_apply; then
+        _shield_set "$SHIELD_DIR/settings" "scan=$old_scan" "vk=$old_vk"
         err "$(bi "Не применилось: ${SHIELD_ERR}" "Did not apply: ${SHIELD_ERR}")"
         shield_log "$(bi "переключение $1=$2 не применилось: ${SHIELD_ERR}" "switching $1=$2 did not apply: ${SHIELD_ERR}")"
         _shield_unlock; return 1
@@ -11170,16 +11859,29 @@ shield_toggle() {  # shield_toggle <scan|vk> <0|1>
 # Удалить защиту: правила, юниты, файлы. Отказ записывается — само больше
 # не предложит; меню даёт включить снова.
 shield_remove() {
+    local sdir
     _shield_paths
+    osup_busy_refuse && return 1
+    _shield_paths
+    sdir="${SHIELD_DIR:-}"
+    while [ "${#sdir}" -gt 1 ] && [ "${sdir%/}" != "$sdir" ]; do sdir="${sdir%/}"; done
+    if [ -L "$sdir" ] || ! _safe_rm_dir "$sdir"; then
+        warn "$(bi "Каталог защиты задан странно (${SHIELD_DIR:-пусто}) — ничего не удаляю." "The protection directory looks wrong (${SHIELD_DIR:-empty}) — removing nothing.")"
+        return 1
+    fi
     _shield_lock_say || return 1
     # Последний час счёта — в статистику до снятия таблицы; сама статистика
     # остаётся (stats/), стирает её --shield stats reset.
     shield_stats_snap
-    shield_teardown || warn "$(bi "Таблицу ${SHIELD_TABLE} снять не вышло." "Could not remove the ${SHIELD_TABLE} table.")"
-    case "$SHIELD_DIR" in
-        /*/*) find "$SHIELD_DIR" -mindepth 1 -maxdepth 1 ! -name .lock ! -name stats -exec rm -rf {} + 2>/dev/null ;;
-    esac
-    printf 'removed\n' > "$SHIELD_DIR/declined" 2>/dev/null; chmod 600 "$SHIELD_DIR/declined" 2>/dev/null
+    if ! shield_teardown; then
+        warn "$(bi "Таблицу ${SHIELD_TABLE} снять не вышло." "Could not remove the ${SHIELD_TABLE} table.")"
+        _shield_unlock
+        return 1
+    fi
+    if [ ! -L "$sdir" ] && _safe_rm_dir "$sdir"; then
+        find -P "$sdir" -mindepth 1 -maxdepth 1 ! -name .lock ! -name stats -exec rm -rf -- {} + 2>/dev/null
+    fi
+    ( umask 077; printf 'removed\n' > "$sdir/declined" ) 2>/dev/null; chmod 600 "$sdir/declined" 2>/dev/null
     _shield_unlock
     ok "$(bi "Защита от сканеров удалена: таблица, таймер и списки сняты." "Scanner protection is removed: the table, the timer and the lists are gone.")"
     if [ -z "${_IK_NO_STATS_NOTE:-}" ] && _shield_has_stats; then
@@ -11195,7 +11897,7 @@ shield_list_add() {  # shield_list_add <exclude|block> <адрес/сеть>
     local kind="$1" v h out rc f n
     SHIELD_ADDED_HOST=""; SHIELD_DUP=""
     _shield_paths; f="$SHIELD_DIR/$kind"
-    shield_addrs > "$SHIELD_DIR/addrs" 2>/dev/null
+    ( umask 077; shield_addrs > "$SHIELD_DIR/addrs" ) 2>/dev/null; chmod 600 "$SHIELD_DIR/addrs" 2>/dev/null || true
     if [ "$kind" = block ]; then out=$(_shield_py addr block "$2" "$SHIELD_DIR/addrs" 2>/dev/null); rc=$?
     else out=$(_shield_py addr allow "$2" "$SHIELD_DIR/addrs" 2>/dev/null); rc=$?; fi
     case "$rc" in
@@ -11267,9 +11969,12 @@ shield_offer() {
     # Умолчание «Да» — решение владельца; поэтому Enter, нажатый заранее
     # (отсчёт сводки, вопрос о MTU), не должен стать ответом.
     [ -t 0 ] && ui_flush_input
+    CONFIRM_EOF=""; CONFIRM_BAD=""
     if ! confirm "$(bi "Включить защиту от сканеров?" "Turn on scanner protection?")" y; then
-        mkdir -p "$SHIELD_DIR" 2>/dev/null && chmod 700 "$SHIELD_DIR" 2>/dev/null
-        printf 'declined\n' > "$SHIELD_DIR/declined" 2>/dev/null; chmod 600 "$SHIELD_DIR/declined" 2>/dev/null
+        if [ -z "${CONFIRM_EOF:-}" ] && [ -z "${CONFIRM_BAD:-}" ]; then
+            mkdir -p "$SHIELD_DIR" 2>/dev/null && chmod 700 "$SHIELD_DIR" 2>/dev/null
+            ( umask 077; printf 'declined\n' > "$SHIELD_DIR/declined" ) 2>/dev/null; chmod 600 "$SHIELD_DIR/declined" 2>/dev/null
+        fi
         say "$(bi "Не включаю. Включить потом: меню → «Защита от сканеров» или goinstall --shield on" "Not turning it on. Later: menu → “Scanner protection” or goinstall --shield on")"
         return 0
     fi
@@ -11315,7 +12020,8 @@ shield_cli() {
         status) shield_status_print; return $? ;;
         check)  case "$b" in
                     --json) shift 2; shield_check_json "$@"; return $? ;;
-                    ''|-*) ;;
+                    '') ;;
+                    -*) usage; return 64 ;;
                     *) shift; shield_check_text "$@"; return $? ;;
                 esac
                 shield_installed || { say "$(bi "Защита от сканеров не стоит." "Scanner protection is not installed.")"; return 3; }
@@ -11337,6 +12043,7 @@ shield_cli() {
                     shift
                 done
                 shield_installed || { say "$(bi "Защита от сканеров не стоит." "Scanner protection is not installed.")"; return 3; }
+                osup_busy_refuse && return 1
                 _shield_lock_say || return 1
                 shield_update ${uf:+"$uf"}; rc=$?; _shield_unlock
                 return "$rc" ;;
@@ -11347,6 +12054,7 @@ shield_cli() {
                 shield_install; rc=$?; [ "$rc" -eq 0 ] || return 1; return 0 ;;
         off|remove)
                 shield_installed || { say "$(bi "Защита от сканеров не стоит." "Scanner protection is not installed.")"; return 3; }
+                osup_busy_refuse && return 1
                 if [ -z "$yes" ]; then
                     if [ ! -t 0 ]; then err "$(bi "Без терминала спросить некого: goinstall --shield ${a} --yes" "No terminal to ask: goinstall --shield ${a} --yes")"; return 64; fi
                     if [ "$a" = off ]; then confirm "$(bi "Выключить защиту от сканеров и ботов?" "Turn off the scanner and bot protection?")" n || { say "$(bi "Оставил как есть." "Left as is.")"; return 0; }
@@ -11477,11 +12185,13 @@ _shield_pause() { echo -ne "  $(bi "Нажмите Enter, чтобы верну�
 # обычном терминале): вопросы «1) Да / 2) Нет» и итог словами.
 shield_do_on() { osup_busy_refuse || shield_install; }
 shield_do_scan() {
+    osup_busy_refuse && return 1
     if [ "$(_shield_get "$SHIELD_DIR/settings" scan)" = 1 ]; then
         confirm "$(bi "Выключить защиту от сканеров и ботов? Порты сервера снова будут видны сетям из списка." "Turn off the scanner and bot protection? The server's ports become visible to the listed networks again.")" n && shield_toggle scan 0
     else shield_toggle scan 1; fi
 }
 shield_do_vk() {
+    osup_busy_refuse && return 1
     if [ "$(_shield_get "$SHIELD_DIR/settings" vk)" = 1 ]; then shield_toggle vk 0; return $?; fi
     # Пустой ВК — сразу отказ, без вопроса (его повторит и shield_toggle).
     _shield_vk_empty_refuse || return 1
@@ -11491,8 +12201,9 @@ shield_do_vk() {
     _shield_vk_say ask "${SHIELD_MASKITEM:-}"
     confirm "$(bi "Включить «ВК: не выпускать»?" "Turn on “VK: block outbound”?")" n && SHIELD_VKLISTED=1 shield_toggle vk 1
 }
-shield_do_update() { _shield_lock_say || return 1; shield_update; local rc=$?; _shield_unlock; return "$rc"; }
+shield_do_update() { osup_busy_refuse && return 1; _shield_lock_say || return 1; shield_update; local rc=$?; _shield_unlock; return "$rc"; }
 shield_do_remove() {
+    osup_busy_refuse && return 1
     confirm "$(bi "Удалить защиту от сканеров: правила, таймер, списки?" "Remove scanner protection: the rules, the timer, the lists?")" n && shield_remove
 }
 shield_menu() {
@@ -11523,6 +12234,7 @@ shield_menu() {
 shield_list_menu() {  # shield_list_menu <exclude|block>
     local kind="$1" a i l
     local -a rows=()
+    osup_busy_refuse && return 1
     _shield_paths
     while true; do
         rows=()
@@ -11605,8 +12317,8 @@ _osup_paths() {
     OSUP_UNITF="${GOINST_SYSTEMD_DIR:-$r/etc/systemd/system}/$OSUP_UNIT"
     OSUP_HOOK="${GOINST_OSUP_HOOK:-$r/etc/profile.d/goinstall-osupgrade.sh}"
 }
-_osup_now() { printf '%(%s)T' -1; }
-osup_log() { _osup_paths; mkdir -p "$OSUP_DIR" 2>/dev/null; printf '[%(%F %T)T] %s\n' -1 "$*" >> "$OSUP_LOG" 2>/dev/null; return 0; }
+_osup_now() { _ver_now; }
+osup_log() { _osup_paths; ( umask 077; mkdir -p "$OSUP_DIR" && chmod 700 "$OSUP_DIR"; printf '[%s] %s\n' "$(_fmt_epoch '%F %T' -1)" "$*" >> "$OSUP_LOG" ) 2>/dev/null; chmod 600 "$OSUP_LOG" 2>/dev/null; return 0; }
 
 # Состояние: OSU[ключ], заметки итога OSU_NOTES («имя|что|коротко|шаг|sev»,
 # как UD_PROB) и сделанное OSU_DID. Время шагов — «t:<метка>=начало конец»,
@@ -11630,12 +12342,14 @@ osup_load() {  # rc 1 — состояния нет
     for k in reboots attempt started finished seen kick; do
         case "${OSU[$k]:-}" in ''|*[!0-9]*) [ -n "${OSU[$k]:-}" ] && OSU[$k]=0 ;; esac
     done
-    for k in "${!OSU[@]}"; do
-        case "$k" in
-            n:*) case "${OSU[$k]}" in ''|*[!0-9]*) OSU[$k]=0 ;; esac ;;
-            t:*) [[ "${OSU[$k]}" =~ ^[0-9]+( [0-9]+)?$ ]] || unset "OSU[$k]" ;;
-        esac
-    done
+    if [ "${#OSU[@]}" -gt 0 ]; then
+        for k in "${!OSU[@]}"; do
+            case "$k" in
+                n:*) case "${OSU[$k]}" in ''|*[!0-9]*) OSU[$k]=0 ;; esac ;;
+                t:*) [[ "${OSU[$k]}" =~ ^[0-9]+( [0-9]+)?$ ]] || unset "OSU[$k]" ;;
+            esac
+        done
+    fi
     # «Идёт» без живого исполнителя — прервано: службу сняли вручную, enable
     # не прошёл, исполнитель упал. Иначе запреты висели бы вечно. Сам
     # исполнитель (OSUP_IN_RUNNER) видит состояние как есть.
@@ -11708,7 +12422,7 @@ osup_save() {
     tmp="$OSUP_STATE.tmp"
     {
         for k in status from to target started finished reboots attempt step msg seen kick; do printf '%s=%s\n' "$k" "${OSU[$k]:-}"; done
-        for k in "${!OSU[@]}"; do case "$k" in t:*|n:*) printf '%s=%s\n' "$k" "${OSU[$k]}" ;; esac; done
+        [ "${#OSU[@]}" -gt 0 ] && for k in "${!OSU[@]}"; do case "$k" in t:*|n:*) printf '%s=%s\n' "$k" "${OSU[$k]}" ;; esac; done
         for n in ${OSU_DID[@]+"${OSU_DID[@]}"}; do printf 'did=%s\n' "$n"; done
         for n in ${OSU_NOTES[@]+"${OSU_NOTES[@]}"}; do printf 'note=%s\n' "$n"; done
     } > "$tmp" 2>/dev/null && mv -f "$tmp" "$OSUP_STATE"
@@ -11843,11 +12557,11 @@ _osup_ufw_active() { local s; s=$(LC_ALL=C ufw status 2>/dev/null) || s=""; grep
 # ListenAddress с портом слушает свой порт, без порта (в том числе «::») —
 # порты Port; Port нет — 22. Нет ни sshd -T, ни файлов — пусто: нет и SSH.
 osup_ssh_cfg_ports() {
-    local r="${GOINST_FS_ROOT:-}" f t n any=0 out=""
+    local r="${GOINST_FS_ROOT:-}" f t n any=0 out="" norm="" p
     local -a P=() L=()
     if t=$(sshd -T 2>/dev/null) && [ -n "$t" ]; then
-        out=$(sed -n -E 's/^listenaddress[[:space:]]+.*:([0-9]+)([[:space:]].*)?$/\1/p' <<<"$t")
-        [ -n "$out" ] || out=$(sed -n -E 's/^port[[:space:]]+([0-9]+)[[:space:]]*$/\1/p' <<<"$t")
+        out=$(sed -n -E 's/^listenaddress[[:space:]]+.*:([0-9]{1,5})([[:space:]].*)?$/\1/p' <<<"$t")
+        [ -n "$out" ] || out=$(sed -n -E 's/^port[[:space:]]+([0-9]{1,5})[[:space:]]*$/\1/p' <<<"$t")
     fi
     if [ -z "$out" ]; then
         n=0
@@ -11855,21 +12569,28 @@ osup_ssh_cfg_ports() {
             [ -r "$f" ] || continue
             any=1
             # shellcheck disable=SC2207
-            P+=($(sed -n -E 's/^[[:space:]]*[Pp]ort[[:space:]]*[=[:space:]][[:space:]]*([0-9]+).*/\1/p' "$f"))
+            P+=($(sed -n -E 's/^[[:space:]]*[Pp][Oo][Rr][Tt][[:space:]]*[=[:space:]][[:space:]]*([0-9]{1,5})([[:space:]]|#|$).*/\1/p' "$f"))
             # ListenAddress host:port и [v6]:port (Д3).
             # shellcheck disable=SC2207
-            L+=($(sed -n -E -e 's/^[[:space:]]*[Ll]isten[Aa]ddress[[:space:]]*[=[:space:]][[:space:]]*\[[^]]*\]:([0-9]+).*/\1/p' \
-                            -e 's/^[[:space:]]*[Ll]isten[Aa]ddress[[:space:]]*[=[:space:]][[:space:]]*[^:[:space:]]+:([0-9]+)([[:space:]].*)?$/\1/p' "$f"))
-            t=$(grep -c -E '^[[:space:]]*[Ll]isten[Aa]ddress[[:space:]]*[=[:space:]]' "$f" 2>/dev/null) || t=0
+            L+=($(sed -n -E -e 's/^[[:space:]]*[Ll][Ii][Ss][Tt][Ee][Nn][Aa][Dd][Dd][Rr][Ee][Ss][Ss][[:space:]]*[=[:space:]][[:space:]]*\[[^]]*\]:([0-9]{1,5})([[:space:]]|#|$).*/\1/p' \
+                            -e 's/^[[:space:]]*[Ll][Ii][Ss][Tt][Ee][Nn][Aa][Dd][Dd][Rr][Ee][Ss][Ss][[:space:]]*[=[:space:]][[:space:]]*[^:[:space:]]+:([0-9]{1,5})([[:space:]]|#|$).*/\1/p' "$f"))
+            t=$(grep -c -E '^[[:space:]]*[Ll][Ii][Ss][Tt][Ee][Nn][Aa][Dd][Dd][Rr][Ee][Ss][Ss][[:space:]]*[=[:space:]]' "$f" 2>/dev/null) || t=0
             n=$(( n + ${t:-0} ))
         done
         [ "$any" = 1 ] || return 0
         [ "${#P[@]}" -gt 0 ] || P=(22)
         # Адреса без порта (или ListenAddress нет вовсе) слушают порты Port.
-        if [ "$n" -eq 0 ] || [ "$n" -gt "${#L[@]}" ]; then out="${P[*]} ${L[*]}"; else out="${L[*]}"; fi
+        if [ "$n" -eq 0 ] || [ "$n" -gt "${#L[@]}" ]; then out="${P[*]} ${L[*]:-}"; else out="${L[*]:-}"; fi
     fi
-    # shellcheck disable=SC2086
-    out=$(printf '%s\n' $out | sort -un | tr '\n' ' ')
+    for p in $out; do
+        case "$p" in ''|*[!0-9]*) continue ;; esac
+        [ "${#p}" -le 5 ] || continue
+        p=$(( 10#$p ))
+        [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || continue
+        norm+="$p"$'\n'
+    done
+    out=""
+    [ -n "$norm" ] && out=$(printf '%s' "$norm" | sort -un | tr '\n' ' ')
     printf '%s' "$out"
 }
 # Слушатель sshd — сам демон, а не процесс сессии: родитель 1 (0 — sshd
@@ -11900,7 +12621,7 @@ osup_ssh_ports() {
     local acc p a po pr pi out=" " all=" " dm=0
     [ "${1:-}" = --daemon ] && { dm=1; shift; }
     if [ "$#" -gt 0 ]; then acc=" $1 "; else acc=" $(osup_ssh_cfg_ports) "; fi
-    _SCAN_STAMP=""; scan_listeners
+    [ "${GOINST_SCAN_CACHE:-0}" = 1 ] || _SCAN_STAMP=""; scan_listeners
     while IFS='|' read -r p a po pr pi; do
         [ "$p" = tcp ] || continue
         case "$pr" in
@@ -11934,7 +12655,7 @@ osup_comp_installed() {
         spec=$(comp_spec "$id"); pats+=" ${spec%%|*}"; spec="${spec#*|}"; pats+=" ${spec%%|*}"
     done
     set -f
-    for p in "${names[@]}"; do
+    for p in ${names[@]+"${names[@]}"}; do
         for pat in $pats; do
             case "$pat" in *@py*) continue ;; esac
             # shellcheck disable=SC2053
@@ -11943,7 +12664,7 @@ osup_comp_installed() {
     done
     set +f
 }
-_osup_has_pkg() { grep -qx "$1" <<<"$OSUP_PKGS"; }
+_osup_has_pkg() { grep -qxF -- "$1" <<<"$OSUP_PKGS"; }
 _osup_pkgs_now() { OSUP_PKGS=$(_comp_dpkg | awk -F'|' '$1 != "" && substr($4,2,1) ~ /[iUFWt]/ {sub(/:.*/, "", $1); print $1}'); }
 # Службы, которые сверяются до и после.
 osup_units_watch() {
@@ -11956,7 +12677,7 @@ osup_units_watch() {
     printf '%s' "$out"
 }
 _osup_docker_names() { command -v docker >/dev/null 2>&1 || return 0; _comp_t 10 docker ps --format '{{.Names}}' 2>/dev/null; }
-_osup_prompt() { sed -n -E 's/^[[:space:]]*Prompt[[:space:]]*=[[:space:]]*([a-z]+).*/\1/p' "$OSUP_RU" 2>/dev/null | head -1; }
+_osup_prompt() { sed -n -E '/^[[:space:]]*Prompt[[:space:]]*=[[:space:]]*[a-z]+/{s/^[[:space:]]*Prompt[[:space:]]*=[[:space:]]*([a-z]+).*/\1/p;q;}' "$OSUP_RU" 2>/dev/null; }
 _osup_set_prompt() {  # _osup_set_prompt <значение>; без sed -i: на macOS он другой
     local tmp="$OSUP_RU.goinst"
     [ -f "$OSUP_RU" ] || return 0
@@ -12126,8 +12847,8 @@ osup_start() {
     # Копия скрипта для службы — ТОЙ ЖЕ версии, что запущена: старая не знает
     # --os-upgrade-run, и служба падала бы на каждой загрузке. Из bash <(curl …)
     # $0 — не файл, тогда goinstall, но только этой же версии.
-    if [ -f "$GOINST_SELF_PATH" ] && grep -qx "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_SELF_PATH" 2>/dev/null; then src="$GOINST_SELF_PATH"
-    elif [ -f "$GOINST_BIN" ] && grep -qx "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then src="$GOINST_BIN"; fi
+    if [ -f "$GOINST_SELF_PATH" ] && grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_SELF_PATH" 2>/dev/null; then src="$GOINST_SELF_PATH"
+    elif [ -f "$GOINST_BIN" ] && grep -qxF -- "GOINST_VERSION=\"${GOINST_VERSION}\"" "$GOINST_BIN" 2>/dev/null; then src="$GOINST_BIN"; fi
     if [ -z "$src" ]; then OSUP_ERR=$(bi "сначала обновите команду goinstall (запустите goinstall) — для службы нужен скрипт версии ${GOINST_VERSION}" "update the goinstall command first (run goinstall) — the unit needs the ${GOINST_VERSION} script"); return 1; fi
     mkdir -p "$OSUP_DIR" 2>/dev/null && chmod 700 "$OSUP_DIR" 2>/dev/null || { OSUP_ERR=$(bi "не создать ${OSUP_DIR}" "cannot create ${OSUP_DIR}"); return 1; }
     if [ "$retry" = 0 ] || [ ! -d "$OSUP_BEFORE" ]; then rm -rf "$OSUP_BEFORE"; osup_before || { OSUP_ERR=$(bi "не записать снимок «до»" "cannot write the “before” snapshot"); return 1; }; fi
@@ -12135,14 +12856,16 @@ osup_start() {
         # Повтор: сделанные шаги остаются, оборванный пойдёт заново. Начатый
         # прыжок, после которого выпуск уже вырос, остаётся начатым: его
         # пакеты исполнитель доведёт до отметки (обрыв после base-files).
-        for k in "${!OSU[@]}"; do
-            case "$k" in
-                t:rel-*) [[ "${OSU[$k]}" == *" "* ]] && continue
-                         [ "$(_osup_vnum "$OS_VER")" -gt "$(_osup_vnum "${k#t:rel-}")" ] || unset "OSU[$k]" ;;
-                t:*) [[ "${OSU[$k]}" == *" "* ]] || unset "OSU[$k]" ;;
-                n:*) unset "OSU[$k]" ;;
-            esac
-        done
+        if [ "${#OSU[@]}" -gt 0 ]; then
+            for k in "${!OSU[@]}"; do
+                case "$k" in
+                    t:rel-*) [[ "${OSU[$k]}" == *" "* ]] && continue
+                             [ "$(_osup_vnum "$OS_VER")" -gt "$(_osup_vnum "${k#t:rel-}")" ] || unset "OSU[$k]" ;;
+                    t:*) [[ "${OSU[$k]}" == *" "* ]] || unset "OSU[$k]" ;;
+                    n:*) unset "OSU[$k]" ;;
+                esac
+            done
+        fi
         osup_set status running; osup_set attempt "$a"; osup_set reboots 0; osup_set msg ""; osup_set finished ""; osup_set step ""; osup_set seen 0
         OSU_NOTES=(); OSU_DID=()
         osup_log "=== повтор, попытка ${a}"
@@ -12287,20 +13010,52 @@ osup_dru() {  # osup_dru <выпуск, с которого прыжок>
 # --os-upgrade-run при работающей службе). flock есть в util-linux; без него —
 # по живому run.pid.
 osup_run() {
-    local rc fd p
+    local rc=0 fd="" locked=0 p child="" sig="" ot_t ot_i ot_h had_m=0
     _osup_paths
     OSUP_IN_RUNNER=1
-    mkdir -p "$OSUP_DIR" 2>/dev/null
+    ( umask 077; mkdir -p "$OSUP_DIR" ) 2>/dev/null; chmod 700 "$OSUP_DIR" 2>/dev/null || true
     if command -v flock >/dev/null 2>&1; then
-        if { exec {fd}>>"$OSUP_DIR/run.lock"; } 2>/dev/null && ! flock -n "$fd"; then
-            osup_log "исполнитель уже работает — второй не запускаю"; return 0
+        if { exec {fd}>>"$OSUP_DIR/run.lock"; } 2>/dev/null; then
+            chmod 600 "$OSUP_DIR/run.lock" 2>/dev/null || true
+            if ! flock -n "$fd"; then
+                exec {fd}>&-
+                osup_log "исполнитель уже работает — второй не запускаю"; return 0
+            fi
+            locked=1
         fi
     elif p=$(osup_runner_pid) && [ "$p" != "$$" ]; then
         osup_log "исполнитель уже работает (pid ${p}) — второй не запускаю"; return 0
     fi
-    printf '%s\n' "$$" > "$OSUP_DIR/run.pid" 2>/dev/null
-    _osup_run; rc=$?
+    ( umask 077; printf '%s\n' "$$" > "$OSUP_DIR/run.pid" ) 2>/dev/null
+    ot_t=$(trap -p TERM); ot_i=$(trap -p INT); ot_h=$(trap -p HUP)
+    [[ $- == *m* ]] && had_m=1
+    set -m
+    if [ "$locked" = 1 ]; then
+        ( exec {fd}>&-; _osup_run ) &
+    else
+        ( _osup_run ) &
+    fi
+    child=$!
+    [ "$had_m" = 1 ] || set +m
+    trap 'sig=143; kill -TERM -- "-$child" 2>/dev/null || true' TERM
+    trap 'sig=130; kill -TERM -- "-$child" 2>/dev/null || true' INT
+    trap 'sig=129; kill -TERM -- "-$child" 2>/dev/null || true' HUP
+    while :; do
+        rc=0
+        wait "$child" || rc=$?
+        if [ -n "$sig" ]; then
+            kill -0 -- "-$child" 2>/dev/null || break
+            sleep 0.05
+        else
+            kill -0 "$child" 2>/dev/null || break
+        fi
+    done
+    if [ -n "$ot_t" ]; then eval "$ot_t"; else trap - TERM; fi
+    if [ -n "$ot_i" ]; then eval "$ot_i"; else trap - INT; fi
+    if [ -n "$ot_h" ]; then eval "$ot_h"; else trap - HUP; fi
     rm -f "$OSUP_DIR/run.pid" 2>/dev/null
+    [ "$locked" = 1 ] && exec {fd}>&-
+    [ -n "$sig" ] && return "$sig"
     return "$rc"
 }
 _osup_run() {
@@ -12545,15 +13300,23 @@ osup_fix_lists() {
         fi
         txt=$(sed -E 's/(^|[[:space:]])(focal|jammy)([-[:space:]]|$)/\1noble\3/g' "$f" 2>/dev/null) || txt=""
         okk=1
+        local active=0 kind="" rest="" url_rx='^https?://[][A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' suite_rx='^[A-Za-z0-9._/-]+$'
         while IFS= read -r line; do
-            case "$line" in deb\ *|deb-src\ *) ;; *) continue ;; esac
-            line="${line#* }"; line=$(sed -E 's/^\[[^]]*\][[:space:]]*//' <<<"$line")
-            url="${line%% *}"; line="${line#* }"; suite="${line%% *}"
-            [ -n "$url" ] && [ -n "$suite" ] || continue
-            _comp_t 20 curl -sfI -o /dev/null --max-time 20 "${url%/}/dists/${suite}/InRelease" 2>/dev/null \
-                || _comp_t 20 curl -sfI -o /dev/null --max-time 20 "${url%/}/dists/${suite}/Release" 2>/dev/null \
+            kind=""; rest=""
+            read -r kind rest <<<"$line" || continue
+            case "$kind" in deb|deb-src) ;; *) continue ;; esac
+            while [[ "$rest" =~ ^\[[^]]*\][[:space:]]*(.*)$ ]]; do rest="${BASH_REMATCH[1]}"; done
+            url=""; suite=""
+            read -r url suite _ <<<"$rest" || true
+            if [ -z "$url" ] || [ -z "$suite" ] || ! [[ "$url" =~ $url_rx ]] || ! [[ "$suite" =~ $suite_rx ]] || [[ "/$suite/" == *"/../"* ]] || [[ "/$suite/" == *"/./"* ]]; then
+                okk=0; osup_log "источник ${short}: не разобрать строку ${kind}"; continue
+            fi
+            active=$(( active + 1 ))
+            _comp_t 20 curl -sfIL -o /dev/null --max-time 20 --proto =https,http --proto-redir =https,http -- "${url%/}/dists/${suite}/InRelease" 2>/dev/null \
+                || _comp_t 20 curl -sfIL -o /dev/null --max-time 20 --proto =https,http --proto-redir =https,http -- "${url%/}/dists/${suite}/Release" 2>/dev/null \
                 || { okk=0; osup_log "источник ${short}: нет ${suite} в ${url}"; }
         done <<<"$txt"
+        [ "$active" -gt 0 ] || okk=0
         if [ "$okk" = 1 ] && [ -n "$txt" ] && printf '%s\n' "$txt" > "$a" 2>/dev/null; then
             chmod 644 "$a" 2>/dev/null; rm -f "$f"
             osup_did "$(bi "источник apt ${short} снова включён — на noble" "apt source ${short} is enabled again — on noble")"; osup_log "источник ${short} включён на noble"
@@ -12726,7 +13489,7 @@ osup_dismiss() {
     local t
     osup_load || return 0
     [ "${OSU[status]:-}" = failed ] || return 1
-    t=$(printf '%(%Y%m%d-%H%M%S)T' -1)
+    _fmt_epoch_v t '%Y%m%d-%H%M%S' -1
     mv -f "$OSUP_STATE" "$OSUP_DIR/state.failed-$t" 2>/dev/null || return 1
     rm -f "$OSUP_HOOK" 2>/dev/null
     osup_cleanup
@@ -12776,17 +13539,19 @@ osup_stall() {
     OSUP_STALLTX=""
     osup_progress
     now=$(_osup_now)
-    [ $(( now - OSUP_CURT )) -ge "${GOINST_OSUP_STALL_STEP:-3600}" ] || return 1
+    [ $(( now - 10#${OSUP_CURT:-0} )) -ge "${GOINST_OSUP_STALL_STEP:-3600}" ] || return 1
     m=0
     for lf in "$OSUP_LOG" "$main"; do
         t=$(_osup_mtime "$lf") || t=""
         case "$t" in ''|*[!0-9]*) continue ;; esac
+        [ "${#t}" -le 12 ] || continue
+        t=$(( 10#$t ))
         [ "$t" -gt "$m" ] && m=$t
     done
     [ "$m" -gt 0 ] || return 1
-    [ $(( now - m )) -ge "${GOINST_OSUP_STALL_LOG:-1200}" ] || return 1
+    [ $(( now - 10#$m )) -ge "${GOINST_OSUP_STALL_LOG:-1200}" ] || return 1
     case "$OSUP_CUR" in rel-*) f="/var/log/dist-upgrade/main.log" ;; *) f="$OSUP_LOG" ;; esac
-    OSUP_STALLTX=$(bi "журнал не растёт $(( (now - m) / 60 )) мин — возможно, зависло: ${f}" "the log has not grown for $(( (now - m) / 60 )) min — it may be stuck: ${f}")
+    OSUP_STALLTX=$(bi "журнал не растёт $(( (now - 10#$m) / 60 )) мин — возможно, зависло: ${f}" "the log has not grown for $(( (now - 10#$m) / 60 )) min — it may be stuck: ${f}")
     return 0
 }
 
@@ -12963,6 +13728,7 @@ UI_COLOR="true"; UI_BG="dark"; UI_ASCII=0
 UI_C=80; UI_R=24; UI_COLS=80; UI_LINES=24
 UI_BODY=(); UI_INFO=""; UI_KEYS=""
 UI_GRADN=0
+declare -A UI_SGR=() UI_SGRSEL=() UI_ASC=() UI_MVBAD=() UI_MVNOTES=()
 
 # Токены «Аркады»: снято с design/handoff/spec/tokens.json.
 # имя|тёмный|светлый|256 тёмный|256 светлый|ANSI-16|без цвета|жирный|текст выделения на тёмном
@@ -12993,25 +13759,29 @@ out|#9fe3ff|#4a97c9|153|68|96|-|0|-'
 # статуса своя буква (✓ v, ✚ +, ◆ ~).
 # Полосы и сетка статистики защиты — design/shield/handoff-stats/.../spec/ascii-fallback-shield.json;
 # «×» (всплеск) и «№» (топ) там не названы, а в экранах есть — x и #.
-_UI_ASC='─ - ━ - │ | ┌ + ┐ + └ + ┘ + ├ + ┤ + ┬ + ┴ + ┼ + ╭ + ╮ + ╰ + ╯ + ═ = ║ | ╔ + ╗ + ╚ + ╝ + █ # ▓ # ▒ = ░ . ▀ " ▄ _ ▌ [ ▐ ] ▏ = ▎ = ▍ = ▋ = ▊ = ▉ = ▕ ] ● * ○ o ▲ ^ ▼ V ▸ > ◆ ~ ✓ v ✗ x ✚ + · . → > ← < ↑ ^ ↓ v … . — - « " » " – - ⠋ | ⠙ / ⠹ - ⠸ \ ⠼ | ⠴ / ⠦ - ⠧ \ ⠇ | ⠏ / ▁ _ ▂ _ ▃ - ▅ = ▇ # ┊ : × x № #'
+_UI_ASC='─ - ━ - │ | ┌ + ┐ + └ + ┘ + ├ + ┤ + ┬ + ┴ + ┼ + ╭ + ╮ + ╰ + ╯ + ═ = ║ | ╔ + ╗ + ╚ + ╝ + █ # ▓ # ▒ = ░ . ▀ " ▄ _ ▌ [ ▐ ] ▏ = ▎ = ▍ = ▋ = ▊ = ▉ = ▕ ] ● * ○ o ▲ ^ ▼ V ▸ > ◆ ~ ✓ v ✗ x ✚ + · . → > ← < ↑ ^ ↓ v … . — - « " » " “ " ” " – - ⠋ | ⠙ / ⠹ - ⠸ \ ⠼ | ⠴ / ⠦ - ⠧ \ ⠇ | ⠏ / ▁ _ ▂ _ ▃ - ▅ = ▇ # ┊ : × x № #'
 
 # Локаль сессии не установлена (SSH принёс ru_RU.UTF-8, а на сервере её
 # нет) — bash считает байты вместо символов, и кириллица рвёт рамки.
 # C.UTF-8 есть на любой современной Ubuntu и Debian; нет и её — ASCII.
 ui_locale_fix() {
     local cm la
-    if [ -n "${GOINST_ASCII:-}" ]; then UI_ASCII=1; return 0; fi
     cm=$(locale charmap 2>/dev/null) || cm=""
-    case "$cm" in UTF-8|utf8|UTF8) UI_ASCII=0; return 0 ;; esac
-    # Список — в переменную, не в `| grep -q`: под pipefail grep закрывает
-    # канал на первом совпадении, locale -a ловит SIGPIPE, и «C.UTF-8 нет»
-    # выходило там, где она есть (на macOS — каждый раз).
-    la=$(locale -a 2>/dev/null) || la=""
-    if grep -qiE '^c\.utf-?8$' <<<"$la"; then
-        export LC_ALL=C.UTF-8
-        UI_ASCII=0; return 0
-    fi
-    UI_ASCII=1
+    case "$cm" in
+        UTF-8|utf8|UTF8) UI_ASCII=0 ;;
+        *)
+            # Список — в переменную, не в `| grep -q`: под pipefail grep закрывает
+            # канал на первом совпадении, locale -a ловит SIGPIPE, и «C.UTF-8 нет»
+            # выходило там, где она есть (на macOS — каждый раз).
+            la=$(locale -a 2>/dev/null) || la=""
+            if grep -qiE '^c\.utf-?8$' <<<"$la"; then
+                export LC_ALL=C.UTF-8
+                UI_ASCII=0
+            else
+                UI_ASCII=1
+            fi ;;
+    esac
+    [ -n "${GOINST_ASCII:-}" ] && UI_ASCII=1
     return 0
 }
 
@@ -13065,11 +13835,14 @@ ui_size() {
     c="${GOINST_UI_COLS:-$(tput cols 2>/dev/null)}"; l="${GOINST_UI_LINES:-$(tput lines 2>/dev/null)}"
     case "$c" in ''|*[!0-9]*) c=80 ;; esac
     case "$l" in ''|*[!0-9]*) l=24 ;; esac
-    UI_COLS="$c"; UI_LINES="$l"; UI_PADL=0; UI_PADT=0
-    if [ "$c" -lt 46 ] || [ "$l" -lt 24 ]; then UI_C=40; UI_R=16
+    UI_COLS="$c"; UI_LINES="$l"; UI_PADL=0; UI_PADT=0; UI_SMALL=0
+    if [ "$c" -lt 46 ] || [ "$l" -lt 24 ]; then
+        UI_SMALL=1
+        UI_C=$(( c < 40 ? c : 40 )); [ "$UI_C" -lt 1 ] && UI_C=1
+        UI_R=$(( l < 16 ? l : 16 )); [ "$UI_R" -lt 1 ] && UI_R=1
     elif [ "$c" -lt 80 ]; then UI_C=46; UI_R=24
     else UI_C=80; UI_R=24; fi
-    [ "$UI_C" = 80 ] || return 0
+    [ "$UI_SMALL" = 0 ] && [ "$UI_C" = 80 ] || return 0
     m=$(ui_size_mode)
     if [ "$m" = full ]; then
         UI_C=$(( c > 160 ? 160 : c ))
@@ -13098,7 +13871,7 @@ _ui_to256() {
 
 # Последовательности цвета для каждого токена в текущем режиме и фоне.
 ui_tokens() {
-    declare -gA UI_SGR=() UI_SGRSEL=()
+    UI_SGR=(); UI_SGRSEL=()
     UI_GRAD=(); UI_GRADN=0
     local name td tl nd nl a16 nc bold selfg fg n256 rgb code codes sel_bg="" sel_fg="" sel256 hexs a b c r g bb n
     local line
@@ -13149,17 +13922,18 @@ ui_tokens() {
             ar=$((16#${ha:1:2})); ag=$((16#${ha:3:2})); ab=$((16#${ha:5:2}))
             br=$((16#${hb:1:2})); bg2=$((16#${hb:3:2})); bb2=$((16#${hb:5:2}))
             den=$(( UI_C - 1 )); [ "$den" -lt 1 ] && den=1
+            local dr=$(( br - ar )) dg=$(( bg2 - ag )) db=$(( bb2 - ab ))
             for ((i = 0; i < UI_C; i++)); do
-                r=$(( ar + ( (br - ar) * i * 2 + den ) / (2 * den) ))
-                g=$(( ag + ( (bg2 - ag) * i * 2 + den ) / (2 * den) ))
-                bb=$(( ab + ( (bb2 - ab) * i * 2 + den ) / (2 * den) ))
+                r=$(( ar + ( dr >= 0 ? dr * i * 2 + den : dr * i * 2 - den ) / (2 * den) ))
+                g=$(( ag + ( dg >= 0 ? dg * i * 2 + den : dg * i * 2 - den ) / (2 * den) ))
+                bb=$(( ab + ( db >= 0 ? db * i * 2 + den : db * i * 2 - den ) / (2 * den) ))
                 if [ "$UI_COLOR" = true ]; then UI_GRAD[$i]=$'\033[0;'"38;2;$r;$g;${bb}m"
                 else _ui_to256 n "$r" "$g" "$bb"; UI_GRAD[$i]=$'\033[0;'"38;5;${n}m"; fi
             done
             UI_GRADN="$UI_C"
         done <<<"$_UI_TOKENS"
     fi
-    declare -gA UI_ASC=()
+    UI_ASC=()
     local k v
     set -f
     # shellcheck disable=SC2086
@@ -13172,30 +13946,45 @@ ui_tokens() {
 # ── сегменты ───────────────────────────────────────────────────────────
 # ui_len <сегменты> → UI_N — длина строки в клетках.
 ui_len() {
-    local s="$1" t n=0
+    local s="$1" t n=0 _u='─' bm=0
+    [ "${#_u}" -eq 1 ] || bm=1
     while [ -n "$s" ]; do
         t="${s%%"${UI_RS}"*}"; s="${s#*"${UI_RS}"}"
-        t="${t#*"${UI_US}"}"; n=$(( n + ${#t} ))
+        t="${t#*"${UI_US}"}"
+        [ "$bm" = 1 ] && t="${t//[$'\x80'-$'\xbf']/}"
+        n=$(( n + ${#t} ))
     done
     UI_N=$n
 }
 # ui_padr <текст> <ширина> → UI_P: дополнить пробелами или обрезать с «…».
 ui_padr() {
-    local s="$1" n="$2"
-    if [ "${#s}" -gt "$n" ]; then UI_P="${s:0:$(( n - 1 ))}…"
-    else printf -v UI_P '%s%*s' "$s" "$(( n - ${#s} ))" ''; fi
+    local s="$1" n="$2" l _u='─' _c
+    if [ "${#_u}" -eq 1 ]; then l=${#s}
+    else _c="${s//[$'\x80'-$'\xbf']/}"; l=${#_c}; fi
+    if [ "$l" -gt "$n" ]; then
+        if [ "$n" -le 0 ]; then UI_P=""
+        elif [ "$n" -eq 1 ]; then UI_P="…"
+        elif [ "${#_u}" -eq 1 ]; then UI_P="${s:0:$(( n - 1 ))}…"
+        else _str_cut_v UI_P "$s" "$(( n - 1 ))"; UI_P+="…"; fi
+    else printf -v UI_P '%s%*s' "$s" "$(( n - l ))" ''; fi
 }
 # ui_rep <символ> <сколько> → UI_P
 ui_rep() { local i s=""; for ((i = 0; i < $2; i++)); do s+="$1"; done; UI_P="$s"; }
 # ui_fit <сегменты> <ширина> → UI_FIT и UI_FITN: не шире W, хвост — «…».
 ui_fit() {
-    local s="$1" w="$2" seg tok txt used=0 out="" l
+    local s="$1" w="$2" seg tok txt used=0 out="" l rem _u='─' bm=0 _c
+    [ "${#_u}" -eq 1 ] || bm=1
     while [ -n "$s" ]; do
         [ "$used" -ge "$w" ] && break
         seg="${s%%"${UI_RS}"*}"; s="${s#*"${UI_RS}"}"
         tok="${seg%%"${UI_US}"*}"; txt="${seg#*"${UI_US}"}"
-        l=${#txt}
-        if [ $(( used + l )) -gt "$w" ]; then txt="${txt:0:$(( w - used - 1 ))}…"; l=${#txt}; fi
+        if [ "$bm" = 1 ]; then _c="${txt//[$'\x80'-$'\xbf']/}"; l=${#_c}; else l=${#txt}; fi
+        if [ $(( used + l )) -gt "$w" ]; then
+            rem=$(( w - used ))
+            if [ "$rem" -le 1 ]; then txt="…"; l=1
+            elif [ "$bm" = 1 ]; then _str_cut_v txt "$txt" "$(( rem - 1 ))"; txt+="…"; l=$rem
+            else txt="${txt:0:$(( rem - 1 ))}…"; l=$rem; fi
+        fi
         out+="$tok${UI_US}$txt${UI_RS}"; used=$(( used + l ))
     done
     UI_FIT="$out"; UI_FITN="$used"
@@ -13211,14 +14000,23 @@ ui_sel() {
     done
     UI_P="$out"
 }
-# ui_wrap <текст> <ширина> → массив UI_WRAP: перенос по словам.
+# ui_wrap <текст> <ширина> → массив UI_WRAP: перенос по словам (без глоббинга).
 ui_wrap() {
-    local text="$1" w="$2" word line=""
+    local text="$1" w="$2" word line="" _u='─' bm=0 ll wl _c
+    local -a _w=()
+    [ "${#_u}" -eq 1 ] || bm=1
     UI_WRAP=()
-    for word in $text; do
+    IFS=$' \t\n' read -r -d '' -a _w <<<"$text" || true
+    for word in ${_w[@]+"${_w[@]}"}; do
         if [ -z "$line" ]; then line="$word"
-        elif [ $(( ${#line} + 1 + ${#word} )) -le "$w" ]; then line+=" $word"
-        else UI_WRAP+=("$line"); line="$word"; fi
+        else
+            if [ "$bm" = 1 ]; then
+                _c="${line//[$'\x80'-$'\xbf']/}"; ll=${#_c}
+                _c="${word//[$'\x80'-$'\xbf']/}"; wl=${#_c}
+            else ll=${#line}; wl=${#word}; fi
+            if [ $(( ll + 1 + wl )) -le "$w" ]; then line+=" $word"
+            else UI_WRAP+=("$line"); line="$word"; fi
+        fi
     done
     [ -n "$line" ] && UI_WRAP+=("$line")
     return 0
@@ -13294,7 +14092,14 @@ ui_keys() {
 }
 ui_keys_fit() {
     local lv
-    for lv in 0 1 2 3; do ui_keys "$lv" "$@"; ui_len "$UI_P"; [ "$UI_N" -le "$UI_C" ] && break; done
+    local -a items=("$@")
+    # Подсказка про размер — только там, где выбирать есть из чего; через
+    # ui_keys_fit, чтобы в режиме center/compact (80×24) не резалась в «…».
+    if [ "${UI_COLS:-80}" -gt 80 ] && [ "${UI_LINES:-24}" -ge 24 ]; then
+        ut "размер" "size"
+        items+=("F2|${UI_TX}|${UI_TX}")
+    fi
+    for lv in 0 1 2 3; do ui_keys "$lv" ${items[@]+"${items[@]}"}; ui_len "$UI_P"; [ "$UI_N" -le "$UI_C" ] && break; done
     UI_KEYS="$UI_P"
 }
 
@@ -13318,15 +14123,7 @@ ui_compose() {
         UI_ROWS+=("$row")
     done
     [ -n "$UI_INFO" ] && { ui_fit "$UI_INFO" "$UI_C"; UI_ROWS+=("$UI_FIT"); }
-    if [ -n "$UI_KEYS" ]; then
-        local keys="$UI_KEYS" f2
-        # Подсказка про размер — только там, где выбирать есть из чего.
-        if [ "${UI_COLS:-80}" -gt 80 ] && [ "${UI_LINES:-24}" -ge 24 ]; then
-            ut "размер" "size"; f2="$UI_TX"
-            keys+="muted${UI_US} · ${UI_RS}key${UI_US}F2${UI_RS}muted${UI_US} ${f2}${UI_RS}"
-        fi
-        ui_fit "$keys" "$UI_C"; UI_ROWS+=("$UI_FIT")
-    fi
+    [ -n "$UI_KEYS" ] && { ui_fit "$UI_KEYS" "$UI_C"; UI_ROWS+=("$UI_FIT"); }
     return 0
 }
 # ui_selrow <сегменты> — выделенная строка тела (заливка до края экрана).
@@ -13335,7 +14132,9 @@ ui_selrow() { UI_BODY+=($'\x1d'"$1"); }
 # ui_ascii <текст> → UI_P: замены по таблице, каждая в одну клетку.
 ui_ascii() {
     local s="$1" k
-    for k in "${!UI_ASC[@]}"; do [[ "$s" == *"$k"* ]] && s="${s//"$k"/"${UI_ASC[$k]}"}"; done
+    if [[ "$s" == *[![:ascii:]]* ]]; then
+        for k in "${!UI_ASC[@]}"; do [[ "$s" == *"$k"* ]] && s="${s//"$k"/"${UI_ASC[$k]}"}"; done
+    fi
     UI_P="$s"
 }
 
@@ -13343,32 +14142,35 @@ ui_ascii() {
 # гасит хвост, в конце — остаток экрана. Последняя строка без перевода:
 # иначе на окне ровно в 24 строки экран прокрутится.
 ui_emit() {
-    local out=$'\033[H' row seg tok txt sel s col k i=0 n="${#UI_ROWS[@]}" pad="" t
+    local out=$'\033[H' row seg tok txt sel s col k i=0 n="${#UI_ROWS[@]}" pad="" t _u='─' bm=0 _c
+    [ "${#_u}" -eq 1 ] || bm=1
     # Отступы до холста — по выбранному размеру (ui_size): по центру окна.
     for ((t = 0; t < ${UI_PADT:-0}; t++)); do out+=$'\033[K\n'; done
     [ "${UI_PADL:-0}" -gt 0 ] && printf -v pad '%*s' "$UI_PADL" ''
-    for row in "${UI_ROWS[@]}"; do
+    for row in ${UI_ROWS[@]+"${UI_ROWS[@]}"}; do
         out+="$pad"
         col=0
         while [ -n "$row" ]; do
             seg="${row%%"${UI_RS}"*}"; row="${row#*"${UI_RS}"}"
             tok="${seg%%"${UI_US}"*}"; txt="${seg#*"${UI_US}"}"
             [ -n "$txt" ] || continue
-            [ "$UI_ASCII" = 1 ] && { ui_ascii "$txt"; txt="$UI_P"; }
             sel=0; case "$tok" in *+sel) sel=1; tok="${tok%+sel}" ;; esac
             if [ "$tok" = grad ] && [ "$UI_GRADN" -gt 0 ]; then
+                [ "$bm" = 1 ] && [ "$UI_ASCII" = 1 ] && { ui_ascii "$txt"; txt="$UI_P"; }
                 for ((k = 0; k < ${#txt}; k++)); do out+="${UI_GRAD[$(( col + k < UI_GRADN ? col + k : UI_GRADN - 1 ))]}${txt:k:1}"; done
             else
                 if [ "$sel" = 1 ]; then s="${UI_SGRSEL[$tok]:-}"; else s="${UI_SGR[$tok]:-}"; fi
                 out+="$s$txt"
             fi
-            col=$(( col + ${#txt} ))
+            if [ "$bm" = 1 ]; then _c="${txt//[$'\x80'-$'\xbf']/}"; col=$(( col + ${#_c} ))
+            else col=$(( col + ${#txt} )); fi
         done
         i=$(( i + 1 ))
         out+=$'\033[0m\033[K'
         [ "$i" -lt "$n" ] && out+=$'\n'
     done
     out+=$'\033[J'
+    [ "$UI_ASCII" = 1 ] && { ui_ascii "$out"; out="$UI_P"; }
     printf '%s' "$out"
 }
 # ui_dump — строки экрана для сверки: «текст␉токен:длина,…».
@@ -13461,9 +14263,14 @@ ui_hud() {
     # целиком.
     UI_SEG=""; _s title " goInstaller"; _s muted " $UD_VER"
     if [ "$n" = 0 ]; then
+        local hl=0
         ui_len "$UI_SEG"; lw=$UI_N; ui_len "$right"
         room=$(( UI_C - lw - 5 - UI_N - 2 ))
-        if [ "${#h}" -gt "$room" ]; then if [ "$room" -ge 4 ]; then h="${h:0:$(( room - 1 ))}…"; else h=""; fi; fi
+        _str_len_v hl "$h"
+        if [ "$hl" -gt "$room" ]; then
+            if [ "$room" -ge 4 ]; then _str_cut_v h "$h" $(( room - 1 )); h+="…"
+            else h=""; fi
+        fi
         [ -n "$h" ] && _s text "  ·  $h"
     fi
     left="$UI_SEG"
@@ -13516,7 +14323,7 @@ ui_menu_keys() {
 ui_alerts() {  # ui_alerts <80|46> [сколько строк есть]
     local p name msg short step sev g t i=0 n="${#UD_PROB[@]}" max="${2:-}"
     case "$max" in ''|*[!0-9]*) max=$n ;; esac
-    for p in "${UD_PROB[@]}"; do
+    for p in ${UD_PROB[@]+"${UD_PROB[@]}"}; do
         # Не влезают все — последняя строка «… ещё N»: молча пропавшая
         # тревога хуже обрезанного списка.
         if [ "$n" -gt "$max" ] && [ "$i" -ge $(( max - 1 )) ]; then
@@ -13758,6 +14565,9 @@ ui_scr_menu() {  # ui_scr_menu <cur>
     local cur="$1" i LW=37 RW H=16 lf rf p db="" room cnt=0 l
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_menu_items
+    [ "$cur" -lt "${#MI_KEY[@]}" ] || cur=$(( ${#MI_KEY[@]} - 1 ))
+    [ "$cur" -lt 0 ] && cur=0
+    UI_CUR="$cur"
     if [ "$UI_C" -ge 80 ]; then
         RW=$(( UI_C - LW - 2 ))
         ui_hud
@@ -14029,14 +14839,14 @@ ui_shell2() {
     else
         W=$(( UI_C - 1 ))
         [ -n "${SH_STEPS46:-}" ] && ui_body "$SH_STEPS46"
-        "${SH_RBUILD46:-$SH_RBUILD}" $(( W - 2 )); main=("${UI_LS[@]}"); mains=("${UI_LSEL[@]}")
+        "${SH_RBUILD46:-$SH_RBUILD}" $(( W - 2 )); main=(${UI_LS[@]+"${UI_LS[@]}"}); mains=(${UI_LSEL[@]+"${UI_LSEL[@]}"})
         if [ "${SH_LLIST:-0}" = 1 ] && [ "${SH_WIDE:-0}" = 0 ]; then
             if [ "${#main[@]}" -gt 0 ]; then ui_rep '─' $(( W - 4 )); main+=("rule${UI_US} ${UI_P}${UI_RS}"); mains+=(0); fi
-            "$SH_LBUILD" $(( W - 2 )); main+=("${UI_LS[@]}"); mains+=("${UI_LSEL[@]}")
+            "$SH_LBUILD" $(( W - 2 )); main+=(${UI_LS[@]+"${UI_LS[@]}"}); mains+=(${UI_LSEL[@]+"${UI_LSEL[@]}"})
         fi
         nb="${#UI_BODY[@]}"
         H2=$(( UI_R - 2 - nb - 3 - ${SH_EXTRA:-0} )); [ "${#main[@]}" -lt "$H2" ] && H2="${#main[@]}"; [ "$H2" -lt 1 ] && H2=1
-        UI_LS=("${main[@]}"); UI_LSEL=("${mains[@]}")
+        UI_LS=(${main[@]+"${main[@]}"}); UI_LSEL=(${mains[@]+"${mains[@]}"})
         ui_frame2 "$W" "$H2" "$SH_RTITLE" "${SH_RRIGHT46:-}"
         for ((i = 0; i < ${#UI_FR[@]}; i++)); do
             if [ "$i" = 0 ]; then p=" "; else p="░"; fi
@@ -14097,6 +14907,8 @@ ui_scr_product() {  # ui_scr_product <продукт> <cur>
     UI_WP="$p"; UI_CUR="$2"
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_items_product "$p"
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     MI_KIND=(p); MI_P=("$p"); ui_arcade_card 0 36 17 1
     ut "ДЕЙСТВИЯ" "ACTIONS"
     SH_LW=40; SH_LTITLE="title${UI_US}${UI_TX}${UI_RS}"; SH_LLIST=1; SH_LBUILD=_ui_b_prod_actions
@@ -14149,6 +14961,8 @@ ui_scr_mode() {  # ui_scr_mode <продукт> <cur> [только провер
     UI_WP="$p"; UI_CUR="$2"; UI_PMODE=""; UI_PBRANCH=""
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_items_mode "$p"
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     for m in ${UD_MODES[$p]}; do [ "$m" = "${UD_DEFMODE[$p]}" ] && di=$i; i=$(( i + 1 )); done
     _ui_modename "${UD_DEFMODE[$p]}"
     local hint="muted${UI_US}Enter — $(( di + 1 )), ${UI_TX}${UI_RS}"
@@ -14176,13 +14990,15 @@ ui_scr_branch() {  # ui_scr_branch <продукт> <cur>
     for ((i = 0; i < ${#UI_BR[@]}; i++)); do
         r="${UI_BR[$i]}"; v="${UI_BV[$i]:-}"
         note=$(ref_kind "$r")
-        if [ "${UD_INST[$p]:-0}" = 1 ] && [ "$i" = "$di" ]; then
+        if [ "${UD_INST[$p]:-0}" = 1 ] && [ "${UD_ST[$p]:-}" != free ] && [ "$i" = "$di" ]; then
             ut "сейчас стоит " "installed now "; note+="${note:+; }$UI_TX${UD_SRV[$p]}"
             if [ "${UD_UPD[$p]:-0}" = 1 ]; then ut "; ↑ новее" "; ↑ newer"; note+="$UI_TX"; fi
         fi
         ui_item $(( i + 1 )) "$r${v:+ $v}" "branch:$r" "$note"
     done
     ui_item_back
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     ui_wiz_steps "$p"; ui_step_idx "Ветка" "Branch"; UI_WIDX=$UI_I
     ut "УСТАНОВКА" "INSTALL"; SH_LW=26; SH_LTITLE="title${UI_US}${UI_TX}${UI_RS}"; SH_LBUILD=_ui_b_steps
     ui_steps_row "$UI_I"; SH_STEPS46="$UI_P"
@@ -14196,7 +15012,10 @@ _ui_b_confirm() {
     ui_lclear
     ui_wrap "$UI_Q" $(( W - 2 )); for l in "${UI_WRAP[@]}"; do ui_lpush "title${UI_US} ${l}${UI_RS}" 0; done
     ui_lpush "" 0
-    # Переход между ветками и нестабильная ветка — словами до пунктов ответа.
+    # Пояснение о бесплатной версии, переход между ветками и нестабильная ветка — словами до пунктов ответа.
+    if [ -n "${UI_QFREE:-}" ]; then
+        ui_wrap "$UI_QFREE" $(( W - 2 )); for l in "${UI_WRAP[@]}"; do ui_lpush "muted${UI_US} ${l}${UI_RS}" 0; done; n=1
+    fi
     if [ -n "${UI_QCHG:-}" ]; then
         ui_wrap "$UI_QCHG" $(( W - 2 )); for l in "${UI_WRAP[@]}"; do ui_lpush "${UI_QCHGT:-muted}${UI_US} ${l}${UI_RS}" 0; done; n=1
     fi
@@ -14219,7 +15038,14 @@ ui_scr_confirm() {  # ui_scr_confirm <продукт> <cur>  (UI_PBRANCH — в�
     # «сейчас → станет» — когда это переход (или понижение версии), слова о
     # нестабильной ветке — когда на неё ставят или переходят; у обновления в
     # своей ветке и у main ни того, ни другого, и Enter — «Да».
-    UI_QCHG=""; UI_QCHGT=muted; UI_QRISK=""
+    UI_QFREE=""; UI_QCHG=""; UI_QCHGT=muted; UI_QRISK=""
+    if [ "${UD_ST[$p]:-}" = free ]; then
+        case "${PRODUCTS[$p]:-}" in
+            govless) ut "Поверх бесплатного Lite: панель 3X-UI, ключи и пользователи останутся, заменится только код установщика." "Over free Lite: the 3X-UI panel, keys and users stay, only the installer code is replaced."; UI_QFREE="$UI_TX" ;;
+            gokaskad) ut "Поверх бесплатного Kaskad: команда заменится на pro, правила каскада сохранятся и перейдут в меню pro." "Over free Kaskad: the command switches to pro, the cascade rules stay and move to the pro menu."; UI_QFREE="$UI_TX" ;;
+            gotelegram) ut "Вернёт команду gotelegram от pro; прокси pro и его настройки останутся." "Restores the pro gotelegram command; the pro proxy and its settings stay."; UI_QFREE="$UI_TX" ;;
+        esac
+    fi
     ui_branch_change "$p" "$UI_PBRANCH"
     if [ -n "$REF_NOTE" ]; then
         UI_QCHG="$REF_NOTE"
@@ -14267,13 +15093,14 @@ ui_scr_lang() {  # ui_scr_lang <cur>
 # описание, кто держит), правила — UI_PFU_* (значок, токен, текст).
 _ui_pfg() { case "$1" in ok) UI_G='✓'; UI_GT=ok ;; bad) UI_G='✗'; UI_GT=err ;; note) UI_G='!'; UI_GT=warn ;; *) UI_G='·'; UI_GT=muted ;; esac; }
 _ui_b_check() {
-    local W="$1" i n=0 HW=20 DW g l k
+    local W="$1" i n=0 HW=20 DW g l k maxH th budget pkeep mkeep
+    local -a prows=() mrows=()
     ui_lclear
     [ "$W" -lt 50 ] && n=1
     DW=$(( W - 13 - HW ))
     if [ "$n" = 0 ]; then
         ut "ПОРТ" "PORT"; ui_padr "$UI_TX" 10; l="$UI_P"; ut "ЧТО ЭТО" "WHAT FOR"; ui_padr "$UI_TX" "$DW"; local a="$UI_P"; ut "КТО ДЕРЖИТ" "HELD BY"
-        ui_lpush "muted${UI_US} ${l}  ${a}${UI_TX}${UI_RS}" 0
+        prows+=("muted${UI_US} ${l}  ${a}${UI_TX}${UI_RS}")
     fi
     for ((i = 0; i < ${#UI_PFR_PORT[@]}; i++)); do
         _ui_pfg "${UI_PFR_ST[$i]}"
@@ -14288,18 +15115,45 @@ _ui_b_check() {
             case "${UI_PFR_ST[$i]}" in bad) k=err ;; ok) k=muted ;; *) k=text ;; esac
             _s "$k" "${UI_PFR_H[$i]}"
         fi
-        ui_lpush "$UI_SEG" 0
+        prows+=("$UI_SEG")
     done
-    ui_lpush "" 0
+    mrows+=("")
     for ((i = 0; i < ${#UI_PFU_TXT[@]}; i++)); do
         ui_wrap "${UI_PFU_TXT[$i]}" $(( W - 4 ))
         for ((k = 0; k < ${#UI_WRAP[@]}; k++)); do
             if [ "$k" = 0 ]; then g="${UI_PFU_G[$i]}"; else g=" "; fi
-            ui_lpush "${UI_PFU_T[$i]}${UI_US} ${g} ${UI_RS}text${UI_US}${UI_WRAP[$k]}${UI_RS}" 0
+            mrows+=("${UI_PFU_T[$i]}${UI_US} ${g} ${UI_RS}text${UI_US}${UI_WRAP[$k]}${UI_RS}")
         done
     done
+    # Итог и пункты «1 Продолжить / 0 Назад» должны остаться на экране: на узком
+    # окне (46×24) при множестве портов/замечаний подрезаем верх с «…».
+    maxH=$(( ${UI_R:-24} - 6 ))
+    [ -n "${SH_STEPS46:-}" ] && maxH=$(( ${UI_R:-24} - 7 ))
+    [ "$maxH" -lt 8 ] && maxH=17
+    th=$(( 2 + ${#IT_KEY[@]} ))
+    budget=$(( maxH - th ))
+    [ "$budget" -lt 2 ] && budget=2
+    if [ $(( ${#prows[@]} + ${#mrows[@]} )) -gt "$budget" ]; then
+        mkeep=$(( budget - ${#prows[@]} ))
+        if [ "$mkeep" -lt 2 ] && [ "${#prows[@]}" -gt $(( budget - 2 )) ]; then
+            pkeep=$(( budget - 2 ))
+            [ "$pkeep" -lt 1 ] && pkeep=1
+            if [ "${#prows[@]}" -gt "$pkeep" ]; then
+                if [ "$pkeep" -gt 1 ]; then prows=("${prows[@]:0:$(( pkeep - 1 ))}" "muted${UI_US} …${UI_RS}")
+                else prows=("muted${UI_US} …${UI_RS}"); fi
+            fi
+            mkeep=$(( budget - ${#prows[@]} ))
+        fi
+        if [ "${#mrows[@]}" -gt "$mkeep" ]; then
+            if [ "$mkeep" -ge 2 ]; then mrows=("${mrows[@]:0:$(( mkeep - 1 ))}" "muted${UI_US} …${UI_RS}")
+            elif [ "$mkeep" -eq 1 ]; then mrows=("muted${UI_US} …${UI_RS}")
+            else mrows=(); fi
+        fi
+    fi
+    for l in ${prows[@]+"${prows[@]}"} ${mrows[@]+"${mrows[@]}"}; do ui_lpush "$l" 0; done
     if [ "${UI_PF_BAD:-0}" -gt 0 ]; then
-        ut "Ставить нельзя: препятствий — ${UI_PF_BAD}." "Cannot install: ${UI_PF_BAD} obstacles."
+        ui_pl "${UI_PF_BAD}" "препятствие" "препятствия" "препятствий" "obstacle" "obstacles"
+        ut "Ставить нельзя: препятствий — ${UI_PF_BAD}." "Cannot install: ${UI_PF_BAD} ${UI_P}."
         ui_lpush "err${UI_US} ✗ ${UI_RS}err${UI_US}${UI_TX}${UI_RS}" 0
     elif [ "${UI_PF_NOTES:-0}" -gt 0 ]; then
         ut "Можно ставить: препятствий нет, замечаний — ${UI_PF_NOTES}." "Ready to install: no obstacles, ${UI_PF_NOTES} note(s)."
@@ -14318,7 +15172,11 @@ ui_scr_check() {  # ui_scr_check <продукт> <cur> <мастер 0|1>  (UI_
     ui_items_clear
     if [ "$wiz" = 1 ]; then
         if [ "${UI_PF_BAD:-0}" -gt 0 ]; then
-            if [ -n "${UD_MODES[$p]:-}" ]; then ut "Выбрать другой режим" "Pick another mode"; ui_item 1 "$UI_TX" back; fi
+            local k=1
+            if [ -n "${UD_MODES[$p]:-}" ]; then ut "Выбрать другой режим" "Pick another mode"; ui_item "$k" "$UI_TX" back; k=$(( k + 1 )); fi
+            if [ -n "${GOINST_FORCE:-}" ]; then
+                ut "Продолжить" "Continue"; ui_item "$k" "$UI_TX" continue "GOINST_FORCE=1" warn
+            fi
         else
             ui_branches "$p"
             if [ "${#UI_BR[@]}" -gt 1 ]; then ut "дальше — выбор ветки" "next: branch"; else ut "дальше — подтверждение" "next: confirm"; fi
@@ -14410,22 +15268,41 @@ ui_scr_result() {  # ui_scr_result <продукт> <cur>  (UI_PBRANCH, UI_MISM,
 # Группы: UI_PG_NAME[] и строки UI_PG_ROWS[] — «порт|процесс|что это;…».
 _ui_b_ports_list() { ui_lclear; ui_optlines "$UI_CUR" "$1" 0 $(( $1 - 9 )); }
 _ui_b_ports_group() {
-    local W="$1" g n=0 row port proc what l
+    local W="$1" g n=0 row port proc what l maxr hdr=0 avail i more
+    local -a drows=()
     ui_lclear
     [ "$W" -lt 50 ] && n=1
     g="${UI_PG_CUR:-0}"
     if [ "$n" = 0 ]; then
         ut "ПОРТ" "PORT"; ui_padr "$UI_TX" 11; l="$UI_P"; ut "ПРОЦЕСС" "PROCESS"; ui_padr "$UI_TX" 12; local a="$UI_P"; ut "ЧТО ЭТО" "WHAT FOR"
         ui_lpush "muted${UI_US} ${l}${a}${UI_TX}${UI_RS}" 0
+        hdr=1
     fi
+    if [ "${UI_C:-80}" -ge 80 ]; then
+        maxr=$(( 17 + ${UI_R:-24} - 24 ))
+    else
+        maxr=$(( ${UI_R:-24} - 6 - 1 - ${#IT_KEY[@]} ))
+        [ "$maxr" -lt 2 ] && maxr=2
+    fi
+    avail=$(( maxr - hdr )); [ "$avail" -lt 1 ] && avail=1
     local IFS_OLD="$IFS"; IFS=';'
     for row in ${UI_PG_ROWS[$g]}; do
+        [ -n "$row" ] || continue
         IFS='|' read -r port proc what <<<"$row"
         # Пробел после процесса — всегда: обрезанное «systemd-res…» слипалось с «что это».
         if [ "$n" = 1 ]; then ui_padr "$port" 10; l="$UI_P"; ui_padr "$proc" 8; else ui_padr "$port" 11; l="$UI_P"; ui_padr "$proc" 11; fi; UI_P+=" "
-        ui_lpush "text${UI_US} ${l}${UI_RS}key${UI_US}${UI_P}${UI_RS}muted${UI_US}${what}${UI_RS}" 0
+        drows+=("text${UI_US} ${l}${UI_RS}key${UI_US}${UI_P}${UI_RS}muted${UI_US}${what}${UI_RS}")
     done
     IFS="$IFS_OLD"
+    if [ "${#drows[@]}" -gt "$avail" ]; then
+        local keep=$(( avail - 1 ))
+        more=$(( ${#drows[@]} - keep ))
+        for ((i = 0; i < keep; i++)); do ui_lpush "${drows[$i]}" 0; done
+        ut "… ещё ${more}" "… ${more} more"
+        ui_lpush "muted${UI_US} ${UI_TX}${UI_RS}" 0
+    else
+        for l in ${drows[@]+"${drows[@]}"}; do ui_lpush "$l" 0; done
+    fi
 }
 ui_scr_ports() {  # ui_scr_ports <cur>
     local i
@@ -14433,11 +15310,14 @@ ui_scr_ports() {  # ui_scr_ports <cur>
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_items_clear
     for ((i = 0; i < ${#UI_PG_NAME[@]}; i++)); do
-        local rows="${UI_PG_ROWS[$i]}" c=1; rows="${rows//[!;]/}"; c=$(( ${#rows} + 1 ))
+        local rows="${UI_PG_ROWS[$i]}" c=""
+        if [ -n "$rows" ]; then rows="${rows//[!;]/}"; c=$(( ${#rows} + 1 )); fi
         ui_item "$(( i + 1 ))" "${UI_PG_NAME[$i]}" "group:$i" "$c"
     done
     ui_item_back
-    UI_PG_CUR="$UI_CUR"; [ "$UI_PG_CUR" -ge "${#UI_PG_NAME[@]}" ] && UI_PG_CUR=$(( ${#UI_PG_NAME[@]} - 1 ))
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
+    UI_PG_CUR="$UI_CUR"; [ "$UI_PG_CUR" -ge "${#UI_PG_NAME[@]}" ] && UI_PG_CUR=$(( ${#UI_PG_NAME[@]} - 1 )); [ "$UI_PG_CUR" -lt 0 ] && UI_PG_CUR=0
     ut "КТО ДЕРЖИТ" "HOLDERS"; SH_LW=28; SH_LTITLE="title${UI_US}${UI_TX}${UI_RS}"; SH_LLIST=1; SH_LBUILD=_ui_b_ports_list
     SH_RTITLE="title${UI_US}${UI_PG_NAME[$UI_PG_CUR]}${UI_RS}"; SH_RRIGHT="muted${UI_US}goinstall --ports${UI_RS}"; SH_RBUILD=_ui_b_ports_group
     ui_shell2
@@ -14450,6 +15330,13 @@ _ui_b_key_list() { ui_lclear; ui_optlines "$UI_CUR" "$1" 0; }
 _ui_b_key_card() {
     local W="$1" l
     ui_lclear
+    if [ -z "${TOKEN:-}" ] && ! token_saved && { [ -z "${TOKEN_STATUS:-}" ] || [ "${TOKEN_STATUS:-}" = none ] || [ "${TOKEN_STATUS:-}" = bad ]; } && [ -z "${UD_KEYDENIED:-}" ]; then
+        ut "ключа нет" "no key"; ui_lpush "warn${UI_US} ○ ${UI_RS}text${UI_US}${UI_TX}${UI_RS}" 0
+        ui_lpush "" 0
+        ut "Введите ключ пунктом 2 или командой goinstall --key set." "Enter a key via item 2 or with goinstall --key set."
+        ui_wrap "$UI_TX" $(( W - 4 )); for l in "${UI_WRAP[@]}"; do ui_lpush "muted${UI_US}   ${l}${UI_RS}" 0; done
+        return 0
+    fi
     # «Сохранён … 0600» — только когда файл есть: ключ из окружения до
     # проверки живёт лишь в памяти.
     if token_saved; then
@@ -14469,7 +15356,7 @@ _ui_b_key_card() {
         ui_wrap "$UI_TX" $(( W - 4 )); for l in "${UI_WRAP[@]}"; do ui_lpush "muted${UI_US}   ${l}${UI_RS}" 0; done
     elif [ "${TOKEN_STATUS:-}" = ok ]; then
         ut "открывает 6 из 6" "opens 6 of 6"; ui_lpush "ok${UI_US} ✓ ${UI_RS}text${UI_US}${UI_TX}${UI_RS}" 0
-        ut "проверен в " "checked at "; ui_lpush "muted${UI_US}   ${UI_TX}${UD_KEYAT:-$UD_SVED}${UI_RS}" 0
+        ut "проверен в " "checked at "; ui_lpush "muted${UI_US}   ${UI_TX}${UI_KEYAT:-$UD_SVED}${UI_RS}" 0
     else
         # Проверки не было или она не дошла — «открывает 6 из 6» было бы выдумкой.
         case "${TOKEN_STATUS:-}" in
@@ -14490,7 +15377,10 @@ ui_scr_key() {  # ui_scr_key <cur>
     ut "Удалить ключ" "Forget the key"; ui_item 3 "$UI_TX" keyforget "goinstall --key forget"
     ui_item_back
     ut "ДЕЙСТВИЯ" "ACTIONS"; SH_LW=30; SH_LTITLE="title${UI_US}${UI_TX}${UI_RS}"; SH_LLIST=1; SH_LBUILD=_ui_b_key_list
-    if [ -n "${UD_KEYDENIED:-}" ]; then SH_RRIGHT="warn${UI_US}! ${UD_KEYOK:-5}/6${UI_RS}"; else SH_RRIGHT="ok${UI_US}✓ 6/6${UI_RS}"; fi
+    if [ -n "${UD_KEYDENIED:-}" ]; then SH_RRIGHT="warn${UI_US}! ${UD_KEYOK:-5}/6${UI_RS}"
+    elif [ "${TOKEN_STATUS:-}" = ok ]; then SH_RRIGHT="ok${UI_US}✓ 6/6${UI_RS}"
+    elif [ -z "${TOKEN:-}" ]; then SH_RRIGHT=""
+    else SH_RRIGHT="warn${UI_US}! ?/6${UI_RS}"; fi
     ut "КЛЮЧ ДОСТУПА" "ACCESS KEY"; SH_RTITLE="title${UI_US}${UI_TX}${UI_RS}"; SH_RBUILD=_ui_b_key_card
     ui_shell2
     ui_keys_nav
@@ -14500,21 +15390,30 @@ ui_scr_key() {  # ui_scr_key <cur>
 # ui_box <заголовок-сегменты> <правая метка-сегменты или ""> <низ-сегменты>;
 # строки внутри — UI_BX[] («SEP» — пустая строка-разделитель).
 ui_box() {
-    local title="$1" right="$2" bottom="$3" Wb=$(( UI_C - 1 )) iw top tr n l bl
+    local title="$1" right="$2" bottom="$3" Wb=$(( UI_C - 1 )) iw top tr n l bl fill
     iw=$(( Wb - 4 ))
     top="grad${UI_US}╔═ ${UI_RS}${title}grad${UI_US} ${UI_RS}"
     if [ -n "$right" ]; then tr="grad${UI_US} ${UI_RS}${right}grad${UI_US} ═╗${UI_RS}"; else tr="grad${UI_US}═╗${UI_RS}"; fi
     ui_len "$top"; n=$UI_N; ui_len "$tr"
     if [ $(( Wb - n - UI_N )) -lt 1 ]; then tr="grad${UI_US}═╗${UI_RS}"; ui_len "$tr"; fi
-    ui_rep '═' $(( Wb - n - UI_N ))
+    fill=$(( Wb - n - UI_N ))
+    if [ "$fill" -lt 0 ]; then
+        ui_fit "$title" $(( Wb - 6 ))
+        top="grad${UI_US}╔═ ${UI_RS}${UI_FIT}grad${UI_US} ${UI_RS}"
+        ui_len "$top"; n=$UI_N
+        fill=$(( Wb - n - UI_N ))
+        [ "$fill" -lt 0 ] && fill=0
+    fi
+    ui_rep '═' "$fill"
     ui_body "${top}grad${UI_US}${UI_P}${UI_RS}${tr}text${UI_US} ${UI_RS}"
-    for l in "${UI_BX[@]}"; do
+    for l in ${UI_BX[@]+"${UI_BX[@]}"}; do
         if [ "$l" = SEP ]; then ui_rep ' ' $(( Wb - 2 )); ui_body "grad${UI_US}║${UI_P}║${UI_RS}shadow${UI_US}░${UI_RS}"; continue; fi
         ui_fit "$l" "$iw"; printf -v UI_P '%*s' $(( iw - UI_FITN )) ''
         ui_body "grad${UI_US}║ ${UI_RS}${UI_FIT}text${UI_US}${UI_P}${UI_RS}grad${UI_US} ║${UI_RS}shadow${UI_US}░${UI_RS}"
     done
     bl="grad${UI_US}╚═ ${UI_RS}${bottom}grad${UI_US} ${UI_RS}"
-    ui_len "$bl"; ui_rep '═' $(( Wb - UI_N - 1 ))
+    ui_len "$bl"; fill=$(( Wb - UI_N - 1 )); [ "$fill" -lt 0 ] && fill=0
+    ui_rep '═' "$fill"
     ui_body "${bl}grad${UI_US}${UI_P}${UI_RS}grad${UI_US}╝${UI_RS}shadow${UI_US}░${UI_RS}"
     ui_rep '░' "$Wb"; ui_body "text${UI_US} ${UI_RS}shadow${UI_US}${UI_P}${UI_RS}"
 }
@@ -14524,7 +15423,11 @@ ui_scr_nokey() {  # ui_scr_nokey <cur>
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_main_title; ui_hdr "$UI_MT" ""; ui_body ""
     UI_BX=()
-    if [ "${UI_KEYBAD:-0}" = 1 ]; then ut "Сохранённый ключ больше не работает: GitHub его не принимает." "The saved key no longer works: GitHub rejects it."; UI_BX+=("text${UI_US} ${UI_RS}err${UI_US}${UI_TX}${UI_RS}"); fi
+    if [ "${UI_KEYBAD:-0}" = 1 ]; then
+        if [ "${UI_KEYBAD_SRC:-}" = env ]; then ut "Переданный ключ больше не работает: GitHub его не принимает." "The provided key no longer works: GitHub rejects it."
+        else ut "Сохранённый ключ больше не работает: GitHub его не принимает." "The saved key no longer works: GitHub rejects it."; fi
+        UI_BX+=("text${UI_US} ${UI_RS}err${UI_US}${UI_TX}${UI_RS}")
+    fi
     ut "Репозитории продуктов закрытые: без ключа не скачивается ни один." "Product repositories are private: nothing downloads without a key."
     UI_BX+=("text${UI_US} ${UI_RS}text${UI_US}${UI_TX}${UI_RS}"); UI_BX+=("")
     ut "Ключ на чтение выдаётся подписчикам в закрытой группе «anten-ka club», в ветке «goinstall». Подписка: boosty.to/anten-ka" "A read key is given to subscribers in the private “anten-ka club” group, topic “goinstall”. Subscription: boosty.to/anten-ka"
@@ -14558,17 +15461,33 @@ ui_need_key() {
 }
 # Ввод ключа: символы звёздочками, Enter — проверить, Esc — назад.
 ui_scr_keyinput() {  # ui_scr_keyinput <сколько введено> [состояние: checking|ok|bad]
-    local n="$1" st="${2:-}"
+    local n="$1" st="${2:-}" l k
+    _ki_st() {  # _ki_st <токен> <значок> <текст>
+        local j
+        ui_wrap "$3" $(( UI_C - 6 ))
+        for ((j = 0; j < ${#UI_WRAP[@]}; j++)); do
+            if [ "$j" = 0 ]; then ui_body "$1${UI_US}  $2 ${UI_RS}${4:-text}${UI_US}${UI_WRAP[$j]}${UI_RS}"
+            else ui_body "text${UI_US}    ${UI_RS}${4:-text}${UI_US}${UI_WRAP[$j]}${UI_RS}"; fi
+        done
+    }
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ut "Ключ доступа" "Access key"; ui_hdr "title${UI_US}${UI_TX}${UI_RS}" ""; ui_body ""
     ut "Вставьте ключ и нажмите Enter." "Paste the key and press Enter."; ui_body "text${UI_US}  ${UI_TX}${UI_RS}"
-    ut "Он сохранится в /opt/go-installer/token, режим 0600." "It is saved to /opt/go-installer/token, mode 0600."; ui_body "muted${UI_US}  ${UI_TX}${UI_RS}"; ui_body ""
+    ut "Он сохранится в /opt/go-installer/token, режим 0600." "It is saved to /opt/go-installer/token, mode 0600."
+    ui_wrap "$UI_TX" $(( UI_C - 4 )); for l in "${UI_WRAP[@]}"; do ui_body "muted${UI_US}  ${l}${UI_RS}"; done; ui_body ""
     [ "$n" -gt $(( UI_C - 12 )) ] && n=$(( UI_C - 12 ))
     ui_rep '*' "$n"; ut "ключ: " "key: "; ui_body "muted${UI_US}  ${UI_TX}${UI_RS}text${UI_US}${UI_P}${UI_RS}cursor${UI_US}█${UI_RS}"; ui_body ""
     case "$st" in
-        checking) ut "проверяю…" "checking…"; ui_body "cursor${UI_US}  ${UI_SPIN:-⠋} ${UI_RS}muted${UI_US}${UI_TX}${UI_RS}" ;;
-        ok) ut "ключ подошёл: открывает 6 из 6" "the key works: opens 6 of 6"; ui_body "ok${UI_US}  ✓ ${UI_RS}text${UI_US}${UI_TX}${UI_RS}" ;;
-        bad) ut "GitHub этот ключ не принял. Проверьте, что скопирован он целиком." "GitHub rejected this key. Check that it was copied in full."; ui_body "err${UI_US}  ✗ ${UI_RS}text${UI_US}${UI_TX}${UI_RS}" ;;
+        checking) ut "проверяю…" "checking…"; _ki_st cursor "${UI_SPIN:-⠋}" "$UI_TX" muted ;;
+        ok) ut "ключ подошёл: открывает 6 из 6" "the key works: opens 6 of 6"; _ki_st ok '✓' "$UI_TX" ;;
+        denied)
+            local _dk=0 _dw
+            for _dw in ${TOKEN_DENIED:-}; do [ "$_dw" = pro ] && _dk=$(( _dk + 1 )); done
+            ut "ключ сохранён: открывает $(( 6 - _dk )) из 6 (нет доступа: ${TOKEN_DENIED% })" "key saved: opens $(( 6 - _dk )) of 6 (no access: ${TOKEN_DENIED% })"
+            _ki_st warn '!' "$UI_TX" ;;
+        nonet) ut "ключ сохранён как есть: GitHub недоступен, проверить не вышло" "key saved as is: GitHub is unreachable, could not check"; _ki_st warn '!' "$UI_TX" ;;
+        limited) ut "ключ сохранён как есть: лимит GitHub, проверить не вышло" "key saved as is: GitHub rate limit, could not check"; _ki_st warn '!' "$UI_TX" ;;
+        bad) ut "GitHub этот ключ не принял. Проверьте, что скопирован он целиком." "GitHub rejected this key. Check that it was copied in full."; _ki_st err '✗' "$UI_TX" ;;
     esac
     local a; ut "сохранить" "save"; a="$UI_TX"; ut "назад" "back"; ui_keys_fit "Enter|$a|" "Esc|$UI_TX|$UI_TX"
 }
@@ -14684,7 +15603,7 @@ ui_summary() {
         return 0
     fi
     UI_BX=()
-    for u in "${UD_NEWS[@]}"; do
+    for u in ${UD_NEWS[@]+"${UD_NEWS[@]}"}; do
         IFS='|' read -r g tk nm vv what <<<"$u"
         UI_SEG=""
         if [ "$n" = 1 ]; then _s "$tk" "$g"; ui_padr "$nm" 15; _s name " $UI_P"; _s "$tk" "$vv"
@@ -14693,7 +15612,7 @@ ui_summary() {
     done
     if [ "${#UD_PROB[@]}" -gt 0 ]; then
         [ "${#UD_NEWS[@]}" -gt 0 ] && UI_BX+=(SEP)
-        for p in "${UD_PROB[@]}"; do
+        for p in ${UD_PROB[@]+"${UD_PROB[@]}"}; do
             IFS='|' read -r name msg short step sev <<<"$p"
             case "$sev" in err) g='✗'; tk=err ;; ok) g='✓'; tk=ok ;; *) g='!'; tk=warn ;; esac
             if [ "$n" = 1 ]; then
@@ -14720,7 +15639,7 @@ ui_summary() {
 # Значок в приглашении: [go ↑2 ✚1 !2] — сколько обновлений, нового, замечаний.
 ui_badge() {
     local u nu=0 nn=0 np=0
-    for u in "${UD_NEWS[@]}"; do case "$u" in '↑|'*) nu=$(( nu + 1 )) ;; '✚|'*) nn=$(( nn + 1 )) ;; esac; done
+    for u in ${UD_NEWS[@]+"${UD_NEWS[@]}"}; do case "$u" in '↑|'*) nu=$(( nu + 1 )) ;; '✚|'*) nn=$(( nn + 1 )) ;; esac; done
     # «✓ Ubuntu обновлена» — сведение, а не замечание.
     for u in ${UD_PROB[@]+"${UD_PROB[@]}"}; do case "$u" in *'|ok') ;; *) np=$(( np + 1 )) ;; esac; done
     [ -n "${UD_SHOFF:-}" ] && np=$(( np + 1 ))
@@ -14779,11 +15698,33 @@ unit_state() {
 }
 # Диск, память, нагрузка — для строки состояния.
 ui_sysload() {
-    local d m l
+    local d="" m="" l="" _k _v _mt=0 _ma=0
     if [ -n "${GOINST_UI_SYS:-}" ]; then read -r UD_DISK UD_MEM UD_LOAD <<<"$GOINST_UI_SYS"; return 0; fi
     d=$(df -P / 2>/dev/null | awk 'NR==2 {gsub("%","",$5); print $5}') || d=""
-    m=$(awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {if (t > 0) printf "%d", (t - a) * 100 / t}' /proc/meminfo 2>/dev/null) || m=""
-    l=$(awk '{printf "%.1f", $1}' /proc/loadavg 2>/dev/null) || l=""
+    if [ -r /proc/meminfo ]; then
+        while read -r _k _v _; do
+            case "$_k" in
+                MemTotal:) _mt="${_v:-0}" ;;
+                MemAvailable:) _ma="${_v:-0}"; [ "$_mt" -gt 0 ] && break ;;
+            esac
+        done < /proc/meminfo
+        case "$_mt:$_ma" in *[!0-9:]*) ;; *) [ "$_mt" -gt 0 ] && m=$(( (_mt - _ma) * 100 / _mt )) ;; esac
+    fi
+    if [ -r /proc/loadavg ]; then
+        read -r l _ < /proc/loadavg 2>/dev/null || l=""
+        if [[ "$l" =~ ^([0-9]+)\.([0-9])([0-9])? ]]; then
+            local _i="${BASH_REMATCH[1]}" _t="${BASH_REMATCH[2]}" _h="${BASH_REMATCH[3]:-0}"
+            if [ "$_h" -ge 5 ]; then
+                _t=$(( _t + 1 ))
+                if [ "$_t" -ge 10 ]; then _t=0; _i=$(( _i + 1 )); fi
+            fi
+            l="${_i}.${_t}"
+        elif [[ "$l" =~ ^[0-9]+$ ]]; then
+            l="${l}.0"
+        else
+            l=""
+        fi
+    fi
     case "$d" in ''|*[!0-9]*) d=0 ;; esac; case "$m" in ''|*[!0-9]*) m=0 ;; esac
     UD_DISK="$d"; UD_MEM="$m"; UD_LOAD="${l:-0.0}"
 }
@@ -14809,8 +15750,14 @@ ui_plural() {  # ui_plural <n> <один> <два> <пять> [one] [many] → U
 }
 # Сколько дней осталось сертификату: -checkend вместо разбора даты — он
 # одинаков в openssl и LibreSSL и не зависит от GNU date.
-_cert_days() {  # _cert_days <файл> → UI_DAYS (−1 — истёк)
-    local f="$1" lo=0 hi=400 mid
+_cert_days() {  # _cert_days <файл> [порог] → UI_DAYS (−1 — истёк)
+    local f="$1" lim="${2:-}" lo=0 hi=400 mid
+    if [ -n "$lim" ] && [[ "$lim" =~ ^[1-9][0-9]*$ ]]; then
+        if openssl x509 -checkend $(( 10#$lim * 86400 )) -noout -in "$f" >/dev/null 2>&1; then
+            UI_DAYS=$(( 10#$lim )); return 0
+        fi
+        hi=$(( 10#$lim - 1 ))
+    fi
     if ! openssl x509 -checkend 0 -noout -in "$f" >/dev/null 2>&1; then UI_DAYS=-1; return 0; fi
     while [ "$lo" -lt "$hi" ]; do
         mid=$(( (lo + hi + 1) / 2 ))
@@ -14818,16 +15765,61 @@ _cert_days() {  # _cert_days <файл> → UI_DAYS (−1 — истёк)
     done
     UI_DAYS=$lo
 }
-_json_str() { sed -n -E "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\\1/p" "$1" 2>/dev/null | head -1; }
+_json_str() {
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 -I - "$1" "$2" <<'PY' 2>/dev/null
+import json, os, stat, sys
+try:
+    st = os.stat(sys.argv[1])
+    if not stat.S_ISREG(st.st_mode) or st.st_size > 1048576:
+        sys.exit(1)
+    with open(sys.argv[1], "rb") as fh:
+        raw = fh.read(1048577)
+    if len(raw) > 1048576:
+        sys.exit(1)
+    obj = json.loads(raw.decode("utf-8"))
+except Exception:
+    sys.exit(1)
+if not isinstance(obj, dict):
+    sys.exit(1)
+v = obj.get(sys.argv[2])
+if not isinstance(v, str):
+    sys.exit(1)
+print(v)
+PY
+}
+_cert_live_path() {
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 -I - "$1" "$2" <<'PY' 2>/dev/null
+import os, sys
+le, dom = sys.argv[1], sys.argv[2]
+live = os.path.realpath(os.path.join(le, "live"))
+arch = os.path.realpath(os.path.join(le, "archive"))
+ddir = os.path.join(le, "live", dom)
+if os.path.islink(ddir):
+    sys.exit(1)
+rdir = os.path.realpath(ddir)
+if not (rdir.startswith(live + os.sep) and rdir != live):
+    sys.exit(1)
+cert = os.path.join(ddir, "cert.pem")
+rcert = os.path.realpath(cert)
+if not (rcert.startswith(live + os.sep) or rcert.startswith(arch + os.sep)):
+    sys.exit(1)
+if not os.path.isfile(rcert):
+    sys.exit(1)
+print(cert)
+PY
+}
 # Сертификаты по карте продуктов (design/README.md): владелец — по домену в
 # config.json продукта, подсказка — проверка, которая подходит ему.
 cert_scan() {
-    local r="${GOINST_FS_ROOT:-}" le="${GOINST_LE_ROOT:-/etc/letsencrypt}" id d f hint seen=" " name msg short
+    local r="${GOINST_FS_ROOT:-}" le="${GOINST_LE_ROOT:-/etc/letsencrypt}" id d f cf hint seen=" " name msg short
+    local dom_rx='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$'
     UI_CERTP=()
     _cert_one() {  # _cert_one <домен или IP> <файл> <подсказка> <порог дней>
         local sev=warn
         [ -r "$2" ] || return 0
-        _cert_days "$2"
+        _cert_days "$2" "$4"
         [ "$UI_DAYS" -lt "$4" ] || return 0
         # Истёк — препятствие ✗. Доменному (порог 14) меньше 3 дней — тоже:
         # certbot продлевает за 30, и раз не продлил, сам уже не успеет.
@@ -14845,24 +15837,29 @@ cert_scan() {
         prod_installed "$id" || continue
         f=$(prod_config_file "$id") || continue
         [ -r "$f" ] || continue
-        d=$(_json_str "$f" domain)
+        d=$(_json_str "$f" domain) || d=""
+        d="${d#"${d%%[![:space:]]*}"}"; d="${d%"${d##*[![:space:]]}"}"; d="${d,,}"; d="${d%.}"
+        if [ -z "$d" ] || [ "${#d}" -gt 253 ] || [[ "$d" == *..* ]] || ! [[ "$d" =~ $dom_rx ]]; then d=""; fi
         case "$id" in
             govless)    hint="certbot certificates" ;;
             gotelegram) [ "$(prod_installed_mode gotelegram 2>/dev/null)" = pro ] || d=""; hint="gotelegram: Сайт / SSL"; ut "gotelegram: Сайт / SSL" "gotelegram: Site / SSL"; hint="$UI_TX" ;;
-            goamnezia)  grep -q '"cert"[[:space:]]*:[[:space:]]*"letsencrypt"' "$f" 2>/dev/null || d=""; ut "goamnezia: Сертификат" "goamnezia: Certificate"; hint="$UI_TX" ;;
-            godns)      grep -q '"cert_owned_by_godns"[[:space:]]*:[[:space:]]*"yes"' "$f" 2>/dev/null || d=""; ut "godns: Сертификат" "godns: Certificate"; hint="$UI_TX" ;;
+            goamnezia)  [ "$(_json_str "$f" cert 2>/dev/null)" = letsencrypt ] || d=""; ut "goamnezia: Сертификат" "goamnezia: Certificate"; hint="$UI_TX" ;;
+            godns)      [ "$(_json_str "$f" cert_owned_by_godns 2>/dev/null)" = yes ] || d=""; ut "godns: Сертификат" "godns: Certificate"; hint="$UI_TX" ;;
         esac
         [ -n "$d" ] || continue
         case "$seen" in *" $d "*) continue ;; esac
         seen+="$d "
-        _cert_one "$d" "$le/live/$d/cert.pem" "$hint" 14
+        cf=$(_cert_live_path "$le" "$d") || continue
+        _cert_one "$d" "$cf" "$hint" 14
     done
     # Панель goVLESS pro в Lite: IP-сертификат acme.sh живёт около 6 дней,
     # поэтому тревога — только когда осталось меньше двух.
     if prod_installed govless; then
         for f in "$r"/root/cert/ip/*.crt; do
             [ -r "$f" ] || continue
-            d=$(basename "$f" .crt); _cert_one "$d" "$f" "acme.sh --list" 2
+            d=$(basename "$f" .crt); d="${d//[[:cntrl:]|]/}"
+            [ -n "$d" ] || continue
+            _cert_one "$d" "$f" "acme.sh --list" 2
         done
     fi
     return 0
@@ -14892,6 +15889,37 @@ ui_model_load() {
     UD_SVED="${UI_SVED:-$(date +%H:%M)}"
     ui_sysload
     scan_listeners; scan_docker
+    local -A _m_held=() _m_heldp=() _m_seen=()
+    if [ -n "$LISTENERS" ]; then
+        local _p _a _po _pr _pi _own _dn
+        while IFS='|' read -r _p _a _po _pr _pi; do
+            [ -n "$_po" ] || continue
+            if [ "$_pr" = docker-proxy ] && _dn=$(_docker_holder "$_p" "$_po"); then
+                _own=$(container_product "$_dn"); _pr="docker:$_dn"
+            else
+                _own=$(holder_product "$_pr" "$_pi")
+            fi
+            case "$_own" in govless|gotelegram|godns|gokaskad|gowarp|goamnezia)
+                [ -z "${_m_seen[$_own|$_po/$_p]:-}" ] || continue
+                _m_seen["$_own|$_po/$_p"]=1
+                _m_held[$_own]+="${_m_held[$_own]:+ }$_po/$_p"
+                _m_heldp[$_own]+="${_m_heldp[$_own]:+ }$_po/$_p=$_pr" ;;
+            esac
+        done < <(printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n)
+    fi
+    if [ -n "$DOCKER_PORTS" ]; then
+        local _dp _dpo _dn _down
+        while IFS='|' read -r _dp _dpo _dn; do
+            [ -n "$_dpo" ] || continue
+            _down=$(container_product "$_dn")
+            case "$_down" in govless|gotelegram|godns|gokaskad|gowarp|goamnezia)
+                [ -z "${_m_seen[$_down|$_dpo/$_dp]:-}" ] || continue
+                _m_seen["$_down|$_dpo/$_dp"]=1
+                _m_held[$_down]+="${_m_held[$_down]:+ }$_dpo/$_dp"
+                _m_heldp[$_down]+="${_m_heldp[$_down]:+ }$_dpo/$_dp=docker:$_dn" ;;
+            esac
+        done < <(printf '%s\n' "$DOCKER_PORTS" | sort -t'|' -k2,2n)
+    fi
     UD_NAME=(); UD_CMD=(); UD_DESC=(); UD_INST=(); UD_SRV=(); UD_MAIN=(); UD_DEV=(); UD_BRANCH=(); UD_UPD=(); UD_NEW=()
     UD_DEVREF=(); UD_UPDV=(); UD_REFS=(); UD_VERS=(); UD_BRK=()
     UD_ST=(); UD_STTXT=(); UD_MODES=(); UD_DEFMODE=(); UD_SVC=(); UD_SVCOK=(); UD_HELD=(); UD_HELDP=(); UD_NEED=(); UD_VBAD=(); UD_VNOTES=(); UD_VWHY=()
@@ -14934,7 +15962,18 @@ ui_model_load() {
             fi
         else
             UD_SRV[i]="—"
+            UD_DEFMODE[i]=$(prod_mode_default "$id")
+            local _pfrc=0
+            preflight "$id" "${UD_DEFMODE[i]:-pro}" >/dev/null 2>&1 || _pfrc=$?
+            UD_VBAD[i]="$PF_MUST"; UD_VNOTES[i]="$PF_SOFT"
+            UD_VWHY[i]=""
+            for m in ${PF_MSGS[@]+"${PF_MSGS[@]}"}; do case "$m" in e\|*|w\|*) UD_VWHY[i]="${m#?|}"; break ;; esac; done
+            if [ "$PF_MUST" -gt 0 ] && [ "$PF_MUST" -eq "$PF_OSMUST" ] && osup_hint_ok "$id"; then
+                ut "обновить Ubuntu: пункт o" "upgrade Ubuntu: item o"; UD_VWHY[i]+=" ${UI_TX}"
+            fi
+            _PF_CACHE_ID="$id"; _PF_CACHE_MODE="${UD_DEFMODE[i]:-pro}"; _PF_CACHE_RC="$_pfrc"; _PF_CACHE_LINES="$PF_LINES"
             st=$(prod_readiness "$id" 2>/dev/null) || st="g:"
+            _PF_CACHE_ID=""; _PF_CACHE_MODE=""; _PF_CACHE_RC=""; _PF_CACHE_LINES=""
             rest="${st#*:}"
             case "$st" in
                 g:*) UD_ST[i]=ready ;;
@@ -14950,7 +15989,9 @@ ui_model_load() {
         m=$(prod_mode_choices "$id")
         [ "$inst" = 1 ] && m="${m//lazy /}"
         UD_MODES[i]="$m"
-        if [ "$inst" = 1 ] && v=$(prod_installed_mode "$id" 2>/dev/null); then UD_DEFMODE[i]="$v"; else UD_DEFMODE[i]=$(prod_mode_default "$id"); fi
+        if [ "$inst" = 1 ]; then
+            if v=$(prod_installed_mode "$id" 2>/dev/null); then UD_DEFMODE[i]="$v"; else UD_DEFMODE[i]=$(prod_mode_default "$id"); fi
+        fi
         # Службы и порты.
         UD_SVC[i]=$(prod_units "$id"); UD_SVCOK[i]=""
         if [ "$inst" = 1 ] && command -v systemctl >/dev/null 2>&1; then
@@ -14969,26 +16010,9 @@ ui_model_load() {
         fi
         UD_HELD[i]=""; UD_HELDP[i]=""
         if [ "$inst" = 1 ]; then
-            local l p a po pr pi own seen=" "
-            while IFS='|' read -r p a po pr pi; do
-                [ -n "$po" ] || continue
-                own=$(holder_product "$pr" "$pi")
-                [ "$own" = "$id" ] || continue
-                case "$seen" in *" $po/$p "*) continue ;; esac
-                seen+="$po/$p "; UD_HELD[i]+="${UD_HELD[i]:+ }$po/$p"; UD_HELDP[i]+="${UD_HELDP[i]:+ }$po/$p=$pr"
-            done < <(printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n)
+            UD_HELD[i]="${_m_held[$id]:-}"; UD_HELDP[i]="${_m_heldp[$id]:-}"
         else
             UD_NEED[i]=$(prod_ports "$id" "${UD_DEFMODE[i]:-pro}" | awk -F'|' '{printf "%s%s/%s", (NR>1?" ":""), $2, $1}')
-            preflight "$id" "${UD_DEFMODE[i]:-pro}" >/dev/null 2>&1
-            UD_VBAD[i]="$PF_MUST"; UD_VNOTES[i]="$PF_SOFT"
-            # Первое замечание или препятствие словами — для карточки: одно
-            # число «замечаний: 1» не говорит, что именно не так.
-            UD_VWHY[i]=""
-            for m in ${PF_MSGS[@]+"${PF_MSGS[@]}"}; do case "$m" in e\|*|w\|*) UD_VWHY[i]="${m#?|}"; break ;; esac; done
-            # Мешает только ОС, а обновление Ubuntu это лечит — сказать, где оно.
-            if [ "$PF_MUST" -gt 0 ] && [ "$PF_MUST" -eq "$PF_OSMUST" ] && osup_hint_ok "$id"; then
-                ut "обновить Ubuntu: пункт o" "upgrade Ubuntu: item o"; UD_VWHY[i]+=" ${UI_TX}"
-            fi
         fi
     done
     # Сам goInstaller.
@@ -15006,7 +16030,7 @@ ui_model_load() {
     shield_state --live; shield_probs
     # Числа статистики защиты — только для открытой «Аркады».
     if [ "${UI_COMPS:-0}" = 1 ]; then ui_sh_model; fi
-    UD_PROB=(${OSUP_PROBS[@]+"${OSUP_PROBS[@]}"} ${SHIELD_PROBS[@]+"${SHIELD_PROBS[@]}"} "${UI_CERTP[@]}" ${UD_PROB[@]+"${UD_PROB[@]}"} ${COMP_BOTP[@]+"${COMP_BOTP[@]}"})
+    UD_PROB=(${OSUP_PROBS[@]+"${OSUP_PROBS[@]}"} ${SHIELD_PROBS[@]+"${SHIELD_PROBS[@]}"} ${UI_CERTP[@]+"${UI_CERTP[@]}"} ${UD_PROB[@]+"${UD_PROB[@]}"} ${COMP_BOTP[@]+"${COMP_BOTP[@]}"})
     # Компоненты apt — только для открытой «Аркады» (UI_COMPS): таймеру сводки
     # при входе они не нужны.
     UD_COMPUP=0
@@ -15056,7 +16080,7 @@ ui_pf_load() {  # ui_pf_load <id> <режим>
 # Итог проверки для каждого режима — тег в вопросе о режиме.
 ui_modes_load() {  # ui_modes_load <индекс продукта>
     local m id="${PRODUCTS[$1]}"
-    declare -gA UI_MVBAD=() UI_MVNOTES=()
+    UI_MVBAD=(); UI_MVNOTES=()
     _ui_modes_scan() {
         for m in ${UD_MODES[$1]}; do
             preflight "$id" "$m" >/dev/null 2>&1
@@ -15067,23 +16091,47 @@ ui_modes_load() {  # ui_modes_load <индекс продукта>
 }
 # Карта портов: группы по владельцу — продукты серии, потом система и прочие.
 ui_ports_load() {
-    local p a po pr pi own id what key i
+    local p a po pr pi own id what key dname
     declare -A rows=() seenp=()
     scan_listeners; scan_docker
-    while IFS='|' read -r p a po pr pi; do
-        [ -n "$po" ] || continue
-        [ -z "${seenp[$po/$p]:-}" ] || continue
-        seenp[$po/$p]=1
-        own=$(holder_product "$pr" "$pi")
-        what="$pr"
-        for id in "${PRODUCTS[@]}"; do
-            [ "$own" = "$id" ] || continue
-            what=$({ for m in $(prod_modes "$id") pro; do prod_ports "$id" "$m"; done; prod_ports_opt "$id"; } | awk -F'|' -v P="$po" -v Q="$p" '$1==Q && $2==P {print $4; exit}')
-            [ -n "$what" ] || what="$pr"
-        done
-        case "$own" in govless|gotelegram|godns|gokaskad|gowarp|goamnezia) key="$own" ;; system) key="@system" ;; *) key="@other" ;; esac
-        rows[$key]+="${rows[$key]:+;}$po/$p|$pr|$what"
-    done < <(printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n -k1,1)
+    if [ -n "$LISTENERS" ]; then
+        while IFS='|' read -r p a po pr pi; do
+            [ -n "$po" ] || continue
+            [ -z "${seenp[$po/$p]:-}" ] || continue
+            seenp[$po/$p]=1
+            if [ "$pr" = docker-proxy ] && dname=$(_docker_holder "$p" "$po"); then
+                own=$(container_product "$dname"); pr="docker:$dname"
+            else
+                own=$(holder_product "$pr" "$pi")
+            fi
+            what="$pr"
+            for id in "${PRODUCTS[@]}"; do
+                [ "$own" = "$id" ] || continue
+                what=$({ for m in $(prod_modes "$id") pro; do prod_ports "$id" "$m"; done; prod_ports_opt "$id"; } | awk -F'|' -v P="$po" -v Q="$p" '$1==Q && $2==P {print $4; exit}')
+                [ -n "$what" ] || what="$pr"
+                break
+            done
+            case "$own" in govless|gotelegram|godns|gokaskad|gowarp|goamnezia) key="$own" ;; system) key="@system" ;; *) key="@other" ;; esac
+            rows[$key]+="${rows[$key]:+;}$po/$p|$pr|$what"
+        done < <(printf '%s\n' "$LISTENERS" | sort -t'|' -k3,3n -k1,1)
+    fi
+    if [ -n "$DOCKER_PORTS" ]; then
+        while IFS='|' read -r p po dname; do
+            [ -n "$po" ] || continue
+            [ -z "${seenp[$po/$p]:-}" ] || continue
+            seenp[$po/$p]=1
+            own=$(container_product "$dname")
+            pr="docker:$dname"; what="$pr"
+            for id in "${PRODUCTS[@]}"; do
+                [ "$own" = "$id" ] || continue
+                what=$({ for m in $(prod_modes "$id") pro; do prod_ports "$id" "$m"; done; prod_ports_opt "$id"; } | awk -F'|' -v P="$po" -v Q="$p" '$1==Q && $2==P {print $4; exit}')
+                [ -n "$what" ] || what="$pr"
+                break
+            done
+            case "$own" in govless|gotelegram|godns|gokaskad|gowarp|goamnezia) key="$own" ;; *) key="@other" ;; esac
+            rows[$key]+="${rows[$key]:+;}$po/$p|$pr|$what"
+        done < <(printf '%s\n' "$DOCKER_PORTS" | sort -t'|' -k2,2n -k1,1)
+    fi
     UI_PG_NAME=(); UI_PG_ROWS=()
     for id in "${PRODUCTS[@]}"; do [ -n "${rows[$id]:-}" ] && { UI_PG_NAME+=("$(prod_name "$id")"); UI_PG_ROWS+=("${rows[$id]}"); }; done
     if [ -n "${rows[@system]:-}" ]; then ut "система" "system"; UI_PG_NAME+=("$UI_TX"); UI_PG_ROWS+=("${rows[@system]}"); fi
@@ -15095,8 +16143,28 @@ ui_ports_load() {
 # ── опрос GitHub в фоне с ходом для заставки ───────────────────────────
 # Восемь строк: goInstaller, ключ, шесть продуктов. Каждая задача по
 # окончании кладёт файл в UI_POLLDIR; экран читает их на каждом такте.
+ui_poll_stop() {
+    local g="${UI_POLLPID:-}" t="" i
+    if [ -n "$g" ] && [ ! -e "${UI_POLLDIR:-/nonexistent}/all" ]; then
+        kill -STOP -- "-$g" 2>/dev/null
+        t=$(_proc_tree "$g")
+        # shellcheck disable=SC2086
+        { kill -TERM -- "-$g"; kill -TERM $t; kill -CONT -- "-$g"; kill -CONT $t; } 2>/dev/null
+        for ((i = 0; i < 10; i++)); do
+            # shellcheck disable=SC2086
+            { kill -0 -- "-$g" || kill -0 $t; } 2>/dev/null || break
+            command sleep 0.05
+        done
+        # shellcheck disable=SC2086
+        [ "$i" -lt 10 ] || { kill -KILL -- "-$g"; kill -KILL $t; } 2>/dev/null
+    fi
+    [ -n "${UI_POLLDIR:-}" ] && rm -rf -- "$UI_POLLDIR"
+    UI_POLLDIR=""; UI_POLLPID=""; UI_POLL=""; UI_PI_DONE=(); UI_PI_CACHE_KEY=""
+    return 0
+}
 ui_poll_start() {
     local id cfg
+    ui_poll_stop
     # Без сети (GOINST_NO_NET) не опрашиваем и по таймеру меню: с подставным
     # ключом опрос получал отказ и затирал кеш версий пустыми строками.
     [ -z "${GOINST_NO_NET:-}" ] || return 1
@@ -15106,18 +16174,21 @@ ui_poll_start() {
     [ -n "${UI_POLLSWEPT:-}" ] || { UI_POLLSWEPT=1; ui_poll_sweep; }
     UI_POLLDIR=$(mktemp -d "${TMPDIR:-/tmp}/goinst-poll.XXXXXX") || return 1
     UI_POLLT0=$SECONDS
-    (
+    UI_PI_DONE=(); UI_PI_CACHE_KEY=""
+    UI_POLLPID=$(set -m; (
         # Конфиг curl с ключом — внутри UI_POLLDIR (0700): меню при выходе и
         # при падении стирает каталог целиком. Подоболочку меню гасит TERM-ом —
         # без ловушки она умирала до `rm -f "$cfg"`, и ключ GitHub оставался в
-        # /tmp/goinst-pollc.* (стенд Kaskad, Н-93). Фоновые запросы опроса не
-        # гасим, но и их временные файлы (конфиги с ключом goinst-tok.*,
-        # goinst-self.*) — в том же каталоге: TMPDIR опроса указывает туда.
+        # /tmp/goinst-pollc.* (стенд Kaskad, Н-93). Фоновые запросы опроса
+        # идут в той же группе процессов (set -m), а их временные файлы —
+        # в том же каталоге (TMPDIR="$UI_POLLDIR").
         cfg="$UI_POLLDIR/cfg"; export TMPDIR="$UI_POLLDIR"
-        trap 'rm -f "$cfg"' EXIT
+        _GH_TMP_CFGS=()
+        _UI_POLL_TRAP_PID="$BASHPID"
+        trap '_gh_cfg_clean; rm -f "$cfg"' EXIT
         trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
         ( umask 077; : > "$cfg" ) 2>/dev/null || exit 0
-        { echo 'silent'; echo 'location'; echo 'fail'; gh_cfg_net
+        { echo 'silent'; echo 'location'; gh_cfg_net
           printf 'header = "Authorization: token %s"\n' "$TOKEN"; } > "$cfg"
         # Повторы и «сети нет» — общие на весь опрос: заставка их показывает.
         GH_RETRY_LOG="$UI_POLLDIR/retries"; GH_DOWN_FILE="$UI_POLLDIR/down"; GH_SAY=""
@@ -15133,8 +16204,8 @@ ui_poll_start() {
         wait
         rm -f "$cfg"
         : > "$UI_POLLDIR/all"
-    ) </dev/null >/dev/null 2>&1 &
-    UI_POLLPID=$!
+    ) </dev/null >/dev/null 2>&1 & printf '%s' "$!") || UI_POLLPID=""
+    case "$UI_POLLPID" in ''|*[!0-9]*) UI_POLLPID=""; rm -rf -- "$UI_POLLDIR"; UI_POLLDIR=""; return 1 ;; esac
     return 0
 }
 # Остатки прежних запусков: до 1.3.3 конфиг с ключом лежал отдельно
@@ -15144,59 +16215,89 @@ ui_poll_start() {
 ui_poll_sweep() {
     local d="${TMPDIR:-/tmp}"
     [ -d "$d" ] || return 0
-    find "$d" -maxdepth 1 -user "$EUID" -mmin +30 \( \( -name 'goinst-pollc.*' -type f \) -o \( -name 'goinst-poll.*' -type d \) \) \
-        -exec rm -rf -- {} + 2>/dev/null
+    find "$d" -maxdepth 1 -user "$EUID" -mmin +30 \( \
+        \( \( -name 'goinst-pollc.*' -o -name 'goinst-tok.*' -o -name 'goinst-curl.*' -o -name 'goinst-vercurl.*' -o -name 'goinst-self.*' -o -name 'goinst-dg.*' \) -type f \) \
+        -o \( -name 'goinst-poll.*' -type d \) \
+    \) -exec rm -rf -- {} + 2>/dev/null
+    return 0
+}
+# Лёгкий подсчёт ответивших для главного меню — без подоболочек и чтения кеша.
+ui_poll_count() {
+    local n=0 id
+    [ -n "${UI_POLLDIR:-}" ] || { UI_POLL=""; return 0; }
+    [ -e "$UI_POLLDIR/self" ] && n=$(( n + 1 ))
+    [ -e "$UI_POLLDIR/key" ] && n=$(( n + 1 ))
+    for id in "${PRODUCTS[@]}"; do [ -e "$UI_POLLDIR/p_$id" ] && n=$(( n + 1 )); done
+    UI_POLL="$n"
     return 0
 }
 # Состояние опроса → строки заставки UI_PI_* и счётчик UI_POLL.
+# Готовые строки кешируются в UI_PI_DONE[], чтобы 10 Гц спиннер на заставке не
+# пересобирал их сотней подоболочек на каждом тике.
+UI_PI_CACHE_KEY=""; UI_PI_DONE=()
 ui_poll_state() {
-    local i id n=0 st res tok k den
+    local i id n=0 st res tok k den key="${UI_POLLDIR:-}|${UI_C:-80}|${LANG_CODE:-ru}" idx
     UI_PI_NOTE=""
     if [ -s "$UI_POLLDIR/retries" ]; then
-        local lrc ltry ltot
-        read -r lrc ltry ltot < <(tail -n 1 "$UI_POLLDIR/retries")
+        local _rl="" _last="" lrc ltry ltot
+        while IFS= read -r _rl || [ -n "$_rl" ]; do [ -n "$_rl" ] && _last="$_rl"; done < "$UI_POLLDIR/retries"
+        read -r lrc ltry ltot <<<"$_last"
         UI_PI_NOTE="$(bi "GitHub отвечает с трудом, повтор ${ltry} из ${ltot}" "GitHub answers with difficulty, retry ${ltry} of ${ltot}"): $(gh_net_reason "$lrc")"
     fi
-    UI_PI_NAME=("goInstaller"); ut "ключ доступа" "access key"; UI_PI_NAME+=("$UI_TX")
-    for id in "${PRODUCTS[@]}"; do UI_PI_NAME+=("$(prod_name "$id")"); done
-    UI_PI_ST=(); UI_PI_RES=(); UI_PI_TOK=()
-    if [ -e "$UI_POLLDIR/self" ]; then
+    if [ "$UI_PI_CACHE_KEY" != "$key" ] || [ "${#UI_PI_NAME[@]}" -ne $(( ${#PRODUCTS[@]} + 2 )) ]; then
+        UI_PI_CACHE_KEY="$key"
+        UI_PI_NAME=("goInstaller"); ut "ключ доступа" "access key"; UI_PI_NAME+=("$UI_TX")
+        for id in "${PRODUCTS[@]}"; do UI_PI_NAME+=("$(prod_name "$id")"); done
+        UI_PI_ST=(); UI_PI_RES=(); UI_PI_TOK=(); UI_PI_DONE=()
+        for ((i = 0; i < ${#UI_PI_NAME[@]}; i++)); do
+            UI_PI_ST[i]=run; UI_PI_RES[i]=""; UI_PI_TOK[i]=text; UI_PI_DONE[i]=0
+        done
+    fi
+    if [ "${UI_PI_DONE[0]:-0}" != 1 ] && [ -e "$UI_POLLDIR/self" ]; then
         local sv; sv=$(ver_cache_get "$SELF_ID" "$(self_own_ref)" 2>/dev/null) || sv=""
-        UI_PI_ST+=(done); UI_PI_RES+=("${sv:-$GOINST_VERSION}"); if [ -n "$sv" ] && ver_newer "$GOINST_VERSION" "$sv"; then UI_PI_TOK+=(update); else UI_PI_TOK+=(text); fi
-    else UI_PI_ST+=(run); UI_PI_RES+=(""); UI_PI_TOK+=(text); fi
-    if [ -e "$UI_POLLDIR/key" ]; then
+        UI_PI_ST[0]=done; UI_PI_RES[0]="${sv:-$GOINST_VERSION}"
+        if [ -n "$sv" ] && ver_newer "$GOINST_VERSION" "$sv"; then UI_PI_TOK[0]=update; else UI_PI_TOK[0]=text; fi
+        UI_PI_DONE[0]=1
+    fi
+    if [ "${UI_PI_DONE[1]:-0}" != 1 ] && [ -e "$UI_POLLDIR/key" ]; then
         IFS='|' read -r st den _ < "$UI_POLLDIR/key"
         k=0; for id in $den; do [ "$id" = pro ] && k=$(( k + 1 )); done
         case "$st" in
-            ok|denied) ut "открывает $(( 6 - k )) из 6" "opens $(( 6 - k )) of 6"; UI_PI_ST+=(done); UI_PI_RES+=("$UI_TX"); if [ "$k" -gt 0 ]; then UI_PI_TOK+=(warn); else UI_PI_TOK+=(text); fi ;;
-            bad) ut "401: ключ не принят" "401: key rejected"; UI_PI_ST+=(fail); UI_PI_RES+=("$UI_TX"); UI_PI_TOK+=(err) ;;
-            *) UI_PI_ST+=(fail); UI_PI_RES+=(""); UI_PI_TOK+=(err) ;;
+            ok|denied) ut "открывает $(( 6 - k )) из 6" "opens $(( 6 - k )) of 6"; UI_PI_ST[1]=done; UI_PI_RES[1]="$UI_TX"; if [ "$k" -gt 0 ]; then UI_PI_TOK[1]=warn; else UI_PI_TOK[1]=text; fi ;;
+            bad) ut "401: ключ не принят" "401: key rejected"; UI_PI_ST[1]=fail; UI_PI_RES[1]="$UI_TX"; UI_PI_TOK[1]=err ;;
+            *) UI_PI_ST[1]=fail; UI_PI_RES[1]=""; UI_PI_TOK[1]=err ;;
         esac
-    else UI_PI_ST+=(run); UI_PI_RES+=(""); UI_PI_TOK+=(text); fi
+        UI_PI_DONE[1]=1
+    fi
     for ((i = 0; i < ${#PRODUCTS[@]}; i++)); do
+        idx=$(( i + 2 ))
+        [ "${UI_PI_DONE[$idx]:-0}" = 1 ] && continue
         id="${PRODUCTS[$i]}"
-        if [ -e "$UI_POLLDIR/p_$id" ]; then
-            if [ -s "$UI_POLLDIR/p_$id" ]; then UI_PI_ST+=(fail); UI_PI_RES+=(""); UI_PI_TOK+=(err); continue; fi
-            # Ветки — сколько встанет в строку: в окне 46 это две, в 80 — все
-            # три. Не вставшие — числом: обрезанный номер версии врал бы.
-            local refs mv dv room=60 cand shown=0 left; read -r -a refs <<<"$(prod_refs "$id")"
-            [ "${UI_C:-80}" -lt 60 ] && room=26
-            res=""
-            for dv in ${refs[@]+"${refs[@]}"}; do
-                mv=$(ver_cache_get "$id" "$dv" 2>/dev/null) || mv=""
-                cand="${res:+$res · }${dv} ${mv:-—}"; left=$(( ${#refs[@]} - shown - 1 ))
-                if [ -n "$res" ] && [ $(( $(str_len "$cand") + (left > 0 ? 3 : 0) )) -gt "$room" ]; then break; fi
-                res="$cand"; shown=$(( shown + 1 ))
-            done
-            [ "$shown" -lt "${#refs[@]}" ] && res+=" +$(( ${#refs[@]} - shown ))"
-            [ -n "$res" ] || res="main —"
-            # «Есть новее» — в ветке по умолчанию: у стоящего это его ветка.
-            mv=$(prod_best_remote "$id" 2>/dev/null) || mv=""; mv="${mv#* }"
-            tok=text
-            if prod_installed "$id"; then local lv; lv=$(prod_version "$id" 2>/dev/null) || lv=""; [ -n "$lv" ] && [ -n "$mv" ] && ver_newer "$lv" "$mv" && tok=update
-            elif ui_is_new "$id"; then tok=new; fi
-            UI_PI_ST+=(done); UI_PI_RES+=("$res"); UI_PI_TOK+=("$tok")
-        else UI_PI_ST+=(run); UI_PI_RES+=(""); UI_PI_TOK+=(text); fi
+        [ -e "$UI_POLLDIR/p_$id" ] || continue
+        if [ -s "$UI_POLLDIR/p_$id" ]; then
+            UI_PI_ST[$idx]=fail; UI_PI_RES[$idx]=""; UI_PI_TOK[$idx]=err; UI_PI_DONE[$idx]=1; continue
+        fi
+        # Ветки — сколько встанет в строку: в окне 46 это две, в 80 — все
+        # три. Не вставшие — числом: обрезанный номер версии врал бы.
+        local refs mv dv room=60 cand shown=0 left _clen
+        read -r -a refs <<<"$(prod_refs "$id")"
+        [ "${UI_C:-80}" -lt 60 ] && room=26
+        res=""
+        for dv in ${refs[@]+"${refs[@]}"}; do
+            mv=$(ver_cache_get "$id" "$dv" 2>/dev/null) || mv=""
+            cand="${res:+$res · }${dv} ${mv:-—}"; left=$(( ${#refs[@]} - shown - 1 ))
+            _str_len_v _clen "$cand"
+            if [ -n "$res" ] && [ $(( _clen + (left > 0 ? 3 : 0) )) -gt "$room" ]; then break; fi
+            res="$cand"; shown=$(( shown + 1 ))
+        done
+        [ "$shown" -lt "${#refs[@]}" ] && res+=" +$(( ${#refs[@]} - shown ))"
+        [ -n "$res" ] || res="main —"
+        # «Есть новее» — в ветке по умолчанию: у стоящего это его ветка.
+        mv=$(prod_best_remote "$id" 2>/dev/null) || mv=""; mv="${mv#* }"
+        tok=text
+        if prod_installed "$id"; then local lv; lv=$(prod_version "$id" 2>/dev/null) || lv=""; [ -n "$lv" ] && [ -n "$mv" ] && ver_newer "$lv" "$mv" && tok=update
+        elif ui_is_new "$id"; then tok=new; fi
+        UI_PI_ST[$idx]=done; UI_PI_RES[$idx]="$res"; UI_PI_TOK[$idx]="$tok"; UI_PI_DONE[$idx]=1
     done
     for st in "${UI_PI_ST[@]}"; do case "$st" in done|fail) n=$(( n + 1 )) ;; esac; done
     UI_POLL="$n"
@@ -15210,14 +16311,14 @@ ui_poll_finish() {
     if [ -r "$UI_POLLDIR/key" ]; then IFS='|' read -r st den UI_NETRC < "$UI_POLLDIR/key"; TOKEN_STATUS="$st"; TOKEN_DENIED="$den"; UI_KEYAT=$(date +%H:%M); fi
     # Ключ из окружения сохраняем, когда он подтвердился: иначе установка
     # одной командой работала бы ровно один раз.
-    if [ "${TOKEN_FROM:-}" = env ] && [ "${TOKEN_STATUS:-}" = ok ] && [ "$TOKEN" != "$(head -1 "$TOKEN_FILE" 2>/dev/null)" ]; then token_save "$TOKEN" >/dev/null 2>&1 || true; fi
+    if [ "${TOKEN_FROM:-}" = env ] && [ "${TOKEN_STATUS:-}" = ok ] && [ ! -s "$TOKEN_FILE" ]; then token_save "$TOKEN" >/dev/null 2>&1 || true; fi
     UI_POLLERR=""
     if gh_limited >/dev/null; then UI_POLLERR=rate; UI_RESET=$(gh_reset_text)
     elif [ "${TOKEN_STATUS:-}" = nonet ]; then UI_POLLERR=github
     else UI_SVED=$(date +%H:%M); fi
     UI_POLLOK=0; local s; for s in ${UI_PI_ST[@]+"${UI_PI_ST[@]}"}; do [ "$s" = done ] && UI_POLLOK=$(( UI_POLLOK + 1 )); done
     VER_NET_TRIED="yes"; _ver_mark_ok "${PRODUCTS[@]}"
-    rm -rf "$UI_POLLDIR"; UI_POLLDIR=""; UI_POLL=""; UI_POLLPID=""
+    rm -rf "$UI_POLLDIR"; UI_POLLDIR=""; UI_POLL=""; UI_POLLPID=""; UI_PI_DONE=(); UI_PI_CACHE_KEY=""
 }
 
 # ── клавиши ────────────────────────────────────────────────────────────
@@ -15256,9 +16357,10 @@ ui_read_key() {
                 # (rxvt, PuTTY), «\033[[B» (консоль Linux). F1, F10, F11 не
                 # берём: их перехватывают система и терминалы.
                 OQ) UI_KEY=f2 ;; OR) UI_KEY=f3 ;; OS) UI_KEY=f4 ;;
-                '[1'|'[['|'[4'|'[5'|'[6'|'[7'|'[8')
+                '['[A-Za-z~]|O?) UI_KEY=other ;;
+                '['*)
                     local tail="" ch
-                    while IFS= read -rsn1 -t 0.05 ch; do tail+="$ch"; case "$ch" in '~'|[A-E]) break ;; esac; done
+                    while IFS= read -rsn1 -t 0.05 ch; do tail+="$ch"; case "$ch" in '~'|[A-Za-z]) break ;; esac; done
                     case "$rest$tail" in
                         '[12~'|'[[B'|'[1;1Q'|'[1Q') UI_KEY=f2 ;;
                         '[13~'|'[[C'|'[1R') UI_KEY=f3 ;;
@@ -15284,7 +16386,12 @@ ui_read_key() {
         burst="${burst//$'\r'/}"; burst="${burst//"$k"/}"
         if [ -n "$burst" ]; then UI_KEY=paste; return 0; fi
     fi
-    [ "${UI_INPUT:-0}" = 0 ] && case "$k" in з|З) k=p ;; к|К) k=r ;; д|Д) k=l ;; г|Г) k=u ;; й|Й) k=q ;; с|С) k=c ;; ф|Ф) k=a ;; щ|Щ) k=o ;; ы|Ы) k=s ;; л|Л) k=k ;; у|У) k=e ;; esac
+    if [ "${UI_INPUT:-0}" = 0 ]; then
+        case "$k" in
+            [A-Z]) k="${k,}" ;;
+            з|З) k=p ;; к|К) k=r ;; д|Д) k=l ;; г|Г) k=u ;; й|Й) k=q ;; с|С) k=c ;; ф|Ф) k=a ;; щ|Щ) k=o ;; ы|Ы) k=s ;; л|Л) k=k ;; у|У) k=e ;; ч|Ч) k=x ;;
+        esac
+    fi
     UI_KEY="$k"
 }
 
@@ -15323,19 +16430,25 @@ ui_back_to() {  # ui_back_to <экран> — назад до него, нет �
     ui_root menu
 }
 
-ui_enter_screen() { printf '\033[?1049h\033[?25l' >/dev/tty 2>/dev/null || printf '\033[?1049h\033[?25l'; UI_ALT=1; }
-ui_leave_screen() { printf '\033[0m\033[?25h\033[?1049l' >/dev/tty 2>/dev/null || printf '\033[0m\033[?25h\033[?1049l'; UI_ALT=0; }
+ui_enter_screen() { printf '\033[?1049h\033[?25l\033[?2004l' >/dev/tty 2>/dev/null || printf '\033[?1049h\033[?25l\033[?2004l'; UI_ALT=1; }
+ui_leave_screen() {
+    printf '\033[0m\033[?25h\033[?1049l' >/dev/tty 2>/dev/null || printf '\033[0m\033[?25h\033[?1049l'
+    [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true
+    UI_ALT=0
+}
 
 # Нарисовать текущий экран.
 ui_draw() {
     local p="${UI_WP:-0}"
-    UI_SPIN="${UI_SPINS:0:1}"
-    case "$UI_C" in 40) UI_SCR_DRAWN=small; ui_scr_small; ui_compose; ui_emit
-                        [ -n "${GOINST_UI_TRACE:-}" ] && printf 'small\n' >> "${GOINST_UI_TRACE}.draw"
-                        return 0 ;; esac
+    UI_SPIN="${UI_SPINS:-⠋}"; UI_SPIN="${UI_SPIN:0:1}"
+    if [ "${UI_SMALL:-0}" = 1 ] || [ "$UI_C" = 40 ]; then
+        UI_SCR_DRAWN=small; ui_scr_small; ui_compose; ui_emit
+        [ -n "${GOINST_UI_TRACE:-}" ] && printf 'small\n' >> "${GOINST_UI_TRACE}.draw"
+        return 0
+    fi
     UI_SCR_DRAWN="$UI_SCR"
     case "$UI_SCR" in
-        menu)    [ -n "${UI_POLLDIR:-}" ] && ui_poll_state; ui_scr_menu "$UI_CUR" ;;
+        menu)    [ -n "${UI_POLLDIR:-}" ] && ui_poll_count; ui_scr_menu "$UI_CUR" ;;
         splash)  ui_poll_state; ui_scr_splash ;;
         product) ui_scr_product "$p" "$UI_CUR" ;;
         mode)    ui_scr_mode "$p" "$UI_CUR" "${UI_ONLY:-0}" ;;
@@ -15395,6 +16508,8 @@ ui_scr_uninstall() {
     ut "Удалить вместе с ключом" "Remove, key included"; ui_item 1 "$UI_TX" uninstall_drop
     if [ -f "$TOKEN_FILE" ]; then ut "Удалить, ключ оставить" "Remove, keep the key"; ui_item 2 "$UI_TX" uninstall_keep; fi
     ut "Назад" "Back"; ui_item 0 "$UI_TX" back
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     ui_choicerows "$UI_CUR"
     local a; ut "выбрать" "choose"; a="$UI_TX"; ut "назад" "back"; ui_keys_fit "1–2|$a|" "0|$UI_TX|"
 }
@@ -15455,6 +16570,8 @@ ui_scr_selfupd() {
     # С экрана обновления — к выбору ветки: пункт один на оба пути.
     ui_self_branches
     if [ -z "${UI_SELFPICK:-}" ] && [ "${#UI_BR[@]}" -gt 1 ]; then ut "Другая ветка" "Another branch"; ui_item 3 "$UI_TX" selfref; fi
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     ui_choicerows "$UI_CUR"
     local a b; ut "да" "yes"; a="$UI_TX"; ut "нет" "no"; b="$UI_TX"; ut "назад" "back"; ui_keys_fit "1|$a|" "2|$b|" "0|$UI_TX|"
 }
@@ -15767,7 +16884,7 @@ ui_scr_compconfirm() {  # ui_scr_compconfirm <cur>
     ut "Обновить компоненты" "Update the components"; ui_hdr "title${UI_US}${UI_TX}${UI_RS}" "$(comp_lists_label)"; ui_body ""
     for i in $UI_CSEL; do
         UI_SEG=""; ui_padr "${CA_NAME[$i]}" 14; _s name "  $UI_P"
-        if [ -n "${CA_CAND[$i]}" ]; then _s text "${CA_VER[$i]}"; _s muted " → "; _s update "${CA_CAND[$i]}"
+        if [ -n "${CA_CAND[$i]}" ]; then _ui_vshort "${CA_VER[$i]}" "${CA_CAND[$i]}"; _s text "${CA_VER[$i]}"; _s muted " → "; _s update "$UI_P"
         else ut "пакеты группы" "group packages"; _s update "↑ $UI_TX"; fi
         M+=("$UI_SEG")
     done
@@ -15781,7 +16898,8 @@ ui_scr_compconfirm() {  # ui_scr_compconfirm <cur>
         # Не больше двух строк имён; не влезли — «и ещё N», а не молча.
         ui_wrap "$COMP_DRY_INST" $(( UI_C - 6 ))
         if [ "${#UI_WRAP[@]}" -gt 2 ]; then
-            local -a pk=($COMP_DRY_INST); local k
+            local -a pk=(); local k
+            read -r -a pk <<<"$COMP_DRY_INST"
             for ((k = ${#pk[@]} - 1; k > 0; k--)); do
                 ut "и ещё $(( ${#pk[@]} - k ))" "and $(( ${#pk[@]} - k )) more"
                 ui_wrap "${pk[*]:0:k} ${UI_TX}" $(( UI_C - 6 ))
@@ -15812,8 +16930,15 @@ ui_scr_compconfirm() {  # ui_scr_compconfirm <cur>
         [ -z "$COMP_DRY_ERR" ] && { ut "apt ничего не обновит." "apt will upgrade nothing."; ui_body "muted${UI_US}  ${UI_TX}${UI_RS}"; ui_body ""; }
         ut "Назад" "Back"; ui_item 0 "$UI_TX" back
     fi
+    [ "$UI_CUR" -lt "${#IT_KEY[@]}" ] || UI_CUR=$(( ${#IT_KEY[@]} - 1 ))
+    [ "$UI_CUR" -lt 0 ] && UI_CUR=0
     ui_choicerows "$UI_CUR"
-    local a b; ut "да" "yes"; a="$UI_TX"; ut "нет" "no"; b="$UI_TX"; ut "назад" "back"; ui_keys_fit "1|$a|" "2|$b|" "0|$UI_TX|"
+    local a b
+    if [ -z "$COMP_DRY_ERR" ] && [ "$n" -gt 0 ]; then
+        ut "да" "yes"; a="$UI_TX"; ut "нет" "no"; b="$UI_TX"; ut "назад" "back"; ui_keys_fit "1|$a|" "2|$b|" "0|$UI_TX|"
+    else
+        ut "назад" "back"; ui_keys_fit "0|$UI_TX|"
+    fi
 }
 # Войти на экран: свежие сведения; списки старше 12 часов — проверить в фоне.
 ui_comps_open() {
@@ -15854,8 +16979,9 @@ ui_nfs() {
 }
 # ui_padn <текст> <ширина> → UI_P: прижать вправо, длинное — как есть (без «…»).
 ui_padn() {
-    local s="$1" n="$2"
-    if [ "${#s}" -ge "$n" ]; then UI_P="$s"; else printf -v UI_P '%*s%s' "$(( n - ${#s} ))" '' "$s"; fi
+    local s="$1" n="$2" l _u='─' _c
+    if [ "${#_u}" -eq 1 ]; then l=${#s}; else _c="${s//[$'\x80'-$'\xbf']/}"; l=${#_c}; fi
+    if [ "$l" -ge "$n" ]; then UI_P="$s"; else printf -v UI_P '%*s%s' "$(( n - l ))" '' "$s"; fi
 }
 # ui_dec <десятые> → UI_P: «2,8» (en «2.8»).
 ui_dec() { local d=","; [ "${LANG_CODE:-ru}" = en ] && d="."; UI_P="$(( $1 / 10 ))$d$(( $1 % 10 ))"; }
@@ -15870,20 +16996,29 @@ ui_pl() {
 }
 # ui_padl / ui_padc <текст> <ширина> → UI_P: прижать вправо / по центру.
 ui_padl() {
-    local s="$1" n="$2"
-    if [ "${#s}" -gt "$n" ]; then UI_P="${s:0:$(( n - 1 ))}…"
-    else printf -v UI_P '%*s%s' "$(( n - ${#s} ))" '' "$s"; fi
+    local s="$1" n="$2" l _u='─' _c
+    if [ "${#_u}" -eq 1 ]; then l=${#s}; else _c="${s//[$'\x80'-$'\xbf']/}"; l=${#_c}; fi
+    if [ "$l" -gt "$n" ]; then
+        if [ "$n" -le 0 ]; then UI_P=""
+        elif [ "$n" -eq 1 ]; then UI_P="…"
+        elif [ "${#_u}" -eq 1 ]; then UI_P="${s:0:$(( n - 1 ))}…"
+        else _str_cut_v UI_P "$s" "$(( n - 1 ))"; UI_P+="…"; fi
+    else printf -v UI_P '%*s%s' "$(( n - l ))" '' "$s"; fi
 }
 ui_padc() {
-    local s="$1" n="$2" l
-    if [ "${#s}" -ge "$n" ]; then UI_P="${s:0:$n}"; return 0; fi
-    l=$(( (n - ${#s}) / 2 ))
-    printf -v UI_P '%*s%s%*s' "$l" '' "$s" "$(( n - ${#s} - l ))" ''
+    local s="$1" n="$2" l sl _u='─' _c
+    if [ "${#_u}" -eq 1 ]; then sl=${#s}; else _c="${s//[$'\x80'-$'\xbf']/}"; sl=${#_c}; fi
+    if [ "$sl" -ge "$n" ]; then
+        if [ "${#_u}" -eq 1 ]; then UI_P="${s:0:$n}"; else _str_cut_v UI_P "$s" "$n"; fi
+        return 0
+    fi
+    l=$(( (n - sl) / 2 ))
+    printf -v UI_P '%*s%s%*s' "$l" '' "$s" "$(( n - sl - l ))" ''
 }
 # ui_wrapk <текст> <ширина> [слово] → UI_WRAP: перенос, «·» держится за
 # словом слева, слово (ссылка) — всегда с новой строки (wrap макета).
 ui_wrapk() {
-    local w="$2" keep="${3:-}" word line=""
+    local w="$2" keep="${3:-}" word line="" _ll _wl
     local -a ws=() wl=()
     read -r -a wl <<<"$1"
     for word in ${wl[@]+"${wl[@]}"}; do
@@ -15892,7 +17027,10 @@ ui_wrapk() {
     UI_WRAP=()
     for word in ${ws[@]+"${ws[@]}"}; do
         if [ -z "$line" ]; then line="$word"
-        elif [ "$word" != "$keep" ] && [ $(( ${#line} + 1 + ${#word} )) -le "$w" ]; then line+=" $word"
+        elif [ "$word" != "$keep" ]; then
+            _str_len_v _ll "$line"; _str_len_v _wl "$word"
+            if [ $(( _ll + 1 + _wl )) -le "$w" ]; then line+=" $word"
+            else UI_WRAP+=("$line"); line="$word"; fi
         else UI_WRAP+=("$line"); line="$word"; fi
     done
     [ -n "$line" ] && UI_WRAP+=("$line")
@@ -15907,7 +17045,7 @@ ui_sh_mon() {  # ui_sh_mon <1–12> → UI_P
     local -a a
     if [ "${LANG_CODE:-ru}" = en ]; then a=(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
     else a=(янв фев мар апр май июн июл авг сен окт ноя дек); fi
-    UI_P="${a[$(( $1 - 1 ))]:-?}"
+    UI_P="${a[$(( 10#$1 - 1 ))]:-?}"
 }
 # Подпись дня (dlab макета): «вт 03.11» / «Tu 3 Nov» от 80 колонок, уже — «вт 03».
 ui_sh_dlab3() {  # ui_sh_dlab3 <dd> <mm> <день недели> <C> → UI_P
@@ -16006,7 +17144,7 @@ ui_sh_live() { case "${SHS_ST:-none}" in ok|off) [ "${SM_OK:-0}" = 1 ] ;; *) ret
 ui_sh_alarms() {  # ui_sh_alarms <ширина>
     local w="$1" l t
     UI_SHA=()
-    _sha() { ui_wrap "$2" "$w"; for l in "${UI_WRAP[@]}"; do UI_SHA+=("$1${UI_US}$l${UI_RS}"); done; }
+    _sha() { ui_wrap "$2" "$w"; for l in ${UI_WRAP[@]+"${UI_WRAP[@]}"}; do UI_SHA+=("$1${UI_US}$l${UI_RS}"); done; }
     [ "${SHS_ST:-}" = bad ] && { ut "✗ Не работает:" "✗ Not working:"; _sha err "$UI_TX ${SHS_WHY}"; }
     [ -n "${SHS_REJ:-}" ] && { ut "! Последний список отклонён:" "! The last list was rejected:"; _sha warn "$UI_TX ${SHS_REJ}"; }
     [ -n "${SHS_UPDERR:-}" ] && { ut "! Последнее обновление не скачалось:" "! The last update did not download:"; _sha warn "$UI_TX ${SHS_UPDERR}"; }
@@ -16224,8 +17362,8 @@ _sh_pn() {  # _sh_pn <порт> <число> <pw> <nw> <cw>
 _sh_nrow() { ui_nf "$1"; [ "${#UI_P}" -gt 9 ] && ui_nfs "$1"; ui_padn "$UI_P" 8; }
 # Ширина столбца чисел ПОРТОВ периода v: самое длинное из _sh_num, не меньше nw → UI_P.
 _sh_pnw() {  # _sh_pnw <v> <nw>
-    local j w="$2"
-    for ((j = $1 * 4; j < $1 * 4 + SM_PN[$1]; j++)); do _sh_num 1 "${SM_PV[j]}" "$2"; [ "${#UI_P}" -gt "$w" ] && w=${#UI_P}; done
+    local j w="$2" _l
+    for ((j = $1 * 4; j < $1 * 4 + SM_PN[$1]; j++)); do _sh_num 1 "${SM_PV[j]}" "$2"; _str_len_v _l "$UI_P"; [ "$_l" -gt "$w" ] && w=$_l; done
     UI_P=$w
 }
 # Карточка «Защиты» (card макета) для главного меню и меню «Защита» →
@@ -16428,8 +17566,15 @@ ui_scr_shield() {  # ui_scr_shield <cur>
         if [ "${#UI_SHA[@]}" -gt 0 ]; then
             for ((i = 0; i < 3; i++)); do
                 l="${UI_SHA[i]:-}"
-                if [ "$i" = 2 ] && [ "${#UI_SHA[@]}" -gt 3 ]; then ui_len "$l"; [ "$UI_N" -ge 41 ] || l+="text${UI_US} …${UI_RS}"; ui_fit "$l" 41; l="$UI_FIT"
-                    [ "$UI_FITN" -ge 41 ] && { l="${l%"${UI_RS}"}"; l="${l%?}…${UI_RS}"; }; fi
+                if [ "$i" = 2 ] && [ "${#UI_SHA[@]}" -gt 3 ]; then
+                    ui_len "$l"; [ "$UI_N" -ge 41 ] || l+="text${UI_US} …${UI_RS}"; ui_fit "$l" 41; l="$UI_FIT"
+                    if [ "$UI_FITN" -ge 41 ]; then
+                        local _st="${l%"${UI_RS}"}" _sh _sx _sl
+                        _sh="${_st%"${UI_US}"*}"; _sx="${_st##*"${UI_US}"}"
+                        _str_len_v _sl "$_sx"
+                        if [ "$_sl" -gt 0 ]; then _str_cut_v _sx "$_sx" $(( _sl - 1 )); l="${_sh}${UI_US}${_sx}…${UI_RS}"; fi
+                    fi
+                fi
                 _P1 "$l"
             done
         else
@@ -16810,7 +17955,7 @@ ui_sh_reset() {
     fi
     ut "Обнуляю статистику…" "Resetting the statistics…"; UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 60 )); ui_draw
     if shield_stats_reset >/dev/null 2>&1; then
-        UI_NOTE=""; UI_SHH=done; printf -v UI_SHRT '%(%d.%m.%Y %H:%M)T' -1
+        UI_NOTE=""; UI_SHH=done; _fmt_epoch_v UI_SHRT '%d.%m.%Y %H:%M' -1
         ui_sh_model
     else
         ut "Не обнулилось: " "Did not reset: "; UI_NOTE="$UI_TX${SHIELD_ERR:-?}"; UI_NOTE_T=$(( SECONDS + 6 )); UI_SHH=main
@@ -16830,12 +17975,14 @@ ui_shield_cardlines() {
 # скачивания), потом назад на экран со свежим состоянием.
 ui_shield_run() {  # ui_shield_run <функция> [аргументы]
     local st
-    ui_osup_guard && return 0
+    [ "$1" = _shield_node_say ] || { ui_osup_guard && return 0; }
     ui_comp_refresh_stop
     ui_leave_screen; clear 2>/dev/null || true
     st=$(stty -g 2>/dev/null) || st=""
-    "$@"
-    [ -n "$st" ] && stty "$st" 2>/dev/null
+    trap ':' INT
+    "$@" || true
+    [ -n "$st" ] && stty "$st" 2>/dev/null || { [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true; }
+    if [ "${_UI_TRAP_PID:-}" = "$BASHPID" ]; then trap 'ui_leave_screen; exit 130' INT; else trap - INT; fi
     [ "$1" = shield_list_menu ] || _shield_pause
     ui_flush_input
     ui_enter_screen
@@ -16852,31 +17999,44 @@ ui_comp_refresh_start() {
     # породилось после снимка дерева. Подоболочка $( ) выходит сразу —
     # строк о завершении задания на экране нет.
     UI_APTPID=$(set -m; ( comp_refresh >/dev/null 2>&1; printf '%s|%s\n' "$?" "$COMP_REFRESH_WHY" > "$UI_APTDIR/rc.tmp" 2>/dev/null && mv -f "$UI_APTDIR/rc.tmp" "$UI_APTDIR/rc" 2>/dev/null ) </dev/null >/dev/null 2>&1 & printf '%s' "$!") || UI_APTPID=""
-    case "$UI_APTPID" in ''|*[!0-9]*) UI_APTPID="" ;; esac
+    case "$UI_APTPID" in ''|*[!0-9]*) UI_APTPID=""; rm -rf -- "$UI_APTDIR"; UI_APTDIR=""; return 1 ;; esac
     return 0
 }
 # Фоновая проверка живёт, только пока открыт экран «Компоненты»: установщик
 # продукта, самообновление и apt самого человека иначе упёрлись бы в замок
 # списков apt, а после выхода из меню она висела бы до 180 с. Гасим всё:
 # группу останавливаем (STOP — новых процессов не будет), снимаем дерево
-# (timeout уходит в свою группу, но остаётся потомком), шлём TERM группе и
-# дереву (apt убирает за собой), даём до 0,5 с и добиваем KILL. Итог уже
+# (timeout без --foreground уходит в свою группу, но остаётся потомком),
+# останавливаем и его, переснимаем дерево, шлём TERM и добиваем KILL. Итог уже
 # записан (rc) — проверка кончилась, номер мог достаться чужому: не трогаем.
 _proc_tree() { local c; printf '%s ' "$1"; for c in $(pgrep -P "$1" 2>/dev/null); do _proc_tree "$c"; done; }
 ui_comp_refresh_stop() {
-    local g="${UI_APTPID:-}" t="" i
+    local g="${UI_APTPID:-}" t="" t2="" p pg pgs="" my_pg="" i
     if [ -n "$g" ] && [ ! -e "${UI_APTDIR:-/nonexistent}/rc" ]; then
+        my_pg=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ') || my_pg=""
         kill -STOP -- "-$g" 2>/dev/null
         t=$(_proc_tree "$g")
+        for p in $t; do
+            pg=$(ps -o pgid= -p "$p" 2>/dev/null | tr -d ' ') || pg=""
+            case "$pg" in ''|*[!0-9]*|0) continue ;; esac
+            [ "$pg" = "$g" ] || [ "$pg" = "$my_pg" ] && continue
+            case " $pgs " in *" $pg "*) ;; *) pgs+="$pg " ;; esac
+        done
         # shellcheck disable=SC2086
-        { kill -TERM -- "-$g"; kill -TERM $t; kill -CONT -- "-$g"; kill -CONT $t; } 2>/dev/null
+        kill -STOP $t 2>/dev/null
+        for pg in $pgs; do kill -STOP -- "-$pg" 2>/dev/null; done
+        t2=$(_proc_tree "$g")
+        for p in $t2; do case " $t " in *" $p "*) ;; *) t+=" $p" ;; esac; done
+        # shellcheck disable=SC2086
+        { kill -TERM -- "-$g"; for pg in $pgs; do kill -TERM -- "-$pg"; done; kill -TERM $t
+          kill -CONT -- "-$g"; for pg in $pgs; do kill -CONT -- "-$pg"; done; kill -CONT $t; } 2>/dev/null
         for ((i = 0; i < 10; i++)); do
             # shellcheck disable=SC2086
             { kill -0 -- "-$g" || kill -0 $t; } 2>/dev/null || break
             command sleep 0.05
         done
         # shellcheck disable=SC2086
-        [ "$i" -lt 10 ] || { kill -KILL -- "-$g"; kill -KILL $t; } 2>/dev/null
+        [ "$i" -lt 10 ] || { kill -KILL -- "-$g"; for pg in $pgs; do kill -KILL -- "-$pg"; done; kill -KILL $t; } 2>/dev/null
     fi
     [ -n "${UI_APTDIR:-}" ] && rm -rf "$UI_APTDIR"
     UI_APTDIR=""; UI_APTPID=""
@@ -16934,9 +18094,11 @@ ui_comp_run() {
     print_header "$(bi "Обновление компонентов" "Updating the components"): ${ids}"
     # shellcheck disable=SC2086
     comp_before $UI_CSEL
+    trap ':' INT
     # shellcheck disable=SC2086
     comp_run $pkgs || rc=$?
-    [ -n "$st" ] && stty "$st" 2>/dev/null
+    [ -n "$st" ] && stty "$st" 2>/dev/null || { [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true; }
+    if [ "${_UI_TRAP_PID:-}" = "$BASHPID" ]; then trap 'ui_leave_screen; exit 130' INT; else trap - INT; fi
     echo "" >&2
     # shellcheck disable=SC2086
     comp_after "$rc" $ids
@@ -16993,7 +18155,7 @@ ui_osup_cardlines() {  # ui_osup_cardlines <W>
     _ocw() {  # _ocw <метка> <токен> <текст> — строка «МЕТКА  текст» с переносом
         local lab="$1" tok="$2" first=1
         ui_wrap "$3" $(( W - 10 ))
-        for l in "${UI_WRAP[@]}"; do
+        for l in ${UI_WRAP[@]+"${UI_WRAP[@]}"}; do
             if [ "$first" = 1 ]; then ui_padr "$lab" 10; else ui_padr "" 10; fi
             _oc "muted${UI_US}${UI_P}${UI_RS}${tok}${UI_US}${l}${UI_RS}"; first=0
         done
@@ -17074,17 +18236,27 @@ ui_osup_start() {
 }
 # Строки журнала для экрана: без управляющих символов, последние N.
 _ui_osup_tail() {
-    local e; e=$(printf '\033')
-    tail -n 60 "$OSUP_LOG" 2>/dev/null | tr '\r' '\n' | LC_ALL=C sed "s/${e}\[[0-9;]*[A-Za-z]//g" | grep -v '^[[:space:]]*$' | tail -n "${1:-3}"
+    local e b
+    e=$(printf '\033'); b=$(printf '\007')
+    tail -n 60 "$OSUP_LOG" 2>/dev/null \
+        | tr '\r' '\n' \
+        | LC_ALL=C sed -E \
+            -e "s/${e}\][^${b}${e}]*(${b}|${e}\\\\)//g" \
+            -e "s/${e}\[[0-9;?]*[ -/]*[@-~]//g" \
+            -e "s/${e}[()][A-Za-z0-9]//g" \
+            -e "s/${e}[^\\[]//g" \
+        | LC_ALL=C tr -d '\000-\011\013-\037\177' \
+        | grep -v '^[[:space:]]*$' \
+        | tail -n "${1:-3}"
 }
 ui_scr_osupg() {  # ui_scr_osupg <cur>
-    local st W=$(( UI_C - 4 )) M=() l i k a b g t h max sw=30 ins
+    local st W=$(( UI_C - 4 )) M=() l i k a b g t h max sw=30 ins _tl
     UI_CUR="$1"; UI_BODY=(); UI_INFO=""; UI_KEYS=""; UI_OSUPRUN=0
     [ "$UI_C" -lt 60 ] && sw=22
     _osupg_w() {  # _osupg_w <токен значка> <значок> <токен текста> <текст> — с переносом
         local first=1
         ui_wrap "$4" $(( W - 2 ))
-        for l in "${UI_WRAP[@]}"; do
+        for l in ${UI_WRAP[@]+"${UI_WRAP[@]}"}; do
             if [ "$first" = 1 ]; then M+=("text${UI_US}  ${UI_RS}$1${UI_US}$2 ${UI_RS}$3${UI_US}${l}${UI_RS}"); else M+=("text${UI_US}    ${UI_RS}$3${UI_US}${l}${UI_RS}"); fi
             first=0
         done
@@ -17094,8 +18266,8 @@ ui_scr_osupg() {  # ui_scr_osupg <cur>
     case "$st" in
         running)
             UI_OSUPRUN=1
-            ut "Обновление Ubuntu идёт" "Ubuntu upgrade is running"; ui_hdr "title${UI_US}${UI_TX}${UI_RS}" "${UD_HOST:-} · $(printf '%(%H:%M)T' -1)"; ui_body ""
-            _ui_osup_steps "$sw"; M+=("${UI_OSTEPS[@]}"); M+=("")
+            ut "Обновление Ubuntu идёт" "Ubuntu upgrade is running"; ui_hdr "title${UI_US}${UI_TX}${UI_RS}" "${UD_HOST:-} · $(_fmt_epoch '%H:%M' -1)"; ui_body ""
+            _ui_osup_steps "$sw"; M+=(${UI_OSTEPS[@]+"${UI_OSTEPS[@]}"}); M+=("")
             ut "Последнее из журнала:" "Latest from the log:"; M+=("muted${UI_US}  ${UI_TX}${UI_RS}")
             while IFS= read -r l; do M+=("muted${UI_US}    ${l}${UI_RS}"); done < <(_ui_osup_tail 3)
             ut "Журнал: " "Log: "; M+=("muted${UI_US}  ${UI_TX}${UI_RS}text${UI_US}${OSUP_LOG}${UI_RS}"); M+=("")
@@ -17109,7 +18281,7 @@ ui_scr_osupg() {  # ui_scr_osupg <cur>
             ut "Обновление Ubuntu прервано" "Ubuntu upgrade interrupted"; ui_hdr "title${UI_US}${UI_TX}${UI_RS}" "${UD_HOST:-}"; ui_body ""
             _osupg_w err '✗' text "${OSU[msg]:-?}"
             ut "попытка ${OSU[attempt]:-1} из 3 · журнал: " "attempt ${OSU[attempt]:-1} of 3 · log: "; M+=("muted${UI_US}    ${UI_TX}${UI_RS}text${UI_US}${OSUP_LOG}${UI_RS}"); M+=("")
-            _ui_osup_steps "$sw" failed; M+=("${UI_OSTEPS[@]}")
+            _ui_osup_steps "$sw" failed; M+=(${UI_OSTEPS[@]+"${UI_OSTEPS[@]}"})
             if [ "${OSU[attempt]:-1}" -lt 3 ]; then ut "Попробовать снова" "Try again"; ui_item 1 "$UI_TX" osupretry; fi
             # «Обновлять не буду»: иначе отметка висела бы вечно — и в меню,
             # и при каждом входе.
@@ -17156,19 +18328,19 @@ ui_scr_osupg() {  # ui_scr_osupg <cur>
             for ((i = 0; i < ${#UI_FR[@]}; i++)); do if [ "$i" = 0 ]; then g=" "; else g="░"; fi; M+=("text${UI_US}  ${UI_RS}${UI_FR[$i]}shadow${UI_US}${g}${UI_RS}"); done
             ui_rep '░' $(( W - 1 )); M+=("text${UI_US}   ${UI_RS}shadow${UI_US}${UI_P}${UI_RS}"); M+=("")
             # Проверка: препятствия, замечания, что сделает сам, ✓ одной строкой, сведения.
-            for k in "${OSUP_CHK[@]}"; do case "$k" in bad\|*) _osupg_w err '✗' text "${k#*|}" ;; esac; done
-            for k in "${OSUP_CHK[@]}"; do case "$k" in warn\|*) _osupg_w warn '!' text "${k#*|}" ;; esac; done
+            for k in ${OSUP_CHK[@]+"${OSUP_CHK[@]}"}; do case "$k" in bad\|*) _osupg_w err '✗' text "${k#*|}" ;; esac; done
+            for k in ${OSUP_CHK[@]+"${OSUP_CHK[@]}"}; do case "$k" in warn\|*) _osupg_w warn '!' text "${k#*|}" ;; esac; done
             ins=0
-            for k in "${OSUP_CHK[@]}"; do case "$k" in do\|*)
+            for k in ${OSUP_CHK[@]+"${OSUP_CHK[@]}"}; do case "$k" in do\|*)
                 [ "$ins" = 0 ] && { ut "goInstaller сделает сам:" "goInstaller will do itself:"; M+=("muted${UI_US}  ${UI_TX}${UI_RS}"); ins=1; }
                 _osupg_w ok '✓' text "${k#*|}" ;; esac; done
             UI_SEG=""; _s text " "; h=1
-            for k in "${OSUP_CHK[@]}"; do case "$k" in ok\|*)
-                t="${k#*|}"; ui_len "$UI_SEG"
-                if [ $(( UI_N + ${#t} + 4 )) -gt "$W" ] && [ "$h" = 0 ]; then M+=("$UI_SEG"); UI_SEG=""; _s text " "; fi
+            for k in ${OSUP_CHK[@]+"${OSUP_CHK[@]}"}; do case "$k" in ok\|*)
+                t="${k#*|}"; ui_len "$UI_SEG"; _str_len_v _tl "$t"
+                if [ $(( UI_N + _tl + 4 )) -gt "$W" ] && [ "$h" = 0 ]; then M+=("$UI_SEG"); UI_SEG=""; _s text " "; fi
                 _s text " "; _s ok "✓ "; _s text "$t"; h=0 ;; esac; done
             [ "$h" = 0 ] && M+=("$UI_SEG")
-            for k in "${OSUP_CHK[@]}"; do case "$k" in info\|*) _osupg_w muted '·' muted "${k#*|}" ;; esac; done
+            for k in ${OSUP_CHK[@]+"${OSUP_CHK[@]}"}; do case "$k" in info\|*) _osupg_w muted '·' muted "${k#*|}" ;; esac; done
             if [ "$OSUP_BAD" -eq 0 ]; then ut "Бэкап сделан — обновить до ${OSUP_TARGET}" "The backup is done — upgrade to ${OSUP_TARGET}"; ui_item 1 "$UI_TX" osupgo; fi
             ui_item_back
             ut "обновить" "upgrade"; a="$UI_TX"; ut "назад" "back"
@@ -17178,7 +18350,7 @@ ui_scr_osupg() {  # ui_scr_osupg <cur>
     # Пункты должны остаться на экране: лишнее внизу текста — «…».
     max=$(( UI_R - ${#UI_BODY[@]} - 1 - ${#IT_KEY[@]} - 1 ))
     if [ "${#M[@]}" -gt "$max" ]; then M=("${M[@]:0:$(( max - 1 ))}"); M+=("muted${UI_US}  …${UI_RS}"); fi
-    for l in "${M[@]}"; do ui_body "$l"; done
+    for l in ${M[@]+"${M[@]}"}; do ui_body "$l"; done
     ui_body ""
     ui_choicerows "$UI_CUR"
 }
@@ -17214,8 +18386,8 @@ ui_wizard() {  # ui_wizard <индекс продукта>
     local p="$1" id="${PRODUCTS[$1]}" m
     UI_WP="$p"; UI_WIZ=1; UI_ONLY=0; UI_PMODE=""; UI_PBRANCH=""
     if [ -n "${UD_MODES[$p]:-}" ]; then
-        # Режим стоящего продукта записан в его настройках — не спрашиваем.
-        if [ "${UD_INST[$p]:-0}" = 1 ] && [ "${UD_ST[$p]}" != free ] && m=$(prod_installed_mode "$id" 2>/dev/null); then
+        # Режим стоящего продукта записан в его настройках — не спрашиваем (если не задано GOINST_ASK_MODE).
+        if [ -z "${GOINST_ASK_MODE:-}" ] && [ "${UD_INST[$p]:-0}" = 1 ] && m=$(prod_installed_mode "$id" 2>/dev/null); then
             UI_PMODE="$m"; ui_pf_load "$id" "$m"; ui_go check 0
         else
             ui_modes_load "$p"; ui_go mode 0
@@ -17227,7 +18399,7 @@ ui_check_only() {  # ui_check_only <индекс продукта>
     local p="$1" id="${PRODUCTS[$1]}" m
     UI_WP="$p"; UI_WIZ=0
     if [ -n "${UD_MODES[$p]:-}" ]; then
-        if [ "${UD_INST[$p]:-0}" = 1 ] && m=$(prod_installed_mode "$id" 2>/dev/null); then UI_PMODE="$m"; ui_pf_load "$id" "$m"; ui_go check 0
+        if [ -z "${GOINST_ASK_MODE:-}" ] && [ "${UD_INST[$p]:-0}" = 1 ] && m=$(prod_installed_mode "$id" 2>/dev/null); then UI_PMODE="$m"; ui_pf_load "$id" "$m"; ui_go check 0
         else UI_ONLY=1; ui_modes_load "$p"; ui_go mode 0; fi
     else UI_PMODE=""; ui_pf_load "$id" pro; ui_go check 0; fi
 }
@@ -17239,13 +18411,15 @@ ui_run_installer() {
     st=$(stty -g 2>/dev/null) || st=""
     MODE="${UI_PMODE:-pro}"; REF="${UI_PBRANCH:-$(prod_ref "$id")}"
     free_takeover_note "$id"
+    trap ':' INT
     run_product_installer "$id"; rc=$?
-    [ -n "$st" ] && stty "$st" 2>/dev/null
-    echo ""
+    [ -n "$st" ] && stty "$st" 2>/dev/null || { [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true; }
+    if [ "${_UI_TRAP_PID:-}" = "$BASHPID" ]; then trap 'ui_leave_screen; exit 130' INT; else trap - INT; fi
+    echo "" >&2
     if [ "$rc" -eq 0 ]; then ok "$(bi "Установщик $(prod_name "$id") завершился." "The $(prod_name "$id") installer has finished.")"
     else warn "$(bi "Установщик $(prod_name "$id") вышел с кодом ${rc}." "The $(prod_name "$id") installer exited with code ${rc}.")"; fi
     shield_postcheck "$id"
-    echo -ne "  $(bi "Нажмите Enter — сверка итога" "Press Enter — verify the result") "; read -r || true
+    echo -ne "  $(bi "Нажмите Enter — сверка итога" "Press Enter — verify the result") " >&2; read -r || true
     ui_flush_input
     say "$(bi "Сверяю итог…" "Verifying the result…")"
     ui_model_load
@@ -17268,9 +18442,11 @@ ui_open_product() {
     # оставить его «сырым» (без icrnl), и построчный read («Нажмите Enter»)
     # тогда ждал бы Ctrl-J вместо Enter.
     st=$(stty -g 2>/dev/null) || st=""
+    trap ':' INT
     if command -v "$cmd" >/dev/null 2>&1; then "$cmd" || true
     else warn "$(bi "Команды ${cmd} нет в PATH — запустите обновление." "Command ${cmd} is not in PATH — run the update.")"; sleep 2; fi
-    [ -n "$st" ] && stty "$st" 2>/dev/null
+    [ -n "$st" ] && stty "$st" 2>/dev/null || { [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true; }
+    if [ "${_UI_TRAP_PID:-}" = "$BASHPID" ]; then trap 'ui_leave_screen; exit 130' INT; else trap - INT; fi
     # Экран — сразу, сведения — потом: пересборка занимает секунды, и
     # пустое окно всё это время выглядело зависшим.
     ui_flush_input
@@ -17304,9 +18480,24 @@ ui_act() {  # ui_act <действие пункта>
                  UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 6 )) ;;
         no) ui_back_to product ;;
         group:*) UI_CUR="${a#group:}" ;;
-        keycheck) token_check; UI_KEYAT=$(date +%H:%M); ui_model_load ;;
+        keycheck)
+            if [ -z "${TOKEN:-}" ]; then
+                ut "Ключа нет — сначала введите его пунктом 2" "No key — enter one via item 2 first"
+                UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 4 ))
+            else
+                UI_KEYCHECKING=1; ui_draw
+                token_check; UI_KEYCHECKING=""
+                UI_KEYAT=$(date +%H:%M)
+                if [ "${TOKEN_STATUS:-}" = bad ]; then
+                    UI_KEYBAD_SRC="${TOKEN_FROM:-file}"
+                    [ "${TOKEN_FROM:-}" = file ] && token_forget
+                    TOKEN=""; TOKEN_STATUS=""; UI_KEYBAD=1; ui_model_load; ui_root nokey
+                else
+                    ui_model_load
+                fi
+            fi ;;
         keyinput) UI_KEYBUF=""; UI_KEYST=""; UI_INPUT=1; ui_go keyinput 0 ;;
-        keyforget) token_forget; TOKEN=""; TOKEN_STATUS=""; ui_root nokey ;;
+        keyforget) ui_poll_stop; token_forget; TOKEN=""; TOKEN_STATUS=""; UI_KEYBAD=0; UI_KEYBAD_SRC=""; ui_root nokey ;;
         lang:*) LANG_CODE="${a#lang:}"; LANG_ASKED=yes; lang_persist; ui_model_load; ui_back ;;
         retry) ui_poll_start && ui_root splash ;;
         sumyes) summary_enable; ui_first_screen ;;
@@ -17329,7 +18520,7 @@ ui_act() {  # ui_act <действие пункта>
               elif [ -n "${UI_APTDIR:-}" ]; then ut "Проверка уже идёт" "The check is already running"; UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 4 ))
               elif [ "${COMP_APT:-0}" = 1 ]; then ui_comp_refresh_start
               else ut "apt недоступен — проверять нечем" "apt is unavailable — nothing to check with"; UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 4 )); fi ;;
-        cyes) ui_comp_run ;;
+        cyes) ui_osup_guard || ui_comp_run ;;
         # Защита от сканеров: каждое действие — в обычном терминале.
         sh:on) ui_shield_run shield_do_on ;;
         sh:scan) ui_shield_run shield_do_scan ;;
@@ -17346,8 +18537,9 @@ ui_act() {  # ui_act <действие пункта>
         selfref) ui_selfref_open ;;
         selfref:*) ui_self_pick "${a#selfref:}" ;;
         # Ветка — выбранная на экране «Ветка goInstaller», иначе своя.
-        selfyes) ui_osup_guard && return 0; ui_comp_refresh_stop
-                 ui_leave_screen; clear 2>/dev/null || true; self_update "${UI_SELFPICK:-${UD_SELFREF:-$(self_own_ref)}}"; echo -ne "  $(bi "Нажмите Enter" "Press Enter") "; read -r || true
+        selfyes) ui_osup_guard && return 0; ui_comp_refresh_stop; ui_poll_stop
+                 ui_leave_screen; clear 2>/dev/null || true; self_update "${UI_SELFPICK:-${UD_SELFREF:-$(self_own_ref)}}"; echo -ne "  $(bi "Нажмите Enter" "Press Enter") " >&2; read -r || true
+                 _gh_cfg_clean
                  if [ -x "$GOINST_BIN" ]; then exec "$GOINST_BIN"; fi; UI_SCR=quit ;;
     esac
 }
@@ -17362,6 +18554,16 @@ ui_first_screen() {
     else ui_root menu; fi
 }
 
+_ui_f2_cycle() {
+    ui_size_next; ui_size; ui_tokens
+    case "$(ui_size_mode)" in
+        full)    ut "Размер: на всё окно (F2 — дальше)" "Size: whole window (F2 — next)" ;;
+        center)  ut "Размер: 80×24 по центру (F2 — дальше)" "Size: 80×24 centred (F2 — next)" ;;
+        compact) ut "Размер: 80×24 в углу (F2 — дальше)" "Size: 80×24 in the corner (F2 — next)" ;;
+    esac
+    UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 4 ))
+}
+
 # Главный цикл «Аркады».
 ui_main() {
     local t0 tick=0.5 last_poll=$SECONDS refresh="${GOINST_MENU_REFRESH:-180}" n dirty=1 scr0=""
@@ -17370,8 +18572,12 @@ ui_main() {
     # Компоненты apt считаются для открытой «Аркады»: счётчик «↑N» в меню.
     UI_COMPS=1
     ui_detect
+    UI_STTY=$(stty -g 2>/dev/null) || UI_STTY=""
+    _UI_TRAP_PID="$BASHPID"
     trap 'UI_RESIZED=1' WINCH
-    trap 'ui_leave_screen; exit 130' INT TERM
+    trap 'ui_leave_screen; exit 130' INT
+    trap 'ui_leave_screen; exit 143' TERM
+    trap 'ui_leave_screen; exit 129' HUP
     # Упали посреди экрана — вернуть терминал из альтернативного экрана с
     # видимым курсором, иначе человек остаётся перед пустым окном.
     trap 'ui_crash_exit' EXIT
@@ -17398,11 +18604,12 @@ ui_main() {
         ui_read_key "$tick"
         UI_SPINS="${UI_SPINS:1}${UI_SPINS:0:1}"
         if [ -n "${UI_APTDIR:-}" ] && [ -s "$UI_APTDIR/rc" ]; then ui_comp_refresh_finish; dirty=1; fi
-        if [ -n "${UI_POLLDIR:-}" ] && ui_poll_state; then
+        if [ -n "${UI_POLLDIR:-}" ] && [ -e "$UI_POLLDIR/all" ]; then
+            ui_poll_state || true
             ui_poll_finish; last_poll=$SECONDS; dirty=1
             # Ключ отвергнут — стираем и просим новый (исчерпанный лимит сюда
             # не попадает: это состояние limited, ключ остаётся).
-            if [ "${TOKEN_STATUS:-}" = bad ]; then token_forget; TOKEN=""; UI_KEYBAD=1; ui_model_load; ui_root nokey; continue; fi
+            if [ "${TOKEN_STATUS:-}" = bad ]; then UI_KEYBAD_SRC="${TOKEN_FROM:-file}"; [ "${TOKEN_FROM:-}" = file ] && token_forget; TOKEN=""; TOKEN_STATUS=""; UI_KEYBAD=1; ui_model_load; ui_root nokey; continue; fi
             ui_model_load
             if [ "$UI_SCR" = splash ]; then if [ -n "$UI_POLLERR" ]; then ui_root err; else ui_root menu; fi; fi
         fi
@@ -17426,27 +18633,38 @@ ui_main() {
         fi
         case "$UI_KEY" in tick|paste|other|swallow) continue ;; esac
         dirty=1
-        # Ввод ключа: всё — символы ключа, кроме Enter, Backspace и Esc.
+        # Ввод ключа: всё — символы ключа, кроме Enter, Backspace и Esc;
+        # служебные и стрелки сюда не попадают (UI_ARROW отличает ←→ от Esc/Enter).
         if [ "$UI_SCR" = keyinput ]; then
             case "$UI_KEY" in
-                esc|eof) UI_INPUT=0; UI_KEYBUF=""; UI_KEYTHEN=""; ui_back ;;
+                f2) _ui_f2_cycle ;;
+                up|down|home|end|pgup|pgdn|f3|f4|f5) continue ;;
+                $'\x15') UI_KEYBUF=""; UI_KEYST="" ;;
+                esc|eof)
+                    [ -n "${UI_ARROW:-}" ] && continue
+                    UI_INPUT=0; UI_KEYBUF=""; UI_KEYTHEN=""; ui_back ;;
                 back) UI_KEYBUF="${UI_KEYBUF%?}" ;;
                 enter)
+                    [ -n "${UI_ARROW:-}" ] && continue
+                    UI_KEYBUF="${UI_KEYBUF//[[:space:][:cntrl:]\"\\]/}"
                     [ -n "$UI_KEYBUF" ] || continue
                     UI_KEYST=checking; ui_draw
                     TOKEN="$UI_KEYBUF"; TOKEN_FROM="asked"; token_check
                     case "$TOKEN_STATUS" in
-                        ok|denied|nonet|limited) token_save "$UI_KEYBUF" >/dev/null 2>&1; UI_KEYST=ok; ui_draw; sleep 1
-                                                 UI_INPUT=0; UI_KEYBUF=""; UI_KEYAT=$(date +%H:%M); ui_model_load
-                                                 if [ -n "${UI_KEYTHEN:-}" ]; then
-                                                     # Ключ брали ради установки — назад к мастеру
-                                                     # продукта; версии подтянутся опросом в фоне.
-                                                     n="$UI_KEYTHEN"; UI_KEYTHEN=""; ui_poll_start
-                                                     ui_root menu; UI_CUR="$n"; UI_WP="$n"; ui_go product 0; ui_wizard "$n"
-                                                 elif ui_poll_start; then ui_root splash; else ui_root menu; fi ;;
+                        ok|denied|nonet|limited)
+                            token_save "$UI_KEYBUF" >/dev/null 2>&1
+                            UI_KEYST="$TOKEN_STATUS"; ui_draw; sleep 1
+                            UI_INPUT=0; UI_KEYBUF=""; UI_KEYBAD=0; UI_KEYBAD_SRC=""; UI_KEYAT=$(date +%H:%M); ui_model_load
+                            if [ -n "${UI_KEYTHEN:-}" ]; then
+                                # Ключ брали ради установки — назад к мастеру
+                                # продукта; версии подтянутся опросом в фоне.
+                                n="$UI_KEYTHEN"; UI_KEYTHEN=""; ui_poll_start
+                                ui_root menu; UI_CUR="$n"; UI_WP="$n"; ui_go product 0; ui_wizard "$n"
+                            elif ui_poll_start; then ui_root splash; else ui_root menu; fi ;;
                         *) UI_KEYST=bad; TOKEN="" ;;
                     esac ;;
-                *) UI_KEYBUF+="$UI_KEY"; UI_KEYST="" ;;
+                *) [[ "$UI_KEY" == *[[:cntrl:]]* ]] && continue
+                   UI_KEYBUF+="$UI_KEY"; UI_KEYST="" ;;
             esac
             continue
         fi
@@ -17474,21 +18692,15 @@ ui_main() {
                 elif ui_item_by_key "$UI_KEY"; then UI_CUR="$UI_I"; ui_item_act "$UI_I"
                 else case "$UI_KEY" in
                     0) ui_back ;;
-                    p|f3) ui_ports_load; ui_go ports 0 ;;
+                    p|f3) case "$UI_SCR" in ports|sumask) ;; *) ui_ports_load; ui_go ports 0 ;; esac ;;
                     # Компоненты — с любого экрана, как карта портов.
-                    c) case "$UI_SCR" in comps|compconfirm) ;; *) ui_comps_open ;; esac ;;
-                    s) case "$UI_SCR" in shield|shstats|shtop|shset|comps|compconfirm) ;; *) ui_shield_open ;; esac ;;
-                    f2) ui_size_next; ui_size
-                        case "$(ui_size_mode)" in
-                            full)    ut "Размер: на всё окно (F2 — дальше)" "Size: whole window (F2 — next)" ;;
-                            center)  ut "Размер: 80×24 по центру (F2 — дальше)" "Size: 80×24 centred (F2 — next)" ;;
-                            compact) ut "Размер: 80×24 в углу (F2 — дальше)" "Size: 80×24 in the corner (F2 — next)" ;;
-                        esac
-                        UI_NOTE="$UI_TX"; UI_NOTE_T=$(( SECONDS + 4 )) ;;
-                    r) [ "$UI_SCR" = key ] || ui_go key 0 ;;
+                    c) case "$UI_SCR" in comps|compconfirm|sumask) ;; *) ui_comps_open ;; esac ;;
+                    s) case "$UI_SCR" in shield|shstats|shtop|shset|comps|compconfirm|sumask) ;; *) ui_shield_open ;; esac ;;
+                    f2) _ui_f2_cycle ;;
+                    r) case "$UI_SCR" in key|sumask|nokey) ;; *) ui_go key 0 ;; esac ;;
                     l|f4) [ "$UI_SCR" = lang ] || ui_go lang "$([ "${LANG_CODE:-ru}" = en ] && echo 1 || echo 0)" ;;
-                    u) [ -n "${UD_VERNEW:-}" ] && { UI_SELFPICK=""; UI_SELFPICKV=""; ui_go selfupd 0; } ;;
-                    o) [ -n "${UD_OSUP:-}" ] && [ "$UI_SCR" != osupg ] && ui_osupg_open ;;
+                    u) [ "$UI_SCR" != sumask ] && [ -n "${UD_VERNEW:-}" ] && [ "$UI_SCR" != selfupd ] && { UI_SELFPICK=""; UI_SELFPICKV=""; ui_go selfupd 0; } ;;
+                    o) [ "$UI_SCR" != sumask ] && [ -n "${UD_OSUP:-}" ] && [ "$UI_SCR" != osupg ] && ui_osupg_open ;;
                 esac; fi ;;
         esac
         # После действия цифрой или буквой — и после любой смены экрана, хоть
@@ -17503,10 +18715,11 @@ ui_main() {
         [ -n "${UI_APTDIR:-}" ] && [ "$UI_SCR" != comps ] && ui_comp_refresh_stop
     done
     ui_leave_screen
-    [ -n "${UI_POLLPID:-}" ] && kill "$UI_POLLPID" 2>/dev/null
-    [ -n "${UI_POLLDIR:-}" ] && rm -rf "$UI_POLLDIR"
+    ui_poll_stop
+    _gh_cfg_clean
     ui_comp_refresh_stop
-    trap - WINCH INT TERM EXIT
+    trap - WINCH INT TERM HUP EXIT
+    _UI_TRAP_PID=""; _GH_TRAP_PID=""; UI_STTY=""
     return 0
 }
 ui_crash_exit() {
@@ -17515,8 +18728,9 @@ ui_crash_exit() {
     ui_comp_refresh_stop
     [ -n "${UI_SHTMP:-}" ] && rm -f "$UI_SHTMP"
     # Опрос — до проверки экрана: в его каталоге конфиг curl с ключом.
-    [ -n "${UI_POLLPID:-}" ] && kill "$UI_POLLPID" 2>/dev/null
-    [ -n "${UI_POLLDIR:-}" ] && rm -rf "$UI_POLLDIR"
+    ui_poll_stop
+    _gh_cfg_clean
+    [ -n "${UI_STTY:-}" ] && stty "$UI_STTY" 2>/dev/null || true
     [ "${UI_ALT:-0}" = 1 ] || return 0
     ui_leave_screen
     printf '\n  %s\n' "$(bi "Меню goInstaller упало. Прежнее меню: GOINST_PLAIN_MENU=1 goinstall" "The goInstaller menu crashed. The previous menu: GOINST_PLAIN_MENU=1 goinstall")" >&2
@@ -17556,48 +18770,61 @@ summary_watch() {
     # Своей ветки в сводке может не быть (её собирает main: ветку вне списка
     # он не знает, а до выпуска 1.3.1 в main — и test): тогда про себя
     # спросить самому. Уже свежее из сводки (VER_TTL=600) заново не берётся.
-    if [ "$rc" -eq 0 ] && ! VER_TTL=600 ver_cache_read "$SELF_ID" "$(self_own_ref)" >/dev/null; then
-        VER_TTL=600 self_fetch_versions >/dev/null 2>&1
+    if [ "$rc" -eq 0 ]; then
+        if ! VER_TTL=600 ver_cache_read "$SELF_ID" "$(self_own_ref)" >/dev/null; then
+            VER_TTL=600 self_fetch_versions >/dev/null 2>&1
+        else
+            _self_ref_caught
+        fi
     fi
     if [ "$ok" = 1 ]; then UI_SVED=$(date +%H:%M)
     else prev=$(sed -n 's/^sved=//p' "$SUM_FILE" 2>/dev/null) || prev=""; UI_SVED="${prev%%$'\n'*}"; UI_SVED="${UI_SVED:-—}"; fi
     ui_model_load
-    mkdir -p "$(dirname "$SUM_FILE")" 2>/dev/null || return 1
+    ( umask 077; mkdir -p "$(dirname "$SUM_FILE")" ) 2>/dev/null || return 1
+    chmod 700 "$(dirname "$SUM_FILE")" 2>/dev/null || true
     tmp="$SUM_FILE.tmp"
-    {
-        printf 'sved=%s\nninst=%s\nhost=%s\n' "$UI_SVED" "$UD_NINST" "$UD_HOST"
-        for n in ${UD_NEWS[@]+"${UD_NEWS[@]}"}; do printf 'news=%s\n' "$n"; done
-        for p in ${UD_PROB[@]+"${UD_PROB[@]:${UD_OSUPN:-0}}"}; do
-            # Замечания защиты — вживую из её файлов, не из сводки.
-            for q in ${SHIELD_PROBS[@]+"${SHIELD_PROBS[@]}"}; do [ "$p" = "$q" ] && continue 2; done
-            printf 'prob=%s\n' "$p"
-        done
-    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$SUM_FILE"
+    (
+        umask 077
+        {
+            printf 'sved=%s\nninst=%s\nhost=%s\n' "$UI_SVED" "$UD_NINST" "$UD_HOST"
+            for n in ${UD_NEWS[@]+"${UD_NEWS[@]}"}; do printf 'news=%s\n' "$n"; done
+            if [ "${#UD_PROB[@]}" -gt "${UD_OSUPN:-0}" ]; then
+                for p in "${UD_PROB[@]:${UD_OSUPN:-0}}"; do
+                    # Замечания защиты — вживую из её файлов, не из сводки.
+                    for q in ${SHIELD_PROBS[@]+"${SHIELD_PROBS[@]}"}; do [ "$p" = "$q" ] && continue 2; done
+                    printf 'prob=%s\n' "$p"
+                done
+            fi
+        } > "$tmp"
+    ) 2>/dev/null && chmod 600 "$tmp" 2>/dev/null && mv -f "$tmp" "$SUM_FILE"
     return 0
 }
 # ui_emit_inline — те же строки, но просто вниз по экрану: сводка печатается
 # перед приглашением командной строки, а не поверх окна.
 ui_emit_inline() {  # ui_emit_inline [noeol] — noeol: последняя строка без перевода
-    local out="" row seg tok txt sel s col k i=0 n="${#UI_ROWS[@]}"
-    for row in "${UI_ROWS[@]}"; do
+    local out="" row seg tok txt sel s col k i=0 n="${#UI_ROWS[@]}" _u='─' bm=0 _c
+    [ "${#_u}" -eq 1 ] || bm=1
+    for row in ${UI_ROWS[@]+"${UI_ROWS[@]}"}; do
         i=$(( i + 1 ))
         col=0
         while [ -n "$row" ]; do
             seg="${row%%"$UI_RS"*}"; row="${row#*"$UI_RS"}"
             tok="${seg%%"$UI_US"*}"; txt="${seg#*"$UI_US"}"
             [ -n "$txt" ] || continue
-            [ "$UI_ASCII" = 1 ] && { ui_ascii "$txt"; txt="$UI_P"; }
             sel=0; case "$tok" in *+sel) sel=1; tok="${tok%+sel}" ;; esac
             if [ "$tok" = grad ] && [ "$UI_GRADN" -gt 0 ]; then
+                [ "$bm" = 1 ] && [ "$UI_ASCII" = 1 ] && { ui_ascii "$txt"; txt="$UI_P"; }
                 for ((k = 0; k < ${#txt}; k++)); do out+="${UI_GRAD[$(( col + k < UI_GRADN ? col + k : UI_GRADN - 1 ))]}${txt:k:1}"; done
             else
                 if [ "$sel" = 1 ]; then s="${UI_SGRSEL[$tok]:-}"; else s="${UI_SGR[$tok]:-}"; fi
                 out+="$s$txt"
             fi
-            col=$(( col + ${#txt} ))
+            if [ "$bm" = 1 ]; then _c="${txt//[$'\x80'-$'\xbf']/}"; col=$(( col + ${#_c} ))
+            else col=$(( col + ${#txt} )); fi
         done
         if [ "${1:-}" = noeol ] && [ "$i" -eq "$n" ]; then out+=$'\033[0m'; else out+=$'\033[0m\n'; fi
     done
+    [ "$UI_ASCII" = 1 ] && { ui_ascii "$out"; out="$UI_P"; }
     printf '%s' "$out"
 }
 # --motd: сводка из записанного файла, без сети; ширина и цвет — терминала.
@@ -17606,23 +18833,19 @@ ui_emit_inline() {  # ui_emit_inline [noeol] — noeol: последняя ст�
 # прошлого показа (stats/seen) и разложить по строкам. Нет сводки, уровень 0
 # (nft не умеет счётчиков), защита не работает или снята — строк нет.
 # Сканеры выкл — блок «Б»: сводка в рамке с отсчётом и замечание в значке.
-_shield_nf() {  # число с разделителем тысяч: ru — пробел, en — запятая
-    local n="$1" r="" sep=" "
-    [ "${LANG_CODE:-ru}" = en ] && sep=","
-    while [ "${#n}" -gt 3 ]; do r="${sep}${n: -3}${r}"; n="${n:0:$(( ${#n} - 3 ))}"; done
-    printf '%s%s' "$n" "$r"
-}
+_shield_nf() { ui_nf "$1"; printf '%s' "$UI_P"; }
 _shield_pl() {  # _shield_pl <n> <один> <два> <пять> <one> <many> → UI_TX «1 284 попытки»
-    ui_plural "$@"; UI_TX="$(_shield_nf "$1")${UI_TX#"$1"}"
+    ui_plural "$@"; ui_nf "$1"; UI_TX="${UI_P}${UI_TX#"$1"}"
 }
-_shield_when() {  # _shield_when <время> [d] → «02.11 18:40»; en — «2 Nov 18:40» (d — без времени)
-    local d m
-    local -a M=(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
-    if [ "${LANG_CODE:-ru}" != en ]; then printf '%(%d.%m %H:%M)T' "$1"; return 0; fi
-    printf -v d '%(%d)T' "$1"; printf -v m '%(%m)T' "$1"
-    printf '%s %s' "$(( 10#$d ))" "${M[$(( 10#$m - 1 ))]}"
-    [ "${2:-}" = d ] || printf ' %(%H:%M)T' "$1"
+_shield_when_v() {  # _shield_when_v <var> <время> [d] → «02.11 18:40»; en — «2 Nov 18:40»
+    local __sw_v="$1" __sw_t="$2" __sw_d="${3:-}" __sw_dd="" __sw_mm="" __sw_hm=""
+    local -a __sw_M=(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec)
+    if [ "${LANG_CODE:-ru}" != en ]; then _fmt_epoch_v "$__sw_v" '%d.%m %H:%M' "$__sw_t"; return 0; fi
+    _fmt_epoch_v __sw_dd '%d' "$__sw_t"; _fmt_epoch_v __sw_mm '%m' "$__sw_t"
+    if [ "$__sw_d" = d ]; then printf -v "$__sw_v" '%s %s' "$(( 10#$__sw_dd ))" "${__sw_M[$(( 10#$__sw_mm - 1 ))]}"
+    else _fmt_epoch_v __sw_hm '%H:%M' "$__sw_t"; printf -v "$__sw_v" '%s %s %s' "$(( 10#$__sw_dd ))" "${__sw_M[$(( 10#$__sw_mm - 1 ))]}" "$__sw_hm"; fi
 }
+_shield_when() { local __out=""; _shield_when_v __out "$1" "${2:-}"; printf '%s' "$__out"; }
 _shield_sum_load() {
     local f se l k v at upto cin cfw csr
     UD_SH=""; UD_SHOFF=""; UD_SH_OLD=""
@@ -17705,21 +18928,24 @@ _shield_sum_away() {  # _shield_sum_away <отступ> <сканеры 0|1>
 }
 # Снимки встали — строка «данные от …» (REVIEW-6 №4); 0 — снимки свежие.
 _shield_sum_old() {  # _shield_sum_old <отступ>
+    local wh
     [ -n "${UD_SH_OLD:-}" ] || return 1
-    if [ "$UI_C" -lt 60 ]; then ut " данные от $(_shield_when "$UD_SH_OLD")" " data as of $(_shield_when "$UD_SH_OLD")"
-    else ut " Данные от $(_shield_when "$UD_SH_OLD") — статистика не обновляется" " Data as of $(_shield_when "$UD_SH_OLD") — statistics are not updating"; fi
+    _shield_when_v wh "$UD_SH_OLD"
+    if [ "$UI_C" -lt 60 ]; then ut " данные от ${wh}" " data as of ${wh}"
+    else ut " Данные от ${wh} — статистика не обновляется" " Data as of ${wh} — statistics are not updating"; fi
     UI_BX+=("warn${UI_US}${1}!${UI_RS}warn${UI_US}${UI_TX}${UI_RS}")
 }
 # Блок «А» (сканеры вкл) или «Б» (выкл) — в рамку сводки, строки UI_BX.
 _shield_sum_box() {
-    local n=0 x w i e asn nm att ad tok ind pl d sn sa
+    local n=0 x w i e asn nm att ad tok ind pl d sn sa wh dec
     [ "$UI_C" -lt 60 ] && n=1
     if [ "$UD_SH" = B ]; then
         if [ "$n" = 0 ]; then
             ut " Защита от сканеров: " " Scanner protection: "; x="$UI_TX"; ut "выкл" "off"; w="$UI_TX"
             ut " · сервер не блокирует, только считает" " · the server does not block, only counts"
             UI_BX+=("warn${UI_US} !${UI_RS}name${UI_US}${x}${UI_RS}warn${UI_US}${w}${UI_RS}muted${UI_US}${UI_TX}${UI_RS}")
-            ut "   Пока вас не было (с $(_shield_when "$UD_SH_AT")):" "   While you were away (since $(_shield_when "$UD_SH_AT")):"
+            _shield_when_v wh "$UD_SH_AT"
+            ut "   Пока вас не было (с ${wh}):" "   While you were away (since ${wh}):"
             UI_BX+=("text${UI_US}${UI_TX}${UI_RS}")
             _shield_sum_away "     " 0
             _shield_sum_old "   "
@@ -17727,7 +18953,8 @@ _shield_sum_box() {
             UI_BX+=("text${UI_US}${x}${UI_RS}key${UI_US}goinstall${UI_RS}muted${UI_US} → ${UI_RS}key${UI_US}s${UI_RS}text${UI_US}${w}${UI_RS}muted${UI_US} → ${UI_RS}key${UI_US}1${UI_RS}text${UI_US}${UI_TX}${UI_RS}")
         else
             ut " Защита: " " Protection: "; x="$UI_TX"; ut "выкл" "off"; w="$UI_TX"
-            ut " · с $(_shield_when "$UD_SH_AT"):" " · since $(_shield_when "$UD_SH_AT" d):"
+            _shield_when_v wh "$UD_SH_AT" d
+            ut " · с ${wh}:" " · since ${wh}:"
             UI_BX+=("warn${UI_US}!${UI_RS}name${UI_US}${x}${UI_RS}warn${UI_US}${w}${UI_RS}muted${UI_US}${UI_TX}${UI_RS}")
             _shield_sum_away "  " 0
             _shield_sum_old "  "
@@ -17736,13 +18963,14 @@ _shield_sum_box() {
         fi
         return 0
     fi
+    _shield_when_v wh "$UD_SH_AT"
     if [ "$n" = 0 ]; then
         ut " Защита от сканеров" " Scanner protection"; x="$UI_TX"
-        ut " · пока вас не было (с $(_shield_when "$UD_SH_AT")):" " · while you were away (since $(_shield_when "$UD_SH_AT")):"
+        ut " · пока вас не было (с ${wh}):" " · while you were away (since ${wh}):"
         UI_BX+=("ok${UI_US} ✓${UI_RS}name${UI_US}${x}${UI_RS}muted${UI_US}${UI_TX}${UI_RS}")
         ind="   "
     else
-        ut " Защита" " Protection"; x="$UI_TX"; ut " · с $(_shield_when "$UD_SH_AT"):" " · since $(_shield_when "$UD_SH_AT"):"
+        ut " Защита" " Protection"; x="$UI_TX"; ut " · с ${wh}:" " · since ${wh}:"
         UI_BX+=("ok${UI_US}✓${UI_RS}name${UI_US}${x}${UI_RS}muted${UI_US}${UI_TX}${UI_RS}")
         ind="  "
     fi
@@ -17752,12 +18980,13 @@ _shield_sum_box() {
     e=""
     if [ "$UD_SS_spike_x10" -gt 0 ] && [ "$UD_SS_spike_h" -gt 0 ]; then
         e=1
-        x="$(( UD_SS_spike_x10 / 10 ))$(bi , .)$(( UD_SS_spike_x10 % 10 ))"
-        printf -v w '%(%H:%M)T' "$UD_SS_spike_h"
-        sn=$(_shield_nf "$UD_SS_spike_n")
+        dec=","; [ "${LANG_CODE:-ru}" = en ] && dec="."
+        x="$(( UD_SS_spike_x10 / 10 ))${dec}$(( UD_SS_spike_x10 % 10 ))"
+        _fmt_epoch_v w '%H:%M' "$UD_SS_spike_h"
+        ui_nf "$UD_SS_spike_n"; sn="$UI_P"
         # К7-ЗАМ1: всплеск раньше отметки «с …» — не «пока вас не было»: с
         # датой и «за сутки»; медиана часа 0 — «обычно 0», а не «в 37,0 раза».
-        d=""; [ "$UD_SS_spike_h" -lt "$UD_SH_AT" ] && d=$(_shield_when "$UD_SS_spike_h")
+        d=""; [ "$UD_SS_spike_h" -lt "$UD_SH_AT" ] && _shield_when_v d "$UD_SS_spike_h"
         if [ "$n" = 0 ]; then
             if [ "$UD_SS_spike_md" = 0 ]; then
                 _shield_pl "$UD_SS_spike_n" попытка попытки попыток attempt attempts; sa="$UI_TX"
@@ -17799,21 +19028,23 @@ _shield_sum_box() {
         case "$att" in ''|*[!0-9]*) att=0 ;; esac; case "$ad" in ''|*[!0-9]*) ad=0 ;; esac
         tok=name; [ -n "$nm" ] || { ut "без подписи в списке" "no label in the list"; nm="$UI_TX"; tok=muted; }
         ui_padr "$asn" 9; x="$UI_P"; ui_padr "$nm" 40; nm="$UI_P"
-        printf -v w '%6s' "$(_shield_nf "$att")"
-        UI_BX+=("text${UI_US}     ${x}${UI_RS}${tok}${UI_US}${nm}${UI_RS}text${UI_US}${w} · $(_shield_nf "$ad")${UI_RS}")
+        ui_nf "$att"; printf -v w '%6s' "$UI_P"
+        ui_nf "$ad"
+        UI_BX+=("text${UI_US}     ${x}${UI_RS}${tok}${UI_US}${nm}${UI_RS}text${UI_US}${w} · ${UI_P}${UI_RS}")
     done
 }
 # Тихая форма (sh-c): одна строка за сутки.
 _shield_sum_quiet() {
-    local n=0 a b
+    local n=0 a b wh
     [ "$UI_C" -lt 60 ] && n=1
     UI_SEG=""; _s ok "✓ "; ut "Защита: вкл" "Protection: on"; _s text "$UI_TX"
     if [ -n "${UD_SH_OLD:-}" ]; then
-        if [ "$n" = 1 ]; then ut " · данные от $(_shield_when "$UD_SH_OLD")" " · data as of $(_shield_when "$UD_SH_OLD")"
-        else ut " · статистика не обновлялась с $(_shield_when "$UD_SH_OLD")" " · statistics not updated since $(_shield_when "$UD_SH_OLD")"; fi
+        _shield_when_v wh "$UD_SH_OLD"
+        if [ "$n" = 1 ]; then ut " · данные от ${wh}" " · data as of ${wh}"
+        else ut " · статистика не обновлялась с ${wh}" " · statistics not updated since ${wh}"; fi
     elif [ "$n" = 1 ]; then
-        a="$(_shield_nf "$UD_SS_d24_in")"
-        if [ "${SHS_VK:-0}" = 1 ]; then b="$(_shield_nf $(( UD_SS_d24_fw + UD_SS_d24_sr )))"; else ut "выкл" "off"; b="$UI_TX"; fi
+        ui_nf "$UD_SS_d24_in"; a="$UI_P"
+        if [ "${SHS_VK:-0}" = 1 ]; then ui_nf $(( UD_SS_d24_fw + UD_SS_d24_sr )); b="$UI_P"; else ut "выкл" "off"; b="$UI_TX"; fi
         ut " · сутки: вход ${a} · выход ${b}" " · 24 h: in ${a} · out ${b}"
     else
         _shield_pl "$UD_SS_d24_in" попытка попытки попыток attempt attempts; a="$UI_TX"
@@ -17842,7 +19073,7 @@ summary_print() {
     UD_PROB=(${OSUP_PROBS[@]+"${OSUP_PROBS[@]}"} ${SHIELD_PROBS[@]+"${SHIELD_PROBS[@]}"} ${UD_PROB[@]+"${UD_PROB[@]}"})
     ui_sysload
     ui_detect
-    [ "$UI_C" = 40 ] && UI_C=46
+    if [ "${UI_SMALL:-0}" = 1 ] || [ "$UI_C" = 40 ]; then UI_C=46; UI_SMALL=0; fi
     UI_R=0; UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_summary
     UI_ROWS=(); for l in "${UI_BODY[@]}"; do ui_fit "$l" "$UI_C"; UI_ROWS+=("$UI_FIT"); done
@@ -17875,8 +19106,10 @@ summary_countdown() {
     else ut " — открыть goinstall · любая другая клавиша — в консоль" " — open goinstall · any other key — shell"; fi
     _s muted "$UI_TX"; ui_fit "$UI_SEG" "$w"; UI_ROWS=("$UI_FIT"); ui_emit_inline
     st=$(stty -g 2>/dev/null) || st=""
-    # Прервали Ctrl-C — стереть отсчёт, вернуть терминал и отдать консоль.
+    # Прервали Ctrl-C / TERM / HUP — стереть отсчёт, вернуть терминал и отдать консоль.
     trap '[ -n "$st" ] && stty "$st" 2>/dev/null; printf "\r\033[K\033[1A\033[K"; exit 0' INT
+    trap '[ -n "$st" ] && stty "$st" 2>/dev/null; printf "\r\033[K\033[1A\033[K"; exit 143' TERM
+    trap '[ -n "$st" ] && stty "$st" 2>/dev/null; printf "\r\033[K\033[1A\033[K"; exit 129' HUP
     rem="$total"
     while [ "$rem" -gt 0 ]; do
         UI_SEG=""; _s text "  "; ui_bar $(( rem * 1000 / total )) $(( n ? 20 : 24 )) cursor; UI_SEG+="$UI_BAR"
@@ -17886,14 +19119,14 @@ summary_countdown() {
             # Стрелка или функциональная клавиша — это несколько байт: хвост
             # «[A» иначе ушёл бы в оболочку командой.
             if [ "$k" = $'\033' ]; then while IFS= read -rsn1 -t 0.02 _r; do :; done; fi
-            printf '\r\033[K\033[1A\033[K'; trap - INT
+            printf '\r\033[K\033[1A\033[K'; trap - INT TERM HUP
             [ -n "$st" ] && stty "$st" 2>/dev/null
             case "$k" in ''|$'\r') return 10 ;; esac
             return 0
         fi
         rem=$(( rem - step ))
     done
-    printf '\r\033[K\033[1A\033[K'; trap - INT
+    printf '\r\033[K\033[1A\033[K'; trap - INT TERM HUP
     [ -n "$st" ] && stty "$st" 2>/dev/null
     return 0
 }
@@ -17928,7 +19161,7 @@ summary_hook_write() {
 # для root, только в терминале и не для ~/.hushlogin.
 summary_enable() {
     mkdir -p "$SUM_UNIT_DIR" "$(dirname "$SUM_HOOK")" "$(dirname "$SUM_CHOICE")" 2>/dev/null || return 1
-    cat > "$SUM_UNIT_DIR/goinstall-watch.service" <<UNIT
+    cat > "$SUM_UNIT_DIR/goinstall-watch.service" <<UNIT || return 1
 [Unit]
 Description=goInstaller: опрос обновлений для сводки при входе
 After=network-online.target
@@ -17938,7 +19171,7 @@ Type=oneshot
 Nice=10
 ExecStart=${GOINST_BIN} --watch
 UNIT
-    cat > "$SUM_UNIT_DIR/goinstall-watch.timer" <<UNIT
+    cat > "$SUM_UNIT_DIR/goinstall-watch.timer" <<UNIT || return 1
 [Unit]
 Description=goInstaller: опрос обновлений раз в 30 минут
 
@@ -17951,9 +19184,9 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
-    summary_hook_write
+    summary_hook_write || return 1
     chmod 644 "$SUM_HOOK" "$SUM_UNIT_DIR/goinstall-watch.service" "$SUM_UNIT_DIR/goinstall-watch.timer" 2>/dev/null
-    printf 'yes\n' > "$SUM_CHOICE"
+    ( umask 077; printf 'yes\n' > "$SUM_CHOICE" ) 2>/dev/null || return 1
     if command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload >/dev/null 2>&1 || true
         systemctl enable --now goinstall-watch.timer >/dev/null 2>&1 || true
@@ -17974,7 +19207,7 @@ ui_scr_sumask() {
     UI_CUR="$1"
     UI_BODY=(); UI_INFO=""; UI_KEYS=""
     ui_main_title; ui_hdr "$UI_MT" ""; ui_body ""
-    ut "Показывать сводку при входе на сервер?" "Show a summary when you log in to the server?"; ui_body "title${UI_US}  ${UI_TX}${UI_RS}"; ui_body ""
+    ut "Показывать сводку при входе на сервер?" "Show a summary on SSH login?"; ui_body "title${UI_US}  ${UI_TX}${UI_RS}"; ui_body ""
     ut "Вошли по SSH — и сразу видно, что вышли обновления, появились новые продукты или скоро истекает сертификат. Для этого goInstaller поставит таймер: раз в 30 минут он тихо спрашивает GitHub. Вход сети не ждёт — сводка берётся из записанного." "Log in over SSH and see right away that updates are out, new products appeared or a certificate is about to expire. goInstaller installs a timer for it: every 30 minutes it quietly asks GitHub. Logging in never waits for the network — the summary comes from saved data."
     ui_wrap "$UI_TX" $(( UI_C - 4 )); for l in "${UI_WRAP[@]}"; do ui_body "muted${UI_US}  ${l}${UI_RS}"; done
     ui_body ""
@@ -18031,6 +19264,7 @@ IK_MIN_MEM=1800; IK_MIN_DISK=2048
 # задать; IK_EUID_SIM — только для набора, подключающего файл ради функций
 # (обнуляется при загрузке, окружением не задаётся).
 IK_EUID_SIM=""
+IK_CHILD_PGID=""
 ik_env_reset() {
     [ -n "${GOINST_TEST:-}" ] && [ "${IK_EUID_SIM:-$EUID}" != 0 ] && return 0
     local v ver="$GOINST_VERSION" sp="$GOINST_SELF_PATH"
@@ -18040,18 +19274,52 @@ ik_env_reset() {
                 unset "$v" ;;
         esac
     done
+    PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    IFS=$' \t\n'
     GOINST_VERSION="$ver"; GOINST_SELF_PATH="$sp"
     GOINST_DIR=/opt/go-installer; GOINST_BIN=/usr/local/bin/goinstall; GOINST_BIN_ALIAS=/usr/local/bin/go-installer
     GOINST_SELF_REPO=anten-ka/goInstaller; GOINST_SELF_REF=main
     SELF_REF_FILE="${GOINST_DIR}/.self-ref"
+    TOKEN_FILE="${GOINST_DIR}/token"
+    VER_CACHE="${GOINST_DIR}/versions"
+    GH_HTTP_CACHE="${VER_CACHE}/http"
+    GH_LIMIT_FILE="${VER_CACHE}/@ratelimit"
+    NET_DECLINE_FILE="${GOINST_DIR}/.mtu-declined"
+    UI_SEEN_FILE="${GOINST_DIR}/seen"
+    SUM_FILE="${GOINST_DIR}/summary"
+    SUM_CHOICE="${GOINST_DIR}/.summary"
+    SUM_UNIT_DIR="/etc/systemd/system"
+    SUM_HOOK="/etc/profile.d/goinstall-summary.sh"
     TOKEN=""
     _ensure_sbin_path
 }
 
 ik_cleanup() {
-    [ -n "$IK_LOCKED" ] && [ -n "$IK_LOCK" ] && rm -rf -- "$IK_LOCK" 2>/dev/null
+    if [[ "${IK_CHILD_PGID:-}" =~ ^[1-9][0-9]*$ ]]; then
+        kill -TERM -- "-$IK_CHILD_PGID" 2>/dev/null || true
+        local _i
+        for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            kill -0 -- "-$IK_CHILD_PGID" 2>/dev/null || break
+            sleep 0.05
+        done
+        kill -KILL -- "-$IK_CHILD_PGID" 2>/dev/null || true
+        wait "$IK_CHILD_PGID" 2>/dev/null || true
+        IK_CHILD_PGID=""
+    fi
+    [ -n "${IK_LOCKED:-}" ] && [ -n "${IK_LOCK:-}" ] && rm -rf -- "$IK_LOCK" 2>/dev/null
     IK_LOCKED=""
-    case "$IK_WD" in */goinst-ik.*) rm -rf -- "$IK_WD" ;; esac
+    if [ -n "${IK_DIR:-}" ]; then
+        rm -f -- "$IK_DIR/journal.json.tmp.$$" "$IK_DIR/progress.json.tmp.$$" "$IK_DIR/done.json.tmp.$$" 2>/dev/null || true
+    fi
+    case "${IK_WD:-}" in */goinst-ik.*) rm -rf -- "$IK_WD" ;; esac
+}
+
+ik_sig() {
+    local sig="$1" rc="$2"
+    trap '' TERM INT HUP
+    [ -n "${IK_DIR:-}" ] && ik_log "signal $sig"
+    [ -n "${IK_UACT:-}" ] && ik_ulog "signal_$sig" "$rc"
+    exit "$rc"
 }
 
 # Без python3 разобрать ключ нечем: E_INTERNAL, JSON собран руками.
@@ -18081,7 +19349,7 @@ ik_tok() {  # ik_tok <строка> — годится для detail и JSON к�
 }
 ik_now() {
     if [ -n "${GOINST_TEST:-}" ] && [[ "${GOINST_IK_NOW:-}" =~ ^[0-9]{1,12}$ ]]; then printf '%s' "$GOINST_IK_NOW"; return 0; fi
-    printf '%(%s)T' -1
+    _ver_now
 }
 ik_bindir() { if [ -n "${GOINST_TEST:-}" ] && [ -n "${GOINST_IK_BIN_DIR:-}" ]; then printf '%s' "$GOINST_IK_BIN_DIR"; else printf '/usr/local/bin'; fi; }
 
@@ -18089,23 +19357,79 @@ ik_bindir() { if [ -n "${GOINST_TEST:-}" ] && [ -n "${GOINST_IK_BIN_DIR:-}" ]; t
 # В /run, а не в /opt: отказ не должен оставлять следов, а установка всё
 # равно не переживает перезагрузку.
 ik_lock_path() { IK_LOCK="${GOINST_IK_RUN:-/run}/goinstall-install-key.lock"; }
-ik_lock_pid() { local p=""; IFS= read -r p < "$IK_LOCK/pid" 2>/dev/null || true; printf '%s' "$p"; }
+ik_lock_pid() { local p=""; [ -r "$IK_LOCK/pid" ] && IFS= read -r p < "$IK_LOCK/pid" 2>/dev/null || true; printf '%s' "$p"; }
+_ik_wall_now() {
+    local t=""
+    if [ "${BASH_VERSINFO[0]:-0}" -gt 4 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 2 ]; }; then
+        printf -v t '%(%s)T' -1 2>/dev/null || t=""
+    fi
+    [ -n "$t" ] || t=$(date +%s 2>/dev/null) || t=0
+    printf '%s' "$t"
+}
+_ik_dir_mtime() {
+    local mt
+    mt=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1
+    case "$mt" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s' "$mt"
+}
 ik_busy() {
-    local p
+    local p now mt
     [ -d "$IK_LOCK" ] || return 1
     [ -n "$IK_LOCKED" ] && return 1
     p=$(ik_lock_pid)
-    [[ "$p" =~ ^[0-9]+$ ]] || return 0
-    kill -0 "$p" 2>/dev/null
+    if [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "${#p}" -le 10 ]; then
+        kill -0 "$p" 2>/dev/null; return $?
+    fi
+    now=$(_ik_wall_now)
+    mt=$(_ik_dir_mtime "$IK_LOCK") || mt="$now"
+    [ $(( now - 10#$mt )) -lt 5 ]
 }
 ik_lock_take() {
-    local p
-    if mkdir -m 700 "$IK_LOCK" 2>/dev/null; then printf '%s\n' "$$" > "$IK_LOCK/pid"; IK_LOCKED=1; return 0; fi
+    local p stale="" still_stale="" now mt rdir="${IK_LOCK}.reclaim"
+    if mkdir -m 700 "$IK_LOCK" 2>/dev/null; then
+        if ( umask 077; printf '%s\n' "$$" > "$IK_LOCK/pid" ) 2>/dev/null; then IK_LOCKED=1; return 0; fi
+        rm -rf -- "$IK_LOCK" 2>/dev/null; return 1
+    fi
     p=$(ik_lock_pid)
-    # Хозяин замка умер — замок ничей.
-    if [[ "$p" =~ ^[0-9]+$ ]] && ! kill -0 "$p" 2>/dev/null; then
-        rm -rf -- "$IK_LOCK"
-        mkdir -m 700 "$IK_LOCK" 2>/dev/null && { printf '%s\n' "$$" > "$IK_LOCK/pid"; IK_LOCKED=1; return 0; }
+    if [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "${#p}" -le 10 ]; then
+        kill -0 "$p" 2>/dev/null || stale=1
+    else
+        sleep 0.05
+        p=$(ik_lock_pid)
+        if [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "${#p}" -le 10 ]; then
+            kill -0 "$p" 2>/dev/null || stale=1
+        else
+            now=$(_ik_wall_now)
+            mt=$(_ik_dir_mtime "$IK_LOCK") || mt="$now"
+            [ $(( now - 10#$mt )) -ge 5 ] && stale=1
+        fi
+    fi
+    # Хозяин замка умер (или каталог завис без pid) — атомарно забираем мёртвый замок.
+    if [ -n "$stale" ]; then
+        if ! mkdir -m 700 "$rdir" 2>/dev/null; then
+            now=$(_ik_wall_now)
+            mt=$(_ik_dir_mtime "$rdir") || mt="$now"
+            [ $(( now - 10#$mt )) -ge 10 ] && rmdir "$rdir" 2>/dev/null || true
+            mkdir -m 700 "$rdir" 2>/dev/null || rdir=""
+        fi
+        if [ -n "$rdir" ]; then
+            p=$(ik_lock_pid)
+            if [[ "$p" =~ ^[1-9][0-9]*$ ]] && [ "${#p}" -le 10 ]; then
+                kill -0 "$p" 2>/dev/null || still_stale=1
+            elif [ -d "$IK_LOCK" ]; then
+                now=$(_ik_wall_now)
+                mt=$(_ik_dir_mtime "$IK_LOCK") || mt="$now"
+                [ $(( now - 10#$mt )) -ge 5 ] && still_stale=1
+            fi
+            if [ -n "$still_stale" ] && mv "$IK_LOCK" "${IK_LOCK}.stale.$$" 2>/dev/null; then
+                rm -rf -- "${IK_LOCK}.stale.$$" 2>/dev/null
+            fi
+            rmdir "$rdir" 2>/dev/null || true
+        fi
+        if mkdir -m 700 "$IK_LOCK" 2>/dev/null; then
+            if ( umask 077; printf '%s\n' "$$" > "$IK_LOCK/pid" ) 2>/dev/null; then IK_LOCKED=1; return 0; fi
+            rm -rf -- "$IK_LOCK" 2>/dev/null; return 1
+        fi
     fi
     return 1
 }
@@ -18113,19 +19437,23 @@ ik_lock_take() {
 # ── журнал, ход, итог на диске ──────────────────────────────────────────
 ik_log() {
     [ -n "$IK_DIR" ] || return 0
-    printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$IK_IID" "$*" >> "$IK_DIR/log" 2>/dev/null
+    ( umask 077; printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$IK_IID" "$*" >> "$IK_DIR/log" ) 2>/dev/null
     chmod 600 "$IK_DIR/log" 2>/dev/null
     return 0
 }
 ik_put() {  # ik_put <файл> <содержимое> — через временный файл и переименование
     local t="$1.tmp.$$"
-    ( umask 077; printf '%s\n' "$2" > "$t" ) && mv -f "$t" "$1"
+    if ( umask 077; printf '%s\n' "$2" > "$t" ) 2>/dev/null && mv -f "$t" "$1" 2>/dev/null; then
+        return 0
+    fi
+    rm -f -- "$t" 2>/dev/null || true
+    return 1
 }
 IK_STARTED=0
 ik_progress() {  # ik_progress <state> <step> <index> <total>
     [ -n "$IK_DIR" ] || return 0
     ik_put "$IK_DIR/progress.json" "$(printf '{"contract":1,"iid":"%s","state":"%s","step":"%s","index":%d,"total":%d,"started":%d,"updated":%d}' \
-        "$IK_IID" "$1" "$2" "$3" "$4" "$IK_STARTED" "$(printf '%(%s)T' -1)")"
+        "$IK_IID" "$1" "$2" "$3" "$4" "$IK_STARTED" "$(_ver_now)")"
 }
 _ik_jarr() { local x o="" ; for x in "$@"; do o="${o:+$o,}\"$x\""; done; printf '[%s]' "$o"; }
 ik_journal() {
@@ -18138,7 +19466,7 @@ ik_journal() {
 _ik_b() { if [ "$1" = 1 ]; then printf true; else printf false; fi; }
 ik_done() {  # ik_done <status> <code> <rolled_back 0|1>
     ik_put "$IK_DIR/done.json" "$(printf '{"contract":1,"iid":"%s","key_sha256":"%s","status":"%s","code":"%s","rolled_back":%s,"finished":%d}' \
-        "$IK_IID" "$IK_KEYSHA" "$1" "$2" "$(_ik_b "$3")" "$(printf '%(%s)T' -1)")"
+        "$IK_IID" "$IK_KEYSHA" "$1" "$2" "$(_ik_b "$3")" "$(_ver_now)")"
 }
 
 # ── разбор ключа (К4 п. 1–11) ───────────────────────────────────────────
@@ -18170,7 +19498,7 @@ ik_node_facts() {
     if [ -z "${GOINST_TEST:-}" ] && command -v dpkg >/dev/null 2>&1; then a=$(dpkg --print-architecture 2>/dev/null) || a="$OS_ARCH"; fi
     case "$a" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
     IK_ARCH=$(ik_tok "$a"); [ -n "$IK_ARCH" ] || IK_ARCH=unknown
-    m=$(sed -n -E 's/^MemTotal:[[:space:]]+([0-9]+)[[:space:]]+kB.*/\1/p' "${GOINST_IK_MEMINFO:-/proc/meminfo}" 2>/dev/null | head -1) || m=""
+    m=$(sed -n -E '/^MemTotal:[[:space:]]+[0-9]+[[:space:]]+kB/{s/^MemTotal:[[:space:]]+([0-9]+)[[:space:]]+kB.*/\1/p;q;}' "${GOINST_IK_MEMINFO:-/proc/meminfo}" 2>/dev/null) || m=""
     case "$m" in ''|*[!0-9]*) m=0 ;; esac
     IK_MEM=$(( m / 1024 ))
     if [ -n "${GOINST_TEST:-}" ] && [[ "${GOINST_IK_DISK_MB:-}" =~ ^[0-9]+$ ]]; then d="$GOINST_IK_DISK_MB"
@@ -18253,7 +19581,7 @@ ik_checks() {  # ik_checks <каталог пакета или пусто>
     done
     # п. 18: TCP и UDP — разные порты; занят «не тем, кто просит».
     scan_cache_begin; scan_listeners
-    for e in "${IK_PORTS[@]}"; do
+    for e in ${IK_PORTS[@]+"${IK_PORTS[@]}"}; do
         read -r id proto port bind <<< "$e"
         h=""
         if a=$(reg_owner "$proto" "$port") && [ "$a" != "$id" ]; then h="$a"
@@ -18316,7 +19644,7 @@ ik_shield_json() {
         "$(_ik_jarr ${IK_ALLOW[@]+"${IK_ALLOW[@]}"})")"
 }
 ik_step_shield() {
-    local a vk rc=0
+    local a sc vk rc=0
     _shield_paths
     J_SH_B=0; J_SH_D=0; J_SH_X=0; J_ADDED=()
     shield_installed && J_SH_B=1
@@ -18335,11 +19663,17 @@ ik_step_shield() {
         if [ "$IK_SCAN" = 0 ]; then shield_toggle scan 0 </dev/null >&2 || return 1; fi
         vk=$(_shield_get "$SHIELD_DIR/settings" vk) || vk=0
         if [ "$IK_VK" = 0 ] && [ "$vk" = 1 ]; then shield_toggle vk 0 </dev/null >&2 || return 1; fi
+        sc=$(_shield_get "$SHIELD_DIR/settings" scan) || sc=0
+        vk=$(_shield_get "$SHIELD_DIR/settings" vk) || vk=0
+        if [ "$sc" != "$IK_SCAN" ] || [ "$vk" != "$IK_VK" ]; then
+            ik_log "shield state mismatch: got scan=$sc vk=$vk want scan=$IK_SCAN vk=$IK_VK"
+            return 1
+        fi
         ik_log "shield on"
     fi
     if [ "${#IK_ALLOW[@]}" -gt 0 ]; then
         _shield_lock_say || return 1
-        shield_addrs > "$SHIELD_DIR/addrs" 2>/dev/null
+        ( umask 077; shield_addrs > "$SHIELD_DIR/addrs" ) 2>/dev/null; chmod 600 "$SHIELD_DIR/addrs" 2>/dev/null || true
         for a in "${IK_ALLOW[@]}"; do
             # Частную или служебную сеть защита не блокирует никогда — исключение
             # уже действует, записывать нечего (адреса для документации из
@@ -18365,7 +19699,7 @@ ik_step_shield() {
 # ik_run_product <срок> <stdin> <stdout> [ПЕРЕМЕННАЯ=значение…] -- <команда…>
 # Окружение продукта — только PATH, HOME, LANG и переменные стыка К7.2.
 ik_run_product() {
-    local tmo="$1" in="$2" out="$3" path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    local tmo="$1" in="$2" out="$3" path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" pid rc=0 had_m=0
     local -a envs=() to=()
     shift 3
     while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
@@ -18373,7 +19707,15 @@ ik_run_product() {
     [ -n "${GOINST_TEST:-}" ] && path="$PATH"
     command -v timeout >/dev/null 2>&1 && to=(timeout -k 30 "$tmo")
     ( umask 077; : > "$out" )
-    ${to[@]+"${to[@]}"} env -i PATH="$path" HOME=/root LANG=C.UTF-8 ${envs[@]+"${envs[@]}"} "$@" < "$in" > "$out"
+    [[ $- == *m* ]] && had_m=1
+    set -m
+    ${to[@]+"${to[@]}"} env -i PATH="$path" HOME=/root LANG=C.UTF-8 ${envs[@]+"${envs[@]}"} "$@" < "$in" > "$out" &
+    pid=$!
+    [ "$had_m" = 1 ] || set +m
+    IK_CHILD_PGID="$pid"
+    wait "$pid" || rc=$?
+    IK_CHILD_PGID=""
+    return "$rc"
 }
 # → 0 ok; 1 отказ продукта; 2 сбой; 3 вышел срок. Код и detail — IK_FC/IK_FD.
 ik_step_product() {
@@ -18385,7 +19727,7 @@ ik_step_product() {
         J_PRODS+=("$id")
         sha=$(_ik_py treesha "$IK_PD/$id") || sha=""
         [[ "$sha" =~ ^[0-9a-f]{64}$ ]] && J_TREES+=("$id/$ref/$sha")
-        for e in "${IK_PORTS[@]}"; do
+        for e in ${IK_PORTS[@]+"${IK_PORTS[@]}"}; do
             read -r a b c d <<< "$e"; [ "$a" = "$id" ] && J_PORTS+=("$id/$b/$c")
         done
         ik_journal
@@ -18465,17 +19807,18 @@ ik_rollback_product() {  # ik_rollback_product <id> <каталог устано
     IK_RBLEFT=()
     if [ -x "$bd/$id" ]; then
         cmd=("$bd/$id" --action=key-rollback --json)
-    elif [ -f "$jd/pending.$id" ]; then
-        # Откат продукта не подтверждён, а его команды уже нет (Н-28): «нечего
-        # откатывать» здесь неправда — key-rollback из его дерева в пакете,
-        # того же, что сверено при установке. Нет дерева — прежний left.
+    elif [ -f "$jd/pending.$id" ] || _prod_incomplete "$id"; then
+        # Откат продукта не подтверждён или установка оборвалась до создания
+        # команды (Н-28): «нечего откатывать» здесь неправда — key-rollback из
+        # его дерева в пакете, того же, что сверено при установке. Нет дерева —
+        # прежний left (если есть pending.<id>).
         for e in ${IK_JTREES[@]+"${IK_JTREES[@]}"}; do
             read -r t r h <<< "$e"
             [ "$t" = "$id" ] && [ -n "$IK_JPKG" ] && _ik_py treeok "$IK_JPKG/$id" "$id" "$h" && break
             t=""
         done
         if [ "${t:-}" != "$id" ]; then
-            mapfile -t IK_RBLEFT < "$jd/pending.$id"
+            [ -f "$jd/pending.$id" ] && mapfile -t IK_RBLEFT < "$jd/pending.$id"
             ik_log "rollback $id: no command, no package tree"
             return 1
         fi
@@ -18531,6 +19874,7 @@ ik_prod_left() {  # ik_prod_left <id> <id/proto/port>…
     [ -e "$(ik_reg_dir)/$id.json" ] && { ik_log "left $id registry"; left=0; }
     [ -e "$(ik_bindir)/$id" ] && { ik_log "left $id command"; left=0; }
     prod_installed "$id" && { ik_log "left $id installed"; left=0; }
+    _prod_incomplete "$id" && { ik_log "left $id incomplete"; left=0; }
     scan_listeners
     for e in "$@"; do
         [ "${e%%/*}" = "$id" ] || continue
@@ -18613,12 +19957,18 @@ ik_undo() {  # ik_undo <journal.json> → 0 полностью; что оста�
         if [ "$sd" = 1 ] && [ -d "$SHIELD_DIR" ]; then
             # Каталога не было — удалится целиком, вместе со статистикой:
             # фраза «статистика осталась» была бы неправдой.
+            local sh_had=0
             if [ "$sx" = 0 ]; then _IK_NO_STATS_NOTE=1; fi
-            { shield_installed || [ "$sx" = 0 ]; } && IK_UNDO_CHANGED=1
-            shield_remove </dev/null >&2 || IK_LEFT+=(shield)
-            _IK_NO_STATS_NOTE=""
-            # Каталога не было — не оставляем и отметку «удалено».
-            if [ "$sx" = 0 ]; then case "$SHIELD_DIR" in /*/*) rm -rf -- "$SHIELD_DIR" ;; esac; fi
+            { shield_installed || [ "$sx" = 0 ]; } && sh_had=1
+            if shield_remove </dev/null >&2; then
+                _IK_NO_STATS_NOTE=""
+                [ "$sh_had" = 1 ] && IK_UNDO_CHANGED=1
+                # Каталога не было — не оставляем и отметку «удалено».
+                if [ "$sx" = 0 ] && _safe_rm_dir "$SHIELD_DIR"; then rm -rf -- "$SHIELD_DIR"; fi
+            else
+                _IK_NO_STATS_NOTE=""
+                IK_LEFT+=(shield)
+            fi
         fi
     elif [ "${#added[@]}" -gt 0 ]; then
         if _shield_lock_say; then
@@ -18659,7 +20009,7 @@ ik_apply() {
     IK_DIR="$GOINST_DIR/install-key/$IK_IID"
     ( umask 077; mkdir -p "$IK_DIR" ) && chmod 700 "$GOINST_DIR/install-key" "$IK_DIR" 2>/dev/null \
         || { ik_emit E_INTERNAL 0 0 0; return $?; }
-    IK_STARTED=$(printf '%(%s)T' -1)
+    IK_STARTED=$(_ver_now)
     n="${#IK_PIDS[@]}"; total=$(( n + 4 ))
     if [ -n "$IK_REPLAY" ]; then
         ik_log "replay"
@@ -18737,6 +20087,7 @@ ik_apply() {
 ik_rollback() {
     local iid="$1" out k a
     IK_IID="$iid"; printf '%s\n' "$iid" > "$IK_WD/iid"
+    [ "$(ik_uid)" = 0 ] || { ik_emit E_NOT_ROOT 0 0 0; return $?; }
     ik_lock_take || { ik_emit E_BUSY 0 0 0; return $?; }
     IK_DIR="$GOINST_DIR/install-key/$iid"
     # Записи нет (чужая или неизвестная установка) — откатывать нечего.
@@ -18755,7 +20106,7 @@ ik_rollback() {
         ik_log "rollback again: the node is not clean"
         rm -f "$IK_DIR/rollback.json"
     fi
-    IK_KEYSHA=$(sed -n -E 's/.*"key_sha256":"([0-9a-f]{64})".*/\1/p' "$IK_DIR/journal.json" | head -1)
+    IK_KEYSHA=$(sed -n -E '/"key_sha256":"[0-9a-f]{64}"/{s/.*"key_sha256":"([0-9a-f]{64})".*/\1/p;q;}' "$IK_DIR/journal.json" 2>/dev/null) || IK_KEYSHA=""
     while read -r k a; do [ "$k" = lang ] && { IK_LANG="$a"; LANG_CODE="$a"; printf '%s\n' "$a" > "$IK_WD/lang"; }; done < <(_ik_py jread "$IK_DIR/journal.json")
     ik_log "rollback"
     ik_progress running rollback 1 1
@@ -18800,6 +20151,9 @@ ik_main() {
     IK_WD=$(mktemp -d "${TMPDIR:-/tmp}/goinst-ik.XXXXXX") || { ik_nopy "no temporary directory"; return 1; }
     chmod 700 "$IK_WD"
     trap 'ik_cleanup' EXIT
+    trap 'ik_sig SIGTERM 143' TERM
+    trap 'ik_sig SIGINT 130' INT
+    trap 'ik_sig SIGHUP 129' HUP
     ik_lock_path
     case "$act" in
         check)    [ -z "$rf$riid" ] || bad=1 ;;
@@ -18853,6 +20207,9 @@ ik_umain() {
     IK_WD=$(mktemp -d "${TMPDIR:-/tmp}/goinst-ik.XXXXXX") || { ik_unopy "no temporary directory"; return 1; }
     chmod 700 "$IK_WD"
     trap 'ik_cleanup' EXIT
+    trap 'ik_sig SIGTERM 143' TERM
+    trap 'ik_sig SIGINT 130' INT
+    trap 'ik_sig SIGHUP 129' HUP
     ik_lock_path
     [ -n "$js" ] || bad=1
     if [ "$act" = caps ]; then [ -z "$id" ] || bad=1
@@ -18872,7 +20229,7 @@ ik_uemit() {  # ik_uemit <code> [detail k=строка…] — отказ фор
 ik_ulog() {  # ik_ulog <код> <rc> — общий журнал режима ключа: install-key/log
     [ -n "$IK_UACT" ] || return 0
     ( umask 077; mkdir -p "$GOINST_DIR/install-key" ) 2>/dev/null && chmod 700 "$GOINST_DIR/install-key" 2>/dev/null || return 0
-    printf '%s %s %s %s rc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$IK_UACT" "$IK_UPID" "$1" "$2" >> "$GOINST_DIR/install-key/log" 2>/dev/null
+    ( umask 077; printf '%s %s %s %s rc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$IK_UACT" "$IK_UPID" "$1" "$2" >> "$GOINST_DIR/install-key/log" ) 2>/dev/null
     chmod 600 "$GOINST_DIR/install-key/log" 2>/dev/null
     return 0
 }
@@ -18881,14 +20238,18 @@ ik_ulog() {  # ik_ulog <код> <rc> — общий журнал режима к
 ik_caps() {
     local p d v m rc=0
     local -a toks=()
+    toks+=("b=$GOINST_DIR/install-key")
     while IFS= read -r d; do [ -n "$d" ] && toks+=("a=$d"); done < <(shield_if_addrs)
     for p in goamnezia govless; do
-        prod_installed "$p" || continue
-        prod_free_lite "$p" && continue
-        v=$(ik_tok "$(prod_version "$p" 2>/dev/null)")
-        m=$(ik_tok "$(prod_installed_mode "$p" 2>/dev/null)")
-        toks+=("p=$p|$v|$m")
-        while IFS= read -r d; do [ -n "$d" ] && toks+=("d=$d"); done < <(prod_local_dirs "$p")
+        if prod_installed "$p"; then
+            prod_free_lite "$p" && continue
+            v=$(ik_tok "$(prod_version "$p" 2>/dev/null)")
+            m=$(ik_tok "$(prod_installed_mode "$p" 2>/dev/null)")
+            toks+=("p=$p|$v|$m")
+            while IFS= read -r d; do [ -n "$d" ] && toks+=("d=$d"); done < <(prod_local_dirs "$p")
+        elif _prod_incomplete "$p"; then
+            toks+=("i=$p")
+        fi
     done
     _ik_py ucaps "$GOINST_VERSION" ${toks[@]+"${toks[@]}"} || rc=$?
     if [ "$rc" -eq 70 ]; then ik_unopy "python3 failed"; rc=1; fi
@@ -18928,7 +20289,7 @@ ik_user() {  # ik_user <user-add|user-del> <id>
 # ── машинный вывод К7.3 ─────────────────────────────────────────────────
 list_json() {
     local p inst v r m
-    local -a rows=()
+    local -a rows=("@base=$GOINST_DIR/install-key")
     for p in "${PRODUCTS[@]}"; do
         inst=0; v=""; r=""; m=""
         if prod_installed "$p"; then
@@ -18936,6 +20297,8 @@ list_json() {
             v=$(ik_tok "$(prod_version "$p" 2>/dev/null)")
             r=$(ik_tok "$(prod_installed_ref "$p" 2>/dev/null)")
             m=$(ik_tok "$(prod_installed_mode "$p" 2>/dev/null)")
+        elif _prod_incomplete "$p"; then
+            rows+=("@incomplete=$p")
         fi
         rows+=("$p|$inst|$v|$r|$m")
     done
@@ -18950,7 +20313,7 @@ ports_json() {
     scan_cache_begin; scan_listeners; scan_docker; scan_registry
     while IFS='|' read -r p a po pr pi; do
         [ -n "$p" ] || continue
-        case "$a" in 127.*|::1) bind=loopback ;; *) bind=public ;; esac
+        case "$a" in 127.*|::1|::ffff:127.*|::FFFF:127.*) bind=loopback ;; *) bind=public ;; esac
         o=""; role=-; note=-
         while read -r rp rpo rb ro rr rn; do
             [ "$rp" = "$p" ] && [ "$rpo" = "$po" ] && { o="$ro"; role="$rr"; note="$rn"; break; }
@@ -18966,7 +20329,9 @@ ports_json() {
     while IFS='|' read -r p po name; do
         [ -n "$p" ] || continue
         grep -q "^${p}|${po}|" "$t" 2>/dev/null && continue
-        printf '%s|%s|public|%s|%s|-|-\n' "$p" "$po" "$(_ik_owner "$(container_product "$name")")" "$(ik_tok "$name" || true)" >> "$t"
+        h=$(ik_tok "$name" 2>/dev/null) || h=""
+        [ -n "$h" ] || h=unknown
+        printf '%s|%s|public|%s|%s|-|-\n' "$p" "$po" "$(_ik_owner "$(container_product "$name")")" "$h" >> "$t"
     done <<< "$DOCKER_PORTS"
     while read -r rp rpo rb ro rr rn; do
         [ -n "$rp" ] || continue
@@ -18983,7 +20348,7 @@ ports_json() {
 # SHA-256 и адреса строго разбирает стандартная библиотека, а не grep.
 _ik_py() {
     ( umask 077; exec python3 -I - "$@" ) <<'IKPY'
-import sys, os, re, json, hashlib, base64, ipaddress, socket, signal, time
+import sys, os, re, json, hashlib, base64, ipaddress, socket, signal, stat, time
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
@@ -19445,39 +20810,86 @@ def load_parsed(wd):
 
 
 # ── состояние установок (п. 12–13) ──────────────────────────────────────
-def read_small_json(path, limit=65536):
+def read_small_json(path, limit=65536, nofollow=False):
+    fd = -1
     try:
-        with open(path, "rb") as f:
-            raw = f.read(limit + 1)
+        if nofollow:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with os.fdopen(fd, "rb") as f:
+                fd = -1
+                raw = f.read(limit + 1)
+        else:
+            with open(path, "rb") as f:
+                raw = f.read(limit + 1)
         if len(raw) > limit:
             return None
         o = strict_load(raw.decode("utf-8"))
         return o if isinstance(o, dict) else None
     except Exception:
         return None
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def find_pending_rollback(base):
+    """First <iid> in base with an unfinished install or failed rollback, or None."""
+    if os.path.islink(base) or not os.path.isdir(base):
+        return None
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        return None
+    for n in names:
+        if not re.match(r"\A[0-9a-f]{16}\Z", n):
+            continue
+        nd = os.path.join(base, n)
+        if os.path.islink(nd) or not os.path.isdir(nd):
+            continue
+        dp = os.path.join(nd, "done.json")
+        d = read_small_json(dp, nofollow=True)
+        if d is not None:
+            if d.get("status") == "failed" and d.get("rolled_back") is False:
+                return n
+        else:
+            jp = os.path.join(nd, "journal.json")
+            try:
+                if stat.S_ISREG(os.lstat(jp).st_mode):
+                    return n
+            except OSError:
+                pass
+    return None
+
+
+def cmd_pending(base):
+    n = find_pending_rollback(base)
+    if n is not None:
+        say(n)
+    return 0
 
 
 def cmd_state(base, iid, keysha):
     """replay | conflict | fresh, и pending <iid> — незавершённый откат где угодно."""
     verdict = "fresh"
-    d = read_small_json(os.path.join(base, iid, "done.json"))
+    d = read_small_json(os.path.join(base, iid, "done.json"), nofollow=True)
     if d is not None:
         if d.get("key_sha256") != keysha:
             verdict = "conflict"
         elif d.get("status") == "ok":
             verdict = "replay"
+    else:
+        j = read_small_json(os.path.join(base, iid, "journal.json"), nofollow=True)
+        if j is not None and j.get("key_sha256") != keysha:
+            verdict = "conflict"
     say("state", verdict)
-    try:
-        names = sorted(os.listdir(base))
-    except OSError:
-        names = []
-    for n in names:
-        if not re.match(r"\A[0-9a-f]{16}\Z", n):
-            continue
-        d = read_small_json(os.path.join(base, n, "done.json"))
-        if d is not None and d.get("status") == "failed" and d.get("rolled_back") is False:
-            say("pending", n)
-            break
+    pend = find_pending_rollback(base)
+    if pend is not None:
+        say("pending", pend)
     return 0
 
 
@@ -19498,7 +20910,7 @@ def manifest_ok(m, iid):
         return False
     if m["contract"] != 1 or not is_int(m["contract"]) or m["iid"] != iid or not NONNEG(m["created"]):
         return False
-    if not isinstance(m["arch"], str) or not isinstance(m["components"], list) or not m["components"]:
+    if not isinstance(m["arch"], str) or m["arch"] not in ("amd64", "arm64") or not isinstance(m["components"], list) or not m["components"]:
         return False
     names = set()
     for c in m["components"]:
@@ -19540,8 +20952,14 @@ def gopack_sums_ok(cdir):
         return False
     want = {}
     with open(lst, "rb") as f:
-        raw = f.read(4 * 1024 * 1024)
-    for line in raw.decode("ascii", "strict").splitlines():
+        raw = f.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        return False
+    try:
+        text = raw.decode("ascii", "strict")
+    except UnicodeDecodeError:
+        return False
+    for line in text.splitlines():
         m = re.match(r"\A([0-9a-f]{64})  ([A-Za-z0-9._/+-]{1,255})\Z", line)
         if not m:
             return False
@@ -19593,6 +21011,7 @@ def cmd_treeok(cdir, pid, want):
     сверено при установке (сумма списка), и сходится со своим списком."""
     if pid not in ("goamnezia", "govless") or not re.match(r"\A[0-9a-f]{64}\Z", want):
         return 1
+    cdir = cdir.rstrip("/") or "/"
     if os.path.islink(cdir) or not os.path.isdir(cdir):
         return 1
     lst = os.path.join(cdir, "gopack.sha256")
@@ -19615,6 +21034,9 @@ def cmd_pkg(wd, pd, arch, shield_files):
         with open(os.path.join(wd, "detail.json"), "w") as f:
             f.write(jdump(detail))
         return 0
+    pd = pd.rstrip("/") or "/"
+    if os.path.islink(pd) or not os.path.isdir(pd):
+        return fail("E_PKG_MISSING", {"name": "manifest.json"})
     mpath = os.path.join(pd, "manifest.json")
     if o["pkg"] is None or os.path.islink(mpath) or not os.path.isfile(mpath):
         return fail("E_PKG_MISSING", {"name": "manifest.json"})
@@ -19622,6 +21044,8 @@ def cmd_pkg(wd, pd, arch, shield_files):
         return fail("E_PKG_CHECKSUM", {"name": "manifest.json"})
     man = read_small_json(mpath, 1 << 20)
     if not manifest_ok(man, o["iid"]):
+        return fail("E_PKG_CHECKSUM", {"name": "manifest.json"})
+    if man.get("arch") != arch:
         return fail("E_PKG_CHECKSUM", {"name": "manifest.json"})
     comps = {c["name"]: c for c in man["components"]}
     need = ["goinstaller"]
@@ -19649,6 +21073,8 @@ def cmd_pkg(wd, pd, arch, shield_files):
             if n in ("goamnezia", "govless") and not os.path.isfile(os.path.join(cdir(n), "bootstrap.sh")):
                 return fail("E_PKG_MISSING", {"name": n})
         elif n == "site-template":
+            if tree_files(cdir(n)) is None:
+                return fail("E_PKG_CHECKSUM", {"name": n})
             p = os.path.join(cdir(n), "index.html")
             if os.path.islink(p) or not os.path.isfile(p):
                 return fail("E_PKG_MISSING", {"name": n})
@@ -19665,15 +21091,18 @@ def cmd_pkg(wd, pd, arch, shield_files):
                     return fail("E_PKG_MISSING", {"name": n})
         elif n == "govless-xui":
             g = gopack_json(cdir("govless")) or {}
+            deps = g.get("deps")
+            if not isinstance(deps, list):
+                return fail("E_PKG_CHECKSUM", {"name": n})
             dep = None
-            for d in g.get("deps") or []:
+            for d in deps:
                 if isinstance(d, dict) and d.get("name") == "govless-xui":
                     dep = d
             if dep is None or not isinstance(dep.get("asset"), str) or not isinstance(dep.get("sha256"), dict):
                 return fail("E_PKG_CHECKSUM", {"name": n})
             asset = dep["asset"].replace("{arch}", arch)
             want = dep["sha256"].get(arch)
-            if not re.match(r"\A[A-Za-z0-9._-]{1,128}\Z", asset):
+            if asset in (".", "..") or not re.match(r"\A[A-Za-z0-9._-]{1,128}\Z", asset):
                 return fail("E_PKG_CHECKSUM", {"name": n})
             p = os.path.join(cdir(n), asset)
             if os.path.islink(p) or not os.path.isfile(p):
@@ -19693,13 +21122,18 @@ def cmd_pkg(wd, pd, arch, shield_files):
     if g.get("version") != comps["goinstaller"]["version"]:
         gv = g.get("version") if isinstance(g.get("version"), str) and COMP_RE.match(g.get("version")) else None
         return fail("E_PKG_VERSION", {"name": "goinstaller", "want": comps["goinstaller"]["version"], "got": gv})
+    if not isinstance(g.get("contract"), list) or not any(is_int(x) and x == 1 for x in g["contract"]):
+        return fail("E_UNSUPPORTED", {"product": "goinstaller", "what": "contract"})
     for pr in o["products"]:
         g = gopack_json(cdir(pr["id"]))
-        if not isinstance(g.get("contract"), list) or 1 not in g["contract"]:
+        if not isinstance(g.get("contract"), list) or not any(is_int(x) and x == 1 for x in g["contract"]):
             return fail("E_UNSUPPORTED", {"product": pr["id"], "what": "contract"})
         if not isinstance(g.get("modes"), list) or pr["mode"] not in g["modes"]:
             return fail("E_UNSUPPORTED", {"product": pr["id"], "what": "mode:" + pr["mode"]})
-        if any(u["family"] == 6 for u in pr["users"]) and "family6" not in (g.get("features") or []):
+        feats = g.get("features")
+        if feats is not None and not isinstance(feats, list):
+            return fail("E_PKG_CHECKSUM", {"name": pr["id"]})
+        if any(u["family"] == 6 for u in pr["users"]) and (not isinstance(feats, list) or "family6" not in feats):
             return fail("E_UNSUPPORTED", {"product": pr["id"], "what": "feature:family6"})
     # Ветка goInstaller из манифеста — запомнит шаг self (1.3.1): ручной
     # `goinstall --self-update` на ноде останется в ней. Только три имени.
@@ -20044,7 +21478,12 @@ def cmd_wleft(store, wd, root=""):
     left = left_live(left, root)
     if left or os.path.exists(store):
         tmp = store + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(jdump(left))
         os.replace(tmp, store)
@@ -20256,14 +21695,22 @@ def cmd_emit(wd, version, code, changed, rolled, replayed, rfile, *detail):
     line = jdump(res)
     if rfile != "-":
         brief = {"contract": 1, "iid": iid, "status": status, "code": code}
+        tmp = None
+        created = False
         try:
             d = os.path.dirname(rfile) or "."
             tmp = os.path.join(d, ".%s.%d.tmp" % (os.path.basename(rfile), os.getpid()))
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            created = True
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(line + "\n")
             os.replace(tmp, rfile)
         except OSError:
+            if created and tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
             brief["status"], brief["code"] = "failed", "E_INTERNAL"
             sys.stdout.write(jdump(brief) + "\n")
             return 1
@@ -20277,11 +21724,25 @@ def cmd_emit(wd, version, code, changed, rolled, replayed, rfile, *detail):
 
 # ── машинный вывод К7.3 ─────────────────────────────────────────────────
 def cmd_listjson(*rows):
-    out = []
+    out, base, inc = [], None, []
     for r in rows:
+        if r.startswith("@base="):
+            base = r[6:]
+            continue
+        if r.startswith("@incomplete="):
+            pid = r[12:]
+            if pid and pid not in inc:
+                inc.append(pid)
+            continue
         pid, inst, ver, ref, mode = r.split("|")
         out.append({"id": pid, "installed": inst == "1", "version": ver or None, "ref": ref or None, "mode": mode or None})
-    sys.stdout.write(jdump({"contract": 1, "products": out}) + "\n")
+    res = {"contract": 1, "products": out}
+    pend = find_pending_rollback(base) if base else None
+    if pend is not None:
+        res["pending_rollback"] = pend
+    if inc:
+        res["incomplete"] = inc
+    sys.stdout.write(jdump(res) + "\n")
     return 0
 
 
@@ -20356,11 +21817,18 @@ def pub_addrs(lst):
 
 
 def cmd_ucaps(version, *toks):
-    addrs, prods, dirs, cur = [], {}, {}, None
+    addrs, prods, dirs, cur, base, inc = [], {}, {}, None, None, []
     for t in toks:
         k, _, v = t.partition("=")
         if k == "a":
             addrs.append(v)
+        elif k == "b":
+            base = v
+            cur = None
+        elif k == "i":
+            if v in ("goamnezia", "govless") and v not in inc:
+                inc.append(v)
+            cur = None
         elif k == "p":
             cur, ver, mode = v.split("|")
             prods[cur] = {"version": ver or None, "mode": mode or None}
@@ -20369,7 +21837,13 @@ def cmd_ucaps(version, *toks):
             dirs[cur].append(v)
     for pid in prods:
         prods[pid]["caps"] = caps_of(pid, dirs[pid])
-    sys.stdout.write(jdump({"ok": True, "goinstaller": version, "addrs": pub_addrs(addrs), "products": prods}) + "\n")
+    res = {"ok": True, "goinstaller": version, "addrs": pub_addrs(addrs), "products": prods}
+    pend = find_pending_rollback(base) if base else None
+    if pend is not None:
+        res["pending_rollback"] = pend
+    if inc:
+        res["incomplete"] = inc
+    sys.stdout.write(jdump(res) + "\n")
     return 0
 
 
@@ -20398,7 +21872,7 @@ def cmd_uout(path, codefile):
 
 def main(argv):
     cmd, a = argv[0], argv[1:]
-    fn = {"parse": cmd_parse, "state": cmd_state, "pkg": lambda wd, pd, arch, *sf: cmd_pkg(wd, pd, arch, sf),
+    fn = {"parse": cmd_parse, "state": cmd_state, "pending": cmd_pending, "pkg": lambda wd, pd, arch, *sf: cmd_pkg(wd, pd, arch, sf),
           "dns": cmd_dns, "reg": cmd_reg, "task": cmd_task, "prodres": cmd_prodres, "rbres": cmd_rbres, "pports": cmd_pports, "rbagain": cmd_rbagain, "wleft": cmd_wleft,
           "prodwleft": cmd_prodwleft, "leftdetail": cmd_leftdetail, "pstep": cmd_pstep,
           "treesha": cmd_treesha, "treeok": cmd_treeok,
@@ -20496,7 +21970,7 @@ main() {
         --versions) show_versions; exit 0 ;;
         # Без слова — в своей ветке (запомненной, иначе main); со словом —
         # переход на названную ветку, она и запоминается.
-        --self-update) self_update "${2:-}"; exit $? ;;
+        --self-update) reattach_tty; self_update "${2:-}"; exit $? ;;
         --watch) os_detect; shield_sync; summary_watch; exit 0 ;;
         --net) reattach_tty; net_mtu_offer force; exit $? ;;
         --components) shift; reattach_tty; comp_cli "$@"; exit $? ;;
@@ -20509,7 +21983,8 @@ main() {
         --os-upgrade) shift; reattach_tty; osup_cli "$@"; exit $? ;;
         --summary)
             case "${2:-}" in
-                on)  summary_enable && ok "$(bi "Сводка при входе включена: опрос раз в 30 минут." "Login summary is on: polling every 30 minutes.")"; exit 0 ;;
+                on)  if summary_enable; then ok "$(bi "Сводка при входе включена: опрос раз в 30 минут." "Login summary is on: polling every 30 minutes.")"; exit 0
+                     else err "$(bi "Не удалось включить сводку при входе." "Could not enable the login summary.")"; exit 1; fi ;;
                 off) summary_disable; ok "$(bi "Сводка при входе выключена, таймер снят." "Login summary is off, the timer is removed.")"; exit 0 ;;
                 *) usage; exit 64 ;;
             esac ;;
@@ -20522,12 +21997,12 @@ main() {
                             ok)     ok "$(bi "Ключ читает все репозитории продуктов." "The key reads every product repository.")"; exit 0 ;;
                             denied) warn "$(bi "Ключ не открывает: ${TOKEN_DENIED}" "The key does not open: ${TOKEN_DENIED}")"; exit 2 ;;
                             nonet)  warn "$(bi "До GitHub не достучаться." "GitHub is unreachable.")"
-                                    [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(bi "Пробовал ${GH_TRIES} раза на каждый запрос, ожидание до ${GH_MT} с." "Tried ${GH_TRIES} times per request, waiting up to ${GH_MT} s.")"
+                                    [ -n "${TOKEN_NETRC:-}" ] && say "$(bi "Причина" "Cause"): $(gh_net_reason "$TOKEN_NETRC"). $(_gh_tries_say)"
                                     exit 3 ;;
                             limited) warn "$(bi "Исчерпан общий лимит запросов GitHub, снова заработает к $(gh_reset_text). Ключ не виноват." "The shared GitHub request limit is used up until $(gh_reset_text). The key is not at fault.")"; exit 4 ;;
                             *)      err "$(bi "GitHub этот ключ не принимает." "GitHub rejects this key.")"; exit 1 ;;
                         esac ;;
-                ''|set)  TOKEN=""; TOKEN_FROM=""; token_prompt; exit $? ;;
+                ''|set)  reattach_tty; TOKEN=""; TOKEN_FROM=""; token_prompt; exit $? ;;
                 *) usage; exit 64 ;;
             esac ;;
         --check)
@@ -20550,12 +22025,17 @@ main() {
             mode_arg "$2" "$im" || exit 64
             osup_busy_refuse && exit 1
             reattach_tty; net_mtu_offer; self_install; shield_offer
+            if [ -z "${TOKEN:-}" ] && [ -z "${GOINST_NO_NET:-}" ] && prod_needs_token "$2" && [ -t 0 ]; then
+                ensure_token || exit 1
+            fi
             versions_fetch "$2"
             ref_arg "$2" "$ir" || exit 64
             REF="$ir"
             free_takeover_note "$2"
             if [ -n "$im" ]; then MODE="$im"
             elif ! mode_resolve "$2"; then ask_mode "$2" || exit 1; fi
+            preflight "$2" "$MODE"; local rc=$?
+            if [ "$rc" -eq 1 ] && [ -z "${GOINST_FORCE:-}" ]; then exit 1; fi
             # Ветка: названная в команде — согласие, вопроса нет. Не названа и
             # терминала нет — стоящая или стабильная (ref_headless), молча на
             # нестабильную не уходим. С терминалом — выбор человека, а на
@@ -20575,8 +22055,6 @@ main() {
             else
                 ref_change_say "$2" "$REF"
             fi
-            preflight "$2" "$MODE"; local rc=$?
-            if [ "$rc" -eq 1 ] && [ -z "${GOINST_FORCE:-}" ]; then exit 1; fi
             run_product_installer "$2"; rc=$?
             installer_postcheck "$2" "${REF:-$(prod_ref "$2")}" "$rc" || true
             shield_postcheck "$2"

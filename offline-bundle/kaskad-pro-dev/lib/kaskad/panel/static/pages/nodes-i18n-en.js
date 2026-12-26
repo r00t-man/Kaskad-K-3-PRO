@@ -226,6 +226,7 @@ window.KASKAD_I18N_ADD_EN.nodes = {
   "nw.dropping": "Removing the node…",
   "nw.failed": "That didn’t work.",
   "nw.back": "Back",
+  "nw.gb": "GB",
   "nw.mib": "MiB",
   "nw.v6yes": "has IPv6",
   "nw.v6no": "no IPv6",
@@ -328,6 +329,8 @@ window.KASKAD_I18N_ADD_EN.nodes = {
   "nw.accessOnce": "Access to the product panel is shown once.",
   "nw.accessPanel": "The goKaskad K-3 panel shows access to the product panel: “Exits” → “Keys and subscriptions” → the exit node → “Show access”.",
   "nw.retry": "Check again",
+  "nw.copySupport": "Copy for support",
+  "nw.stopped": "Setup stopped",
   "nw.closeWin": "Close window",
   "nw.take": "Take exits from the installed product",
   "nw.takeNote": "{v} is installed — goKaskad K-3 installs nothing",
@@ -364,5 +367,6 @@ window.KASKAD_I18N_ADD_EN.nodes = {
   "nw.cf.hostguard": "HostGuard detected",
   "nw.cf.whitevpn_hostguard": "WhiteVPN and HostGuard detected",
   "nw.cf.docker_user_drop": "Packet drop rules in DOCKER-USER chain",
-  "nw.cf.ipv6_forwarding": "net.ipv6.conf.all.forwarding is disabled"
+  "nw.cf.ipv6_forwarding": "net.ipv6.conf.all.forwarding is disabled",
+  "nw.partial": "unfinished installation"
 };

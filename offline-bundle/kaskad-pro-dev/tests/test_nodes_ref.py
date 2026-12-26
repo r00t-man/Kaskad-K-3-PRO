@@ -1,6 +1,7 @@
 """REL-3.3.7.19: the branch of goInstaller and the products of an exit node without ``--ref`` (the owner 11.11: the
 series is published to the branches test, Kaskad takes the products from test). It follows the update branch of the
-node — KASKAD_BRANCH of /etc/kaskad/config: «main» written → main, test / dev / any other → test; an explicit
+node — KASKAD_BRANCH of /etc/kaskad/config: «main» written → main, test / dev / any other → test
+except goAmnezia on dev where the node installer follows dev as of 3.4.11. An explicit
 ``--ref`` wins. 3.3.7.21 (Н-98): none (no file, no line, an empty value) → test, never main — a clean install from test
 had no line and its node took goInstaller of main (2.x, no gopack.sha256): E_PKG_CHECKSUM. The branch is said on the screen and written to the journal (``GW exit-node pkg … ref=…``)."""
 # k3-select: files=!* — the files of the sandbox node and of the fakes (a temp root), none of the repository
@@ -120,10 +121,21 @@ class AddRef(FlowCase):
         res = flow.add(nw.opts(), ui, follow=False)
         self._check("test", ui, res)
 
-    def test_dev_node_takes_test(self):
+    def test_dev_uses_goamnezia_dev_only(self):
         _write_config('KASKAD_BRANCH="dev"\n')
         ui = nw.ui()
         res = flow.add(nw.opts(), ui, follow=False)
+        self.assertEqual(dict(self._commits()), {"anten-ka/goInstaller": "test", "anten-ka/goamnezia_pro": "dev"})
+        self.assertIn(tr("gw_nodes.ui.pkg_mixed", ref="test", ga="dev"), ui.said)
+        self.assertIn("goamnezia_ref=dev", self._journal()[0])
+        self.assertIn("iid=" + res["iid"], self._journal()[0])
+        self.assertEqual(flow._package_refs(nw.opts(products=["goamnezia", "govless"])),
+                         {"goinstaller": "test", "goamnezia": "dev", "govless": "test"})
+
+    def test_explicit_test_overrides_dev_for_all_components(self):
+        _write_config('KASKAD_BRANCH="dev"\n')
+        ui = nw.ui()
+        res = flow.add(nw.opts(ref="test"), ui, follow=False)
         self._check("test", ui, res)
 
     def test_test_node_takes_test(self):

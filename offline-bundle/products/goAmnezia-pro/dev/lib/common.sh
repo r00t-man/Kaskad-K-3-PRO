@@ -10,7 +10,7 @@
 # Единственная константа версии продукта. Всё остальное (config.json, баннер,
 # metadata бэкапа, MCP serverInfo) берёт значение отсюда — в goTelegram версия
 # была продублирована в четырёх местах и трижды разъезжалась.
-GOAMNEZIA_VERSION="1.0.13"
+GOAMNEZIA_VERSION="1.0.16"
 GOAMNEZIA_NAME="goAmnezia pro"
 
 # ── Пути (контракт §1) ────────────────────────────────────────────────────────
@@ -540,7 +540,7 @@ ga_step() {
     # mktemp, а не предсказуемый /tmp/.goamnezia_spinner_err_$$: иначе локальный
     # непривилегированный пользователь подкладывает симлинк, и root пишет по нему.
     local err_file
-    err_file=$(mktemp "${TMPDIR:-/tmp}/.goamnezia_spinner_err.XXXXXXXX" 2>/dev/null) || err_file="/dev/null"
+    err_file=$(mktemp "${TMPDIR:-/tmp}/goamnezia-spinner.$$.XXXXXX" 2>/dev/null) || err_file="/dev/null"
     spinner_start "$shown" "$eta"
     "$@" >/dev/null 2>"$err_file"
     local rc=$?
@@ -919,31 +919,95 @@ install_pkg() {
 }
 
 # ── Ожидание apt-лока и установка ─────────────────────────────────────────────
-# На свежих Ubuntu/Debian unattended-upgrades держит dpkg lock первые минуты
-# после загрузки → любой apt-get install падает с «Could not get lock».
-# Ждём освобождения до 300 с, потом полагаемся на нативный DPkg::Lock::Timeout.
+# apt_lock_busy — return 0 if apt/dpkg lock files are held or apt/dpkg processes are active.
+# Reads /proc/locks via python3 first because minimal Debian/Ubuntu images omit fuser (psmisc),
+# and flock(1) does not conflict with POSIX fcntl(F_SETLK) locks used by apt/dpkg.
+apt_lock_busy() {
+    local -a lock_files=(/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock)
+    local rc=1
+    if [ -r /proc/locks ] && command -v python3 >/dev/null 2>&1; then
+        python3 -I - /proc/locks "${lock_files[@]}" <<'PY' >/dev/null 2>&1
+import os, sys
+locks_path = sys.argv[1]
+targets = set()
+for p in sys.argv[2:]:
+    try:
+        st = os.stat(p)
+        targets.add((os.major(st.st_dev), os.minor(st.st_dev), st.st_ino))
+    except OSError:
+        pass
+if not targets:
+    sys.exit(1)
+try:
+    with open(locks_path, "r", encoding="ascii", errors="replace") as fh:
+        for ln in fh:
+            parts = ln.split()
+            if len(parts) < 6 or parts[1] == "->":
+                continue
+            dev_ino = parts[5].split(":")
+            if len(dev_ino) != 3:
+                continue
+            try:
+                key = (int(dev_ino[0], 16), int(dev_ino[1], 16), int(dev_ino[2], 10))
+            except ValueError:
+                continue
+            if key in targets:
+                sys.exit(0)
+except OSError:
+    sys.exit(2)
+sys.exit(1)
+PY
+        rc=$?
+        [ "$rc" -eq 0 ] && return 0
+    fi
+    if { [ ! -r /proc/locks ] || [ "$rc" -ne 1 ] || ! command -v python3 >/dev/null 2>&1; } \
+       && command -v fuser >/dev/null 2>&1; then
+        fuser "${lock_files[@]}" >/dev/null 2>&1 && return 0
+    fi
+    if command -v pgrep >/dev/null 2>&1; then
+        pgrep -x dpkg >/dev/null 2>&1 && return 0
+        pgrep -x apt >/dev/null 2>&1 && return 0
+        pgrep -x apt-get >/dev/null 2>&1 && return 0
+        # Ubuntu 24.04 runs `/usr/bin/python3 /usr/bin/unattended-upgrade`; exclude the idle shutdown daemon.
+        pgrep -f '^(/usr/bin/python3[0-9.]* +)?/usr/bin/unattended-upgrade( |$)' >/dev/null 2>&1 && return 0
+        pgrep -f '^(/bin/sh +)?/usr/lib/apt/apt\.systemd\.daily( +(install|update))?( |$)' >/dev/null 2>&1 && return 0
+    fi
+    return 1
+}
+
+# On fresh Ubuntu/Debian images unattended-upgrades holds dpkg locks after boot;
+# wait up to max_wait seconds before failing with apt_locked.
 apt_lock_wait() {
     local max_wait="${1:-300}"
-    local waited=0
-    local warned=0
-    while fuser /var/lib/dpkg/lock-frontend &>/dev/null \
-          || fuser /var/lib/dpkg/lock &>/dev/null \
-          || fuser /var/lib/apt/lists/lock &>/dev/null \
-          || pgrep -f '^/usr/bin/unattended-upgrade' &>/dev/null; do
-        if [ "$warned" = "0" ]; then
-            log_warning "$(tf apt_locked "$max_wait")"
-            warned=1
-        fi
-        sleep 3
-        waited=$((waited + 3))
-        if [ "$waited" -ge "$max_wait" ]; then
+    [[ "$max_wait" =~ ^[0-9]{1,4}$ ]] || max_wait=300
+    max_wait=$((10#$max_wait))
+    local waited=0 elapsed=0 warned=0 t0 rem step
+    t0=$(date +%s 2>/dev/null || echo 0)
+    while apt_lock_busy; do
+        elapsed=$(( $(date +%s 2>/dev/null || echo 0) - t0 ))
+        [ "$elapsed" -lt 0 ] && elapsed=0
+        if [ "$waited" -ge "$max_wait" ] || [ "$elapsed" -ge "$max_wait" ]; then
             ga_set_error apt_locked
             log_error "$(tf apt_lock_timeout "$max_wait")"
             log_dim "$(t apt_lock_hint)"
             return 1
         fi
+        if [ "$warned" = "0" ]; then
+            log_warning "$(tf apt_locked "$max_wait")"
+            warned=1
+        fi
+        rem=$(( max_wait - (elapsed > waited ? elapsed : waited) ))
+        step=3
+        [ "$rem" -lt "$step" ] && step="$rem"
+        [ "$step" -lt 1 ] && step=1
+        sleep "$step"
+        waited=$((waited + step))
     done
-    [ "$warned" = "1" ] && log_success "$(tf apt_lock_released "$waited")"
+    if [ "$warned" = "1" ]; then
+        elapsed=$(( $(date +%s 2>/dev/null || echo 0) - t0 ))
+        [ "$elapsed" -gt "$waited" ] && waited="$elapsed"
+        log_success "$(tf apt_lock_released "$waited")"
+    fi
     return 0
 }
 
@@ -957,7 +1021,7 @@ apt_install() {
     apt_lock_wait || return 1
     export DEBIAN_FRONTEND=noninteractive
     local -a dpkg_opts=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-    local err_file; err_file=$(mktemp "${TMPDIR:-/tmp}/goamnezia_apt.XXXXXXXX" 2>/dev/null) || err_file="/dev/null"
+    local err_file; err_file=$(mktemp "${TMPDIR:-/tmp}/goamnezia-apt.$$.XXXXXX" 2>/dev/null) || err_file="/dev/null"
     if ! apt-get -o DPkg::Lock::Timeout=120 install -y -qq "${dpkg_opts[@]}" "$@" >"$err_file" 2>&1 </dev/null; then
         log_dim "$(t deps_install_retry)"
         apt-get -o DPkg::Lock::Timeout=120 update -qq >/dev/null 2>&1 </dev/null || true
@@ -1020,8 +1084,12 @@ check_deps_present() {
             return 0
         fi
         DEPS_QUIET=1 deps_check core >/dev/null 2>&1 || return 1
-        [ "${#DEPS_MISSING[@]}" = 0 ] || return 1
-        type deps_stamp_write >/dev/null 2>&1 && deps_stamp_write core
+        # Only critical deps block runtime (warn/opt rows like logrotate or dig
+        # degrade gracefully when unavailable). Keep the CPU-03 stamp strictly
+        # gated on zero missing entries so newly installed warn deps are picked up.
+        if [ "${#DEPS_MISSING[@]}" = 0 ]; then
+            type deps_stamp_write >/dev/null 2>&1 && deps_stamp_write core
+        fi
         return 0
     fi
     for cmd in $GA_CORE_COMMANDS; do
@@ -1653,11 +1721,23 @@ ga_secret_tmpdir() {
     printf '%s' "${TMPDIR:-/tmp}"
 }
 
-# ga_mktemp_secret [префикс] → путь нового временного файла 0600 в памяти.
+# ga_mktemp [-d] [метка] → новый временный файл (с -d — каталог) в ${TMPDIR:-/tmp}: в имени признак продукта и pid
+# процесса-хозяина — goamnezia-<метка>.<pid>.<6 знаков>. Убитая установка (kill -9) оставляет его; откат по ключу
+# находит такие по имени и снимает, когда хозяина уже нет (_gk_tmp_sweep, Н-20). Секреты — ga_mktemp_secret.
+ga_mktemp() {
+    local d="" tag
+    if [ "${1:-}" = -d ]; then d=-d; shift; fi
+    tag="${1:-tmp}"
+    [[ "$tag" =~ ^[a-z0-9_-]{1,32}$ ]] || tag=tmp
+    mktemp $d "${TMPDIR:-/tmp}/goamnezia-${tag}.$$.XXXXXX"
+}
+
+# ga_mktemp_secret [префикс] → путь нового временного файла 0600 в памяти. В имени — pid процесса-хозяина
+# (.<префикс>.<pid>.<8 знаков>): после убитой установки откат по ключу снимает такие файлы (_gk_tmp_sweep, Н-20).
 ga_mktemp_secret() {
     local dir f
     dir=$(ga_secret_tmpdir)
-    f=$(TMPDIR="$dir" mktemp "$dir/.${1:-goamnezia}.XXXXXXXX" 2>/dev/null) || return 1
+    f=$(TMPDIR="$dir" mktemp "$dir/.${1:-goamnezia}.$$.XXXXXXXX" 2>/dev/null) || return 1
     chmod 600 "$f" 2>/dev/null || true
     printf '%s' "$f"
 }
@@ -1671,7 +1751,7 @@ ga_mktemp_secret() {
 ga_mktemp_secret_dir() {
     local dir d
     dir=$(ga_secret_tmpdir)
-    d=$(TMPDIR="$dir" mktemp -d "$dir/.${1:-goamnezia}.XXXXXXXX" 2>/dev/null) || return 1
+    d=$(TMPDIR="$dir" mktemp -d "$dir/.${1:-goamnezia}.$$.XXXXXXXX" 2>/dev/null) || return 1
     chmod 700 "$d" 2>/dev/null || true
     printf '%s' "$d"
 }
@@ -2099,8 +2179,9 @@ _ga_config_merge_locked() {
     local out
     # `*` в jq — рекурсивное слияние объектов: правая часть побеждает по листьям,
     # но не сносит соседние ветки. Именно эта разница спасает profiles.awg3,
-    # когда пишут только profiles.awg2.
-    out=$(printf '%s' "$old" | jq --argjson new "$patch" '. * $new' 2>/dev/null)
+    # когда пишут только profiles.awg2. Патч — окружением, как у ga_config_set: в нём бывают секреты (полный набор
+    # params профиля 3.1 с HeaderProtectionKey), а аргументы jq видит в /proc/<pid>/cmdline любой пользователь машины.
+    out=$(printf '%s' "$old" | GA_CFG_P="$patch" jq '. * ($ENV.GA_CFG_P | fromjson)' 2>/dev/null)
     [ -n "$out" ] || { ga_set_error config_merge_failed; return 1; }
     printf '%s' "$out" | _ga_write_json "$CONFIG_FILE"
 }
@@ -2499,4 +2580,119 @@ show_disclaimer() {
                 log_warning "$(t invalid_choice)" ;;
         esac
     done
+}
+
+# _ga_wv_run <timeout_s> <cmd...> — read-only bounded command execution for
+# ga_whitevpn_status_json; never fails the caller.
+_ga_wv_run() {
+    local to="$1"; shift
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$to" "$@" 2>/dev/null || true
+    else
+        "$@" 2>/dev/null || true
+    fi
+}
+
+# ga_whitevpn_status_json — fast, read-only detector for active WhiteVPN
+# allowlist filtering on the same host. Prints {"active":bool,"reasons":[...]}
+# without requiring jq. In GOAMNEZIA_DRY_RUN=1 it only inspects explicitly
+# supplied fixtures/overrides and never probes the host firewall or /opt.
+ga_whitevpn_status_json() {
+    local dry="${GOAMNEZIA_DRY_RUN:-0}" wv_to="${GOAMNEZIA_WHITEVPN_TIMEOUT:-1}"
+    [[ "$wv_to" =~ ^[0-9]+$ ]] && [ "$wv_to" -gt 0 ] || wv_to=1
+    local wv_chain_re='(^|[^A-Za-z0-9_])(WHITEVPN_DOCKER|WHITEVPN_DNS|WHITEVPN_HOSTGUARD|WHITEVPN_BLOCK)([^A-Za-z0-9_]|$)'
+    local wv_ipt_set_re='--match-set[[:space:]]+blocked_ips([[:space:]]|$)'
+    local wv_nft_set_re='(^|[[:space:]])set[[:space:]]+blocked_ips([^A-Za-z0-9_]|$)'
+    local raw="" t1="" t2="" found="" sep="" active="false" r=""
+    local -a reasons=()
+
+    # 1. nftables chains and sets (or fixture)
+    if [ "${GOAMNEZIA_WHITEVPN_NFT_FIXTURE+x}" = x ]; then
+        [ -n "$GOAMNEZIA_WHITEVPN_NFT_FIXTURE" ] && [ -f "$GOAMNEZIA_WHITEVPN_NFT_FIXTURE" ] && [ -r "$GOAMNEZIA_WHITEVPN_NFT_FIXTURE" ] \
+            && raw=$(cat "$GOAMNEZIA_WHITEVPN_NFT_FIXTURE" 2>/dev/null || true)
+    elif [ "$dry" != "1" ] && command -v nft >/dev/null 2>&1; then
+        t1=$(_ga_wv_run "$wv_to" nft list chains)
+        t2=$(_ga_wv_run "$wv_to" nft list sets)
+        if [ -n "$t1" ] && [ -n "$t2" ]; then raw="${t1}"$'\n'"${t2}"; else raw="${t1}${t2}"; fi
+    fi
+    if [ -n "$raw" ] && { grep -Eq -e "$wv_chain_re" <<<"$raw" || grep -Eq -e "$wv_nft_set_re" <<<"$raw"; }; then
+        reasons+=("nft")
+    fi
+
+    # 2. iptables filter + nat tables (or fixture)
+    raw="" t1="" t2=""
+    if [ "${GOAMNEZIA_WHITEVPN_IPTABLES_FIXTURE+x}" = x ]; then
+        [ -n "$GOAMNEZIA_WHITEVPN_IPTABLES_FIXTURE" ] && [ -f "$GOAMNEZIA_WHITEVPN_IPTABLES_FIXTURE" ] && [ -r "$GOAMNEZIA_WHITEVPN_IPTABLES_FIXTURE" ] \
+            && raw=$(cat "$GOAMNEZIA_WHITEVPN_IPTABLES_FIXTURE" 2>/dev/null || true)
+    elif [ "$dry" != "1" ] && command -v iptables >/dev/null 2>&1; then
+        t1=$(_ga_wv_run "$wv_to" iptables -S)
+        t2=$(_ga_wv_run "$wv_to" iptables -t nat -S)
+        if [ -n "$t1" ] && [ -n "$t2" ]; then raw="${t1}"$'\n'"${t2}"; else raw="${t1}${t2}"; fi
+    fi
+    if [ -n "$raw" ] && { grep -Eq -e "$wv_chain_re" <<<"$raw" || grep -Eq -e "$wv_ipt_set_re" <<<"$raw"; }; then
+        reasons+=("iptables")
+    fi
+
+    # 3. ipset blocked_ips with entries (or fixture)
+    raw=""
+    found=0
+    if [ "${GOAMNEZIA_WHITEVPN_IPSET_FIXTURE+x}" = x ]; then
+        if [ -n "$GOAMNEZIA_WHITEVPN_IPSET_FIXTURE" ] && [ -f "$GOAMNEZIA_WHITEVPN_IPSET_FIXTURE" ] && [ -r "$GOAMNEZIA_WHITEVPN_IPSET_FIXTURE" ]; then
+            raw=$(cat "$GOAMNEZIA_WHITEVPN_IPSET_FIXTURE" 2>/dev/null || true)
+            if grep -Eq -e '^Name:[[:space:]]*' <<<"$raw"; then
+                awk '/^Name:[[:space:]]*/ { in_set = ($2 == "blocked_ips"); next }
+                     in_set && /^Number of entries:[[:space:]]*[1-9][0-9]*$/ { f = 1 }
+                     END { exit !f }' <<<"$raw" && found=1
+            else
+                awk '$0 == "blocked_ips" { f = 1 } END { exit !f }' <<<"$raw" && found=1
+            fi
+        fi
+    elif [ "$dry" != "1" ] && command -v ipset >/dev/null 2>&1; then
+        raw=$(_ga_wv_run "$wv_to" ipset list -n)
+        if [ -n "$raw" ] && awk '$0 == "blocked_ips" { f = 1 } END { exit !f }' <<<"$raw"; then
+            t1=$(_ga_wv_run "$wv_to" ipset list -t blocked_ips)
+            awk '/^Number of entries:[[:space:]]*[1-9][0-9]*$/ { f = 1 } END { exit !f }' <<<"$t1" && found=1
+        fi
+    fi
+    [ "$found" = 1 ] && reasons+=("ipset")
+
+    # 4. /opt/block-traffic + non-empty/non-comment /etc/unbound/blocked-domains.conf + active unbound
+    local check_files=0 wv_dir="" wv_conf=""
+    if [ "$dry" != "1" ]; then
+        check_files=1
+        wv_dir="${GOAMNEZIA_WHITEVPN_DIR:-/opt/block-traffic}"
+        wv_conf="${GOAMNEZIA_WHITEVPN_UNBOUND_CONF:-/etc/unbound/blocked-domains.conf}"
+    elif [ "${GOAMNEZIA_WHITEVPN_DIR+x}" = x ] && [ "${GOAMNEZIA_WHITEVPN_UNBOUND_CONF+x}" = x ]; then
+        check_files=1
+        wv_dir="$GOAMNEZIA_WHITEVPN_DIR"
+        wv_conf="$GOAMNEZIA_WHITEVPN_UNBOUND_CONF"
+    fi
+    if [ "$check_files" = 1 ] && [ -n "$wv_dir" ] && [ -d "$wv_dir" ] \
+       && [ -n "$wv_conf" ] && [ -f "$wv_conf" ] && [ -r "$wv_conf" ] \
+       && grep -Eq -e '^[[:space:]]*[^#[:space:]]' "$wv_conf" 2>/dev/null; then
+        if [ "${GOAMNEZIA_WHITEVPN_UNBOUND_ACTIVE+x}" = x ]; then
+            [ "$GOAMNEZIA_WHITEVPN_UNBOUND_ACTIVE" = "1" ] && reasons+=("unbound")
+        elif [ "$dry" != "1" ]; then
+            if command -v systemctl >/dev/null 2>&1; then
+                if command -v timeout >/dev/null 2>&1; then
+                    timeout "$wv_to" systemctl is-active --quiet unbound 2>/dev/null && reasons+=("unbound")
+                else
+                    systemctl is-active --quiet unbound 2>/dev/null && reasons+=("unbound")
+                fi
+            elif command -v pgrep >/dev/null 2>&1; then
+                pgrep -x unbound >/dev/null 2>&1 && reasons+=("unbound")
+            fi
+        fi
+    fi
+
+    local rjson=""
+    if [ "${#reasons[@]}" -gt 0 ]; then
+        active="true"
+        for r in "${reasons[@]}"; do
+            rjson+="${sep}\"${r}\""
+            sep=","
+        done
+    fi
+    printf '{"active":%s,"reasons":[%s]}\n' "$active" "$rjson"
+    return 0
 }

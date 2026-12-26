@@ -22,7 +22,7 @@ grep -q '^generated=[0-9][0-9]*$' "$new" || { echo "В сводке нет вр�
 
 old=$(mktemp)
 trap 'rm -f "$old"' EXIT
-if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
     git fetch --quiet --depth=1 origin "$branch"
     git show "FETCH_HEAD:versions.txt" > "$old" 2>/dev/null || : > "$old"
 fi
@@ -33,7 +33,7 @@ gen_old=$(grep -m1 '^generated=' "$old" || true)
 gen_old="${gen_old#generated=}"
 case "$gen_old" in ''|*[!0-9]*) gen_old=0 ;; esac
 now=$(date +%s)
-if [ "$(body "$old")" = "$(body "$new")" ] && [ $(( now - gen_old )) -lt "$heartbeat" ]; then
+if [ "$(body "$old")" = "$(body "$new")" ] && [ $(( now - 10#$gen_old )) -lt "$heartbeat" ]; then
     echo "Сводка не изменилась — публиковать нечего"
     exit 0
 fi

@@ -675,6 +675,8 @@ ga_amn_port_check() {
 # нечего». В dry-run не трогаем пакеты.
 ga_amn_ensure_qr_dep() {
     ga_dry && return 0
+    # key-install already batched qr into its single upfront apt transaction.
+    [ "${GA_KEY_DEPS_BATCHED:-0}" = 1 ] && return 0
     if command -v qrencode >/dev/null 2>&1; then
         if ! type _deps_check_cmd >/dev/null 2>&1 || _deps_check_cmd qrencode; then return 0; fi
     fi
@@ -748,7 +750,7 @@ ga_amn_build_dir() {
     local container="$1" root="${GOAMNEZIA_BUILD_ROOT:-}"
     if [ -z "$root" ]; then
         if ga_dry; then
-            root=$(mktemp -d) || return 1
+            root=$(ga_mktemp -d build) || return 1
         else
             root="/opt/amnezia"
         fi
@@ -760,6 +762,8 @@ ga_amn_build_dir() {
 # Контекст сборки: официальный Dockerfile, но FROM закреплён на repo@digest.
 # Без --pull docker всё равно скачает отсутствующий тег latest из реестра, а он
 # у Amnezia переезжает без предупреждения — только дайджест воспроизводим.
+# Сразу после FROM — метка продукта goamnezia.build=1: её несут все слои сборки, и висячие слои прерванной сборки
+# (<none>:<none>) откат по ключу снимает по ней, не трогая чужих (docker_prune_build_layers, Н-21).
 ga_amn_build_context() {
     local container="$1" ref="$2" dir src
     src="$UPSTREAM_DIR/awg/Dockerfile"
@@ -768,7 +772,9 @@ ga_amn_build_context() {
         return 3
     fi
     dir=$(ga_amn_build_dir "$container") || return 1
-    sed -e "s|^FROM .*|FROM $ref|" "$src" >"$dir/Dockerfile" || return 1
+    sed -e "s|^FROM .*|FROM $ref|" "$src" \
+        | awk '{ print } /^FROM / && !done { print "LABEL goamnezia.build=\"1\""; done = 1 }' >"$dir/Dockerfile" \
+        || return 1
     echo "$dir"
 }
 
@@ -825,15 +831,20 @@ ga_amn_docker_build() {
 }
 
 # ga_amn_dockerfile_mirror <Dockerfile> <зеркало> — вписать строку зеркала сразу
-# после FROM. Прежняя строка зеркала (если была) убирается: зеркала не наслаиваются.
+# после FROM (и метки продукта за ним, если она есть: слой зеркала тоже несёт её, Н-21). Прежняя строка зеркала
+# (если была) убирается: зеркала не наслаиваются.
 # Пустое зеркало — только убрать строку зеркала: сборка через основной CDN (SR-36). Строка зеркала не роняет
 # сборку на образе без /etc/apk/repositories.
 ga_amn_dockerfile_mirror() {
     local f="$1" m="$2" tmp
-    tmp=$(mktemp) || return 1
+    tmp=$(ga_mktemp dockerfile) || return 1
     grep -v 'goamnezia-apk-mirror' "$f" | awk -v m="$m" '
-        /^FROM / && !done && m != "" { print; printf "RUN [ ! -f /etc/apk/repositories ] || sed -i -E \"s#https?://[^/]+/alpine#%s#\" /etc/apk/repositories # goamnezia-apk-mirror\n", m; done = 1; next }
-        { print }' >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+        function run() { printf "RUN [ ! -f /etc/apk/repositories ] || sed -i -E \"s#https?://[^/]+/alpine#%s#\" /etc/apk/repositories # goamnezia-apk-mirror\n", m; pend = 0 }
+        pend && /^LABEL goamnezia\.build=/ { print; run(); next }
+        pend { run() }
+        /^FROM / && !done && m != "" { print; done = 1; pend = 1; next }
+        { print }
+        END { if (pend) run() }' >"$tmp" && mv -f "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
 
 # Наш start.sh (lib/upstream/awg/start.sh) с подстановкой переменных приложения.
@@ -1524,13 +1535,16 @@ ga_amn_param_shown() {
     fi
 }
 
-# ga_amn_ipacket_reason <JSON params> [write|adopt] → слова о первой беде сигнатурных пакетов I1–I5 (KMOD-02):
+# ga_amn_ipacket_reason <JSON params> [write|adopt] [line] → слова о первой беде сигнатурных пакетов I1–I5 (KMOD-02):
 # отрицательный или нулевой размер, незнакомый тег, пакет больше 1280 байт, а в write — ещё тег, который понимает не
-# каждая реализация (<c> — только модуль ядра; <d> <ds> <dz> — только amneziawg-go), и пакет, который начинается не с
-# <b> (KEENETIC-I1: KeeneticOS 5.1 такой ключ не принимает). Всё в порядке — пусто.
+# каждая реализация (<c> — только модуль ядра; <d> <ds> <dz> — только amneziawg-go), случайный тег <r>/<rc>/<rd> больше
+# 1000 байт, и (кроме линии 3.1) пакет, который начинается не с <b> (KEENETIC-I1: KeeneticOS 5.1 такой ключ не
+# принимает; на 3.1 — KeeneticOS 5.2+ — принимается). Всё в порядке — пусто.
 ga_amn_ipacket_reason() {
-    local rows key code tag num
-    rows=$(printf '%s' "$1" | ga_awgkeys ipackets --mode "${2:-write}" 2>/dev/null) && return 0
+    local rows key code tag num rest=182
+    local -a lopt=()
+    [ -n "${3:-}" ] && lopt=(--line "$3")
+    rows=$(printf '%s' "$1" | ga_awgkeys ipackets --mode "${2:-write}" "${lopt[@]}" 2>/dev/null) && return 0
     IFS=$'\t' read -r key code tag num <<<"$(head -n 1 <<<"$rows")"
     [[ "$key" =~ ^I[1-5]$ ]] || return 0
     [ "$tag" = - ] && tag=""
@@ -1544,23 +1558,41 @@ ga_amn_ipacket_reason() {
         kernel_only)  tf amnezia_err_ipacket_kernel_only "$key" "$tag" ;;
         program_only) tf amnezia_err_ipacket_program_only "$key" "$tag" ;;
         too_big)      tf amnezia_err_ipacket_too_big "$key" "${num:-?}" ;;
+        rand_max)
+            if [[ "$num" =~ ^[0-9]+$ ]] && [ "$((10#$num))" -gt 1000 ]; then
+                rest=$((10#$num - 1000))
+                [ "$rest" -gt 1000 ] && rest=182
+            fi
+            tf amnezia_err_ipacket_rand_max "$key" "${tag:-r}" "${num:-?}" "${tag:-r}" "${tag:-r}" "$rest" ;;
         b_first)      tf amnezia_err_ipacket_b_first "$key" "${tag:-?}" ;;
     esac
     return 0
 }
 
-# ga_amn_ipacket_warnings <JSON params> → по строке слов на каждый тег I1–I5, который понимает не каждая реализация, и
-# на каждый пакет, который начинается не с <b> (Keenetic, KEENETIC-I1) — подхват: не отказ, а предупреждение, люди,
-# которые подключаются сейчас, не должны остаться без сервиса. Бед нет и таких тегов нет — пусто. Беды (отказ) —
-# ga_amn_ipacket_reason … adopt.
+# ga_amn_ipacket_warnings <JSON params> [line] → по строке слов на каждый тег I1–I5, который понимает не каждая
+# реализация, каждый случайный тег <r>/<rc>/<rd> больше 1000 байт и (кроме линии 3.1) каждый пакет, который начинается
+# не с <b> (KeeneticOS 5.1, KEENETIC-I1) — подхват: не отказ, а предупреждение, люди, которые подключаются сейчас, не
+# должны остаться без сервиса. Бед нет и таких тегов нет — пусто. Беды (отказ) — ga_amn_ipacket_reason … adopt.
 ga_amn_ipacket_warnings() {
-    local rows key code tag num
-    rows=$(printf '%s' "$1" | ga_awgkeys ipackets --mode adopt 2>/dev/null) || return 0
+    local rows key code tag num rest=182
+    local -a lopt=()
+    [ -n "${2:-}" ] && lopt=(--line "$2")
+    rows=$(printf '%s' "$1" | ga_awgkeys ipackets --mode adopt "${lopt[@]}" 2>/dev/null) || return 0
     while IFS=$'\t' read -r key code tag num; do
         [[ "$key" =~ ^I[1-5]$ ]] || continue
+        [ "$tag" = - ] && tag=""
+        [ "$num" = - ] && num=""
         case "$code" in
             kernel_only)  tf amnezia_warn_ipacket_kernel_only "$key" "$tag" "$key" "$key"; echo ;;
             program_only) tf amnezia_warn_ipacket_program_only "$key" "$tag" "$key" "$key"; echo ;;
+            rand_max)
+                rest=182
+                if [[ "$num" =~ ^[0-9]+$ ]] && [ "$((10#$num))" -gt 1000 ]; then
+                    rest=$((10#$num - 1000))
+                    [ "$rest" -gt 1000 ] && rest=182
+                fi
+                tf amnezia_warn_ipacket_rand_max "$key" "${tag:-r}" "${num:-?}" "$key" "$key" "${tag:-r}" "${tag:-r}" "$rest"
+                echo ;;
             b_first)      tf amnezia_warn_ipacket_b_first "$key" "$tag" "$key" "$key"; echo ;;
         esac
     done <<<"$rows"
@@ -1619,7 +1651,7 @@ ga_amn_limits_reason() {
     val=$(jq -r --arg k "$3" '.[$k] // ""' <<<"$2" 2>/dev/null) || val=""
     # stderr jq и awgkeys.py (текст исключения может нести значения набора) — секретным файлом в памяти и затиранием, как
     # у ga_capture (R2-6), а не обычным mktemp в общем каталоге.
-    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret galim); else errf=$(mktemp); fi \
+    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret galim); else errf=$(mktemp "${TMPDIR:-/tmp}/goamnezia-galim.$$.XXXXXX"); fi \
         || { tf amnezia_err_limits_check "$3" "${val:--}" "mktemp"; return 1; }
     # Строка 1 — набор (jq -c, одной строкой), остальное — прежнее значение.
     rows=$(printf '%s\n%s' "$2" "$4" \
@@ -2338,10 +2370,11 @@ _amnezia_profile_install_locked() {
     # параметры и порт оттуда (единый источник правды).
     local now entry
     now=$(ga_now)
-    entry=$(jq -cn --arg line "$line" --arg c "$container" --argjson port "$port" \
+    # Параметры профиля (HeaderProtectionKey 3.1) — через stdin, не аргументом jq: argv виден в /proc/*/cmdline (HPK-ARGV-01).
+    entry=$(printf '%s' "$params" | jq -ce --arg line "$line" --arg c "$container" --argjson port "$port" \
         --arg subnet "$subnet" --arg image "$repo" --arg tag "$tag" --arg digest "$digest" \
-        --arg preset "$preset" --argjson params "$params" --arg pub "$pub" --arg now "$now" \
-        '{line: $line, container: $c, port: $port, subnet: $subnet, iface: "awg0",
+        --arg preset "$preset" --arg pub "$pub" --arg now "$now" \
+        '. as $params | {line: $line, container: $c, port: $port, subnet: $subnet, iface: "awg0",
           image: $image, image_tag: $tag, image_digest: $digest, preset: $preset,
           params: $params, server_pubkey: $pub, installed_at: $now, enabled: true}') || return 1
     ga_config_set ".profiles.$profile" "$entry" || { ga_err config_write_failed "$(t amnezia_err_config)"; return 1; }
@@ -2669,8 +2702,9 @@ _amnezia_profile_regen_locked() {
     # перевыпущены, а контейнер со старыми — и мост отвечал безликим «не выполнено» (SR-33).
     ga_capture state docker_container_state "$container"
     ga_amn_docker_up "$state" || return 1
-    patch=$(jq -cn --arg p "$profile" --argjson params "$params" --arg line "$line" --arg preset "$preset" \
-        '{profiles: {($p): {params: $params, line: $line, preset: $preset}}}') || return 1
+    # Параметры профиля (HeaderProtectionKey 3.1) — через stdin, не аргументом jq: argv виден в /proc/*/cmdline (HPK-ARGV-01).
+    patch=$(printf '%s' "$params" | jq -ce --arg p "$profile" --arg line "$line" --arg preset "$preset" \
+        '. as $params | {profiles: {($p): {params: $params, line: $line, preset: $preset}}}') || return 1
     ga_config_merge "$patch" || { ga_err config_write_failed "$(t amnezia_err_config)"; return 1; }
     GA_AMN_SYNC_RESTARTED=""
     if declare -F users_reissue_profile >/dev/null; then
@@ -2704,9 +2738,10 @@ amnezia_profile_param_list() {
     line_base=$(ga_profile_line_base "$profile")
     params=$(ga_config_get ".profiles.$profile.params" | jq -c . 2>/dev/null)
     [ -n "$params" ] || params='{}'
-    jq -cn --argjson p "$params" --arg keys "$(ga_amn_param_keys "$line_base")" \
+    # Параметры профиля (HeaderProtectionKey 3.1) — через stdin, не аргументом jq: argv виден в /proc/*/cmdline (HPK-ARGV-01).
+    printf '%s' "$params" | jq -ce --arg keys "$(ga_amn_param_keys "$line_base")" \
         --arg srv "$GA_AMN_SERVER_PARAMS" '
-        ($srv | split(" ")) as $s
+        . as $p | ($srv | split(" ")) as $s
         | [ $keys | split(" ")[]
             | . as $k
             | {key: $k, value: (($p[$k] // "") | tostring),
@@ -2783,7 +2818,7 @@ _amnezia_profile_set_param_locked() {
     # записанные I (подхват, где тег не всех реализаций — предупреждение) проверяются правилами подхвата: иначе
     # подхваченный профиль с <c> в I1 не дал бы поменять даже Jc.
     if [[ "$key" =~ ^I[1-5]$ ]] && [ -n "$value" ] \
-       && reason=$(ga_amn_ipacket_reason "$(jq -cn --arg k "$key" --arg v "$value" '{($k): $v}')" write) \
+       && reason=$(ga_amn_ipacket_reason "$(jq -cn --arg k "$key" --arg v "$value" '{($k): $v}')" write "$line_base") \
        && [ -n "$reason" ]; then
         ga_err params_invalid "$reason" 2
         return 2
@@ -2791,13 +2826,13 @@ _amnezia_profile_set_param_locked() {
     local errf
     # stderr валидатора (в нём могут быть значения набора) — секретным файлом в памяти и затиранием, как у
     # ga_amn_limits_reason (R2-6), а не обычным mktemp в общем каталоге.
-    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret gaval); else errf=$(mktemp); fi || return 1
+    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret gaval); else errf=$(mktemp "${TMPDIR:-/tmp}/goamnezia-gaval.$$.XXXXXX"); fi || return 1
     if ! ga_amn_validate_params "$line_base" "$new" adopt >/dev/null 2>"$errf"; then
         [ -s "$errf" ] && sed 's/^/    /' "$errf" >&2
         detail=$(sed -n 's/^awgkeys: validate: //p' "$errf" | head -n 1)
         if type ga_wipe_file >/dev/null 2>&1; then ga_wipe_file "$errf"; else rm -f "$errf"; fi
         # Беда в уже записанном сигнатурном пакете — словами, а не английской строкой валидатора.
-        if [[ "$detail" =~ ^I[1-5]: ]] && reason=$(ga_amn_ipacket_reason "$new" adopt) && [ -n "$reason" ]; then
+        if [[ "$detail" =~ ^I[1-5]: ]] && reason=$(ga_amn_ipacket_reason "$new" adopt "$line_base") && [ -n "$reason" ]; then
             ga_err params_invalid "$reason" 2
             return 2
         fi
@@ -2843,8 +2878,9 @@ _amnezia_profile_set_param_locked() {
     local prof_old conf_old fail=""
     prof_old=$(ga_config_get ".profiles.$profile" 2>/dev/null | jq -c 'if type == "object" then . else empty end' 2>/dev/null)
     conf_old=$(cat "$(ga_amn_state_conf "$profile")" 2>/dev/null) || conf_old=""
-    patch=$(jq -cn --arg p "$profile" --argjson params "$new" --arg line "$line" \
-        '{profiles: {($p): {params: $params, line: $line}}}') || return 1
+    # Параметры профиля (HeaderProtectionKey 3.1) — через stdin, не аргументом jq: argv виден в /proc/*/cmdline (HPK-ARGV-01).
+    patch=$(printf '%s' "$new" | jq -ce --arg p "$profile" --arg line "$line" \
+        '. as $params | {profiles: {($p): {params: $params, line: $line}}}') || return 1
     ga_config_merge "$patch" || { ga_err config_write_failed "$(t amnezia_err_config)"; return 1; }
     # Конфиг контейнера держим в согласии с config.json всегда: из него читают
     # параметры приложение Amnezia и import-scan. Серверный параметр требует
@@ -3358,12 +3394,14 @@ _amnezia_profile_fix_s4_locked() {
 # под замком конфига (миграция, подхват и сверка уже под ним); запись в журнал — profile-i1-universal. Сообщения смены
 # (в сухом прогоне — строки DRY) — только если она прошла.
 ga_amn_i1_universal() {
-    local profile="$1" params new state out container errf frc why code
+    local profile="$1" params new state out container errf frc why code kind
     ga_profile_valid "$profile" && ga_profile_installed "$profile" || return 0
     params=$(ga_config_get ".profiles.$profile.params" 2>/dev/null | jq -c 'if type == "object" then . else {} end' 2>/dev/null)
     [ -n "$params" ] || return 0
     new=$(printf '%s' "$params" | ga_awgkeys i1-universal 2>/dev/null | head -n 1) || new=""
-    [[ "$new" =~ ^\<b\ 0x[0-9a-f]+\>$ ]] || return 0
+    [[ "$new" =~ ^\<b\ 0x[0-9a-f]+\>(\<(b\ 0x[0-9a-f]+|r\ [0-9]+)\>)*$ ]] || return 0
+    kind="legacy-default->universal"
+    [[ "$new" == *"<r "* ]] && kind="legacy-quic->quic"
     container=$(ga_profile_field "$profile" container)
     ga_capture state docker_container_state "$container" 2>/dev/null
     case "$state" in
@@ -3378,7 +3416,7 @@ ga_amn_i1_universal() {
         3) _ga_amn_i1u_skip "$profile" "$container" taken_peer "$new"; return 0 ;;
         *) _ga_amn_i1u_skip "$profile" "$container" conf_unreadable "$new"; return 0 ;;
     esac
-    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret gai1); else errf=$(mktemp); fi \
+    if type ga_mktemp_secret >/dev/null 2>&1; then errf=$(ga_mktemp_secret gai1); else errf=$(mktemp "${TMPDIR:-/tmp}/goamnezia-gai1.$$.XXXXXX"); fi \
         || { _ga_amn_i1u_skip "$profile" "$container" apply_failed "$new" tmp_failed; return 0; }
     if ! GA_AMN_PARAM_QUIET=1 ga_capture out _amnezia_profile_set_param_locked "$profile" I1 "$new" 2>"$errf"; then
         # Сообщения неудачной смены (в них и прежнее, и новое значение) стираются вместе с файлом; строка о пропуске —
@@ -3392,7 +3430,7 @@ ga_amn_i1_universal() {
     fi
     cat "$errf" >&2
     if type ga_wipe_file >/dev/null 2>&1; then ga_wipe_file "$errf"; else rm -f "$errf"; fi
-    ga_audit "${GOAMNEZIA_WHO:-ssh}" "profile-i1-universal" "$profile I1 legacy-default->universal"
+    ga_audit "${GOAMNEZIA_WHO:-ssh}" "profile-i1-universal" "$profile I1 $kind"
     printf '%s\n' "$profile"
 }
 
@@ -3404,10 +3442,11 @@ ga_amn_i1_universal() {
 # запись в журнал profile-i1-universal-skipped с профилем и причиной. Значений и секретов в журнале нет. Коды ошибок
 # пропуска не остаются: обновление, подхват и сверка идут дальше как прошедшие.
 _ga_amn_i1u_skip() {
-    local profile="$1" container="$2" why="$3" new="$4" code="${5:-}" reason how
+    local profile="$1" container="$2" why="$3" new="$4" code="${5:-}" reason how pfx=i1u
+    [[ "$new" == *"<r "* ]] && pfx=i1q
     case "$why" in
         foreign_peers)
-            log_warning "$(tf amnezia_i1u_skip_foreign "$profile" "$(t amnezia_reconcile_where)")" ;;
+            log_warning "$(tf "amnezia_${pfx}_skip_foreign" "$profile" "$(t amnezia_reconcile_where)")" ;;
         *)
             # Что делать — по причине (KEENETIC-I1-Q, Q3): контейнера нет или профиль не поднялся — сначала поднять
             # контейнер, Docker не отвечает — дождаться его; «замените I1» без этого невыполнимо.
@@ -3424,7 +3463,7 @@ _ga_amn_i1u_skip() {
                 taken_peer)                          how=$(t amnezia_i1u_do_taken) ;;
                 *)                                   how=$(t amnezia_i1u_do) ;;
             esac
-            log_warning "$(tf amnezia_i1u_skip "$profile" "$reason" "$how")"
+            log_warning "$(tf "amnezia_${pfx}_skip" "$profile" "$reason" "$how")"
             # Готовое значение — отдельной строкой, мимо переноса (KEENETIC-I1-Q, Q1): ga_wrap рвёт текст по пробелам,
             # а внутри <b 0x…> пробел есть — на терминале значение уезжало на две строки, и целиком его не скопировать.
             printf '    %s\n' "$new" >&2 ;;
@@ -4085,9 +4124,11 @@ amnezia_write_server_conf() {
     # Приватный ключ сервера — окружением, пиры с PSK — через stdin, а не аргументами jq: argv любого
     # процесса виден каждому локальному пользователю в /proc/*/cmdline (находка SR-17). Через stdin пиры
     # не упираются и в предел 128 КБ на один аргумент (как в SR-09).
-    input=$(printf '%s' "$peers" | GA_S_PRIV="$priv" jq -c --argjson params "$params" --arg subnet "$subnet" \
+    # Параметры профиля (HeaderProtectionKey 3.1) — тоже через stdin, первым документом (HPK-ARGV-01).
+    input=$(printf '%s\n%s' "$params" "$peers" | GA_S_PRIV="$priv" jq -cs --arg subnet "$subnet" \
         --argjson port "$port" \
-        '{params: $params, server: {privkey: $ENV.GA_S_PRIV, subnet: $subnet, port: $port}, peers: .}') || return 1
+        'if length == 2 then . else error("input") end
+         | {params: .[0], server: {privkey: $ENV.GA_S_PRIV, subnet: $subnet, port: $port}, peers: .[1]}') || return 1
     conf=$(printf '%s' "$input" | ga_awgkeys server-conf --line "$line") || {
         ga_err conf_failed "$(tf amnezia_err_server_conf "$profile")"; return 1; }
     if [ -z "$conf" ]; then

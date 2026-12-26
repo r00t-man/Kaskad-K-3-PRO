@@ -30,3 +30,13 @@ final report classify these dependencies.
 No PAT, password, cookie, private key, VPN user configuration, or production
 secret is intentionally included. Git bundles preserve repository history and
 therefore require manual secret/licence review before publication.
+
+
+## Update mirror and cores
+
+- `update/<branch>/install.sh` — raw mirror of the product installer for `main`, `test`,
+  `dev` and rollback `v2.13`. The product self-updates from these public files.
+- `kaskad-pro-dev/bin/` — pinned AmneziaWG userspace cores for amd64 and arm64.
+  `r00t-man/srv` is public, so no GitHub token is required. Local disk cores still win.
+- The pinned AmneziaWG kernel module (v3.1.20260906) and Xray 26.3.27 remain upstream
+  public downloads; their archives are archived on 192.168.1.111 under /opt/antenka.

@@ -37,11 +37,13 @@ from . import paths, util
 from .i18n import tr
 
 KEY_RE = re.compile(r"(?:ghp_|github_pat_)[A-Za-z0-9_]{20,240}")           # whole string (fullmatch): no "\n" at the end
-REPO = os.environ.get("AWG_REPO") or "anten-ka/kaskad-pro"   # the repository of the core (awg.CORE_REPO)
-REFS = ("main", "test")                                     # its branches, in the order fetch_core tries them
+REPO = os.environ.get("AWG_REPO") or "r00t-man/srv"   # the public Honest VPN mirror of the core (awg.CORE_REPO)
+REFS = ("main",)                                     # its branches, in the order fetch_core tries them
+CORE_PATH = os.environ.get("AWG_CORE_PATH") or (
+    "offline-bundle/kaskad-pro-dev/bin" if REPO == "r00t-man/srv" else "bin")
 OURS = ("bot", "config")                 # the sources save() and delete() write
 CHECK_TIMEOUT = 10                       # s per request; main, then test — at most two
-CHECK_FILE = "bin/awg-linux-amd64"       # the smallest file of the core: what fetch_core downloads
+CHECK_FILE = CORE_PATH + "/awg-linux-amd64"       # the smallest file of the core: what fetch_core downloads
 BAD_FPS_MAX = 16                         # bounded history of rejected key fingerprints in github.json
 _FP_RE = re.compile(r"\A[0-9a-f]{16}\Z")
 _REPO_RE = re.compile(r"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}\Z")

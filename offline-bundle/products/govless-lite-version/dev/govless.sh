@@ -382,12 +382,12 @@ show_dashboard() {
 }
 
 
-# ── Honest VPN gate — Pro / Lazy Pro are club-only in this edition ──
+# ── Anten-ka Club gate — Pro / Lazy Pro are club-only in this edition ──
 show_club_gate() {
-    local url="https://t.me/Honest_vpn_8_bot"
-    print_header "Honest VPN"
+    local url="https://vk.cc/cUQNzV"
+    print_header "Anten-ka Club"
     if [ "$LANG_CODE" = "ru" ]; then
-        echo -e "  ${YELLOW}${BOLD}🔒 Режимы «Pro» и «Ленивый Pro» — для подписчиков Honest VPN.${NC}"
+        echo -e "  ${YELLOW}${BOLD}🔒 Режимы «Pro» и «Ленивый Pro» — для подписчиков Anten-ka Club.${NC}"
         echo ""
         echo -e "  ${BOLD}Что внутри клуба:${NC}"
         echo -e "    ${GREEN}•${NC} Pro-скрипты (домен + TLS, маскировка под реальный сайт)"
@@ -397,7 +397,7 @@ show_club_gate() {
         echo ""
         echo -e "  ${BOLD}Вступить:${NC} ${CYAN}${url}${NC}"
     else
-        echo -e "  ${YELLOW}${BOLD}🔒 'Pro' and 'Lazy Pro' modes are for Honest VPN members.${NC}"
+        echo -e "  ${YELLOW}${BOLD}🔒 'Pro' and 'Lazy Pro' modes are for Anten-ka Club members.${NC}"
         echo ""
         echo -e "  ${BOLD}Inside the club:${NC}"
         echo -e "    ${GREEN}•${NC} Pro scripts (domain + TLS, real-site masquerade — zero hassle)"
@@ -420,15 +420,15 @@ show_club_gate() {
 
 # ── Recommended hosting (partners) ──────────────────────────────────────
 show_hosting() {
-    local h1="https://t.me/centhost_bot?start=r_8126922538" h2="https://serv.host/?from=18028"
+    local h1="https://vk.cc/ct29NQ" h2="https://vk.cc/cUxAhj"
     if [ "$LANG_CODE" = "ru" ]; then
         print_header "Правильный хостинг"
         echo -e "  ${DIM}Проверенные партнёры — серверы, на которых goVLESS работает отлично.${NC}"
         echo ""
         echo -e "  ${BOLD}${WHITE}Хостинг #1${NC}   ${CYAN}${h1}${NC}"
         echo -e "      ${GREEN}OFF60${NC}      — 60% скидка на первый месяц"
-        echo -e "      ${GREEN}Honest VPN${NC}  — 20% + 3% при оплате за 3 месяца"
-        echo -e "      ${GREEN}Honest VPN${NC}   — 15% + 5% при оплате за 6 месяцев"
+        echo -e "      ${GREEN}antenka20${NC}  — 20% + 3% при оплате за 3 месяца"
+        echo -e "      ${GREEN}antenka6${NC}   — 15% + 5% при оплате за 6 месяцев"
         echo ""
         qr_print "$h1"
         echo ""
@@ -442,8 +442,8 @@ show_hosting() {
         echo ""
         echo -e "  ${BOLD}${WHITE}Hosting #1${NC}   ${CYAN}${h1}${NC}"
         echo -e "      ${GREEN}OFF60${NC}      — 60% off the first month"
-        echo -e "      ${GREEN}Honest VPN${NC}  — 20% + 3% when paying for 3 months"
-        echo -e "      ${GREEN}Honest VPN${NC}   — 15% + 5% when paying for 6 months"
+        echo -e "      ${GREEN}antenka20${NC}  — 20% + 3% when paying for 3 months"
+        echo -e "      ${GREEN}antenka6${NC}   — 15% + 5% when paying for 6 months"
         echo ""
         qr_print "$h1"
         echo ""
@@ -459,7 +459,7 @@ show_hosting() {
 
 # ── Upgrade to PRO (Lite vs PRO table + club CTA) ────────────────────────
 show_pro_upgrade() {
-    local url="https://t.me/Honest_vpn_8_bot"
+    local url="https://vk.cc/cUQNzV"
     if [ "$LANG_CODE" = "ru" ]; then
         print_header "Перейти на PRO"
         echo -e "  ${YELLOW}${BOLD}Максимальная защита:${NC} сайт + Telegram-бот + Telegram веб-апп"
@@ -491,9 +491,9 @@ for fr,fe,l in rows:
 '
     echo ""
     if [ "$LANG_CODE" = "ru" ]; then
-        echo -e "  ${BOLD}PRO доступен подписчикам Honest VPN:${NC} ${CYAN}${url}${NC}"
+        echo -e "  ${BOLD}PRO доступен подписчикам Anten-ka Club:${NC} ${CYAN}${url}${NC}"
     else
-        echo -e "  ${BOLD}PRO is available to Honest VPN members:${NC} ${CYAN}${url}${NC}"
+        echo -e "  ${BOLD}PRO is available to Anten-ka Club members:${NC} ${CYAN}${url}${NC}"
     fi
     echo ""
     qr_print "$url"
@@ -757,9 +757,9 @@ submenu_about() {
     echo -e "  Engine:     3X-UI + Xray-core"
     echo -e "  Protocol:   VLESS + XTLS-Vision"
     echo -e "  Security:   Reality / TLS"
-    echo -e "  Author:     Honest VPN"
+    echo -e "  Author:     anten-ka"
     echo -e "  GitHub:     github.com/anten-ka"
-    echo -e "  Support:    @Honest_vpn_8_bot"
+    echo -e "  YouTube:    youtube.com/@anten-ka"
     show_credits
     # Disclaimer (info-only, no gate — operator can re-read anytime)
     show_disclaimer
@@ -944,11 +944,11 @@ select_and_install() {
     while true; do
         print_header "$(t install_select_mode)"
         echo ""
-        echo -e "  ${CYAN}1)${NC} ${BOLD}$(t install_lazy_title)${NC} ${DIM}🔒 Honest VPN${NC}"
+        echo -e "  ${CYAN}1)${NC} ${BOLD}$(t install_lazy_title)${NC} ${DIM}🔒 Anten-ka Club${NC}"
         echo -e "     ${DIM}$(t install_lazy_desc1)${NC}"
         echo -e "     ${DIM}$(t install_lazy_desc2)${NC}"
         echo ""
-        echo -e "  ${CYAN}2)${NC} ${BOLD}$(t install_pro_title)${NC} ${DIM}🔒 Honest VPN${NC}"
+        echo -e "  ${CYAN}2)${NC} ${BOLD}$(t install_pro_title)${NC} ${DIM}🔒 Anten-ka Club${NC}"
         echo -e "     ${DIM}$(t install_pro_desc1)${NC}"
         echo -e "     ${DIM}$(t install_pro_desc2)${NC}"
         echo -e "     ${DIM}$(t install_pro_desc3)${NC}"
@@ -983,7 +983,7 @@ select_and_install() {
 # devices (or, if they handed out a raw key, re-scan it / set the fp in the
 # client app), then ask. Gated so it never nags: fires only for Pro-with-
 # subscription that predates the choice, and records fp_offer_done afterwards.
-# (In this edition Pro is Honest VPN-gated, so Lite installs never see it.)
+# (In this edition Pro is Anten-ka Club-gated, so Lite installs never see it.)
 maybe_offer_fingerprint_change() {
     local mode domain sub_port sub_path cur_fp done_flag
     mode="$(config_get mode "lite")"

@@ -41,7 +41,7 @@ test("patterns: keys, tokens, /p/, login links, public IPs", () => {
   eq(K.scrub("путь /p/AbCdEf123456/sub"), "путь " + M);
   eq(K.scrub("вход http://127.0.0.1:1980/login?t=Zm9vYmFyYmF6cXV4"), "вход " + M);
   eq(K.scrub("бот 1234567890:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQ"), "бот " + M);
-  eq(K.scrub("ghp_" + "0123456789abcdefABCDEF0123 и github_" + "pat_11ABCDEFG0123456789_abcdef"), M + " и " + M);
+  eq(K.scrub("ghp_0123456789abcdefABCDEF0123 и github_pat_11ABCDEFG0123456789_abcdef"), M + " и " + M);
   eq(K.scrub("PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="), "PrivateKey = " + M);
   eq(K.scrub("ключ yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk= выдан"), "ключ " + M + " выдан");
   eq(K.scrub("клиент 5.18.3.4 подключился к 95.217.1.2:443"), "клиент " + M + " подключился к " + M + ":443");

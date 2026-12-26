@@ -128,12 +128,12 @@ PROBE_TIMEOUT = 4                   # s: one wait for the connections of every l
 PROBE_TARGETS = (("1.1.1.1", 80), ("104.16.123.96", 443), ("140.82.121.3", 443))
 PROBE_STAGGER = 1.0                 # s: the next target of a leg only when the earlier ones have not answered (Н3)
 SO_MARK = getattr(socket, "SO_MARK", 36)          # Linux: the route mark of a socket (root)
-OUTBOUND_MSS = 1000                 # tcpMaxSeg of VLESS outbounds, the egress default EGRESS_MSS
+OUTBOUND_MSS = 1000                 # tcpMaxSeg of Xray TCP exits (matches EGRESS_MSS=1000: splits ~1.8 KB PQ TLS/Reality ClientHello on low-MTU paths)
 METRICS_ADDR = "127.0.0.1:10852"    # metrics listener of kaskad-gw-xray (observatory in /debug/vars)
 HEAL_RETRY = 60                     # ``--egress-awg-heal`` that did not help: again in a minute (one that did — at once)
 BACKSTOP_METRIC = 1000              # ``unreachable default metric 1000`` in table 256+N (egress_awg_route_leg)
 REQUIRED = ("vless_outbound", "awg_outbound", "pool_label", "awg_version", "xray_outbound", "link_proto", "peer_key")
-PARSER_MIN = 30                     # egress_parse.py (PARSER_VERSION) this code needs: 9 — amneziawg://, 15 — pcs (the
+PARSER_MIN = 31                     # egress_parse.py (PARSER_VERSION) this code needs: 9 — amneziawg://, 15 — pcs (the
 #                                     pinned certificate) and no allowInsecure, 16 — pins taken on the update, 17 — "wait"
 #                                     of a key whose server is tried again, 18 — verified by the name of the certificate,
 #                                     19 — peers of AmneziaWG by the client (3.3.5), 20 — hy2/ss/trojan/vmess (stage 1, B9),
@@ -398,8 +398,9 @@ def tag(eid, role="abroad"):
 
 
 def outbound_server(ob):
-    """(host, port) of the server of an xray outbound: ``settings.vnext[0]`` (vless, vmess), ``settings.servers[0]``
-    (trojan, shadowsocks), ``settings.address``/``port`` (hysteria) — (None, None) when there is none."""
+    """(host, port) of the server of an xray outbound: ``settings.vnext[0]`` (vless, vmess < 26.12),
+    ``settings.servers[0]`` (trojan, shadowsocks, socks, http < 26.12), or flat ``settings.address``/``port``
+    (hysteria, and all outbound protocols on Xray >= 26.12) — (None, None) when there is none."""
     s = (ob or {}).get("settings") if isinstance(ob, dict) else None
     if not isinstance(s, dict):
         return None, None
@@ -2151,6 +2152,14 @@ def public(e, st=None, snap=None):
         fs = (rec or {}).get("fail_since") if out["fails"] else None
         out["silent_since"] = fs if isinstance(fs, (int, float)) and not isinstance(fs, bool) else None
         out["silent"] = max(0, int(_now() - fs)) if out["silent_since"] is not None else None
+        frec = (rec or {}).get("filtered")
+        if role_of(e) == "abroad" and (st is None or model.enabled(st)) \
+                and out.get("enabled", True) is not False and not out.get("problem") \
+                and out.get("state") == "alive" and isinstance(frec, dict) and frec.get("on") is True:
+            out["filtered"] = True
+            fdoms = frec.get("domains") if isinstance(frec.get("domains"), dict) else {}
+            out["filter_domains"] = sorted(str(k) for k, v in fdoms.items() if v != "ok")
+            out["filter_warning"] = tr("gw_exits.warn.filtered")
     return out
 
 
@@ -2167,6 +2176,8 @@ def no_data(row):
     for key in ("tcp_ms", "http_ms", "rtt_ms", "rtt_kind", "rtt_rank_ms", "http_rank_ms", "rank_loss_pct", "route_ms"):
         if key in out:
             out[key] = None
+    for key in ("filtered", "filter_domains", "filter_warning"):
+        out.pop(key, None)
     out.update(state=NO_DATA_STATE, alive=None, usable=None, text=tr("gw_exits.state.no_data"), since=None, fails=0,
                silent_since=None, silent=None)
     return out
@@ -2222,14 +2233,15 @@ def state_text(row):
         and not isinstance(hs, bool) else ""
     fails = int(row.get("fails") or 0)
     if row.get("usable") or row.get("state") == "alive":
+        warn = (" · " + tr("gw_exits.warn.filtered")) if row.get("filtered") else ""
         if silent is not None and fails:
             of = int(row.get("dies_after") or fails)
             # fewer than MIN_TRIES checks and half of them failed: not «работает» — the rule has not decided yet
             # (REV-335 №4: «работает … не прошло 2 из 3» read as a contradiction)
             few = of < MIN_TRIES and 2 * fails >= of
             return tr("gw_exits.state.alive_few" if few else "gw_exits.state.alive_failing", why=why_text(detail, silent),
-                      n=fails, of=of, min=MIN_TRIES) + (("; " + hs_text) if hs_text else "")
-        return tr("gw_exits.state.alive") + ((", " + hs_text) if hs_text else "")
+                      n=fails, of=of, min=MIN_TRIES) + (("; " + hs_text) if hs_text else "") + warn
+        return tr("gw_exits.state.alive") + ((", " + hs_text) if hs_text else "") + warn
     if row.get("state") == "unknown":
         if row.get("gw_off"):                       # T-X6: not «ещё не проверялся» — nobody checks them now
             return tr("gw_exits.state.gw_off")
@@ -2718,8 +2730,10 @@ def probe_targets(role="abroad"):
             dns = [tuple(x) for x in got.get("dns") or [] if isinstance(x, list) and len(x) == 2] or \
                 [(h, 53) for h, _ in tcp]
             http = got.get("http", PROBE_URL)
+            fdoms = tuple(str(x).strip().lower() for x in (got.get("filter_domains") or ())
+                          if isinstance(x, str) and x.strip())
             built[r] = {"tcp": tcp, "http": str(http) if http else None, "direct": direct, "dns": dns,
-                        "dns_name": str(got.get("dns_name") or "ya.ru")}
+                        "dns_name": str(got.get("dns_name") or "ya.ru"), "filter_domains": fdoms}
         if sig[1] is not None:
             _merge_probe_override(built, _load_probe_override(ov_path))
         _TARGETS.clear()
@@ -3742,9 +3756,10 @@ def hrw(key, cands):
 
 
 def usable(st, exits, alive):
-    """Exits the gateway may use now: parsed, enabled for the gateway, alive."""
+    """Exits the gateway may use now: parsed, enabled for the gateway, not in maintenance, alive."""
     return [e for e in exits if parsed(e) and role_of(e) == "abroad" and e["id"] in alive
-            and model.exit_pref(st, e["id"])["enabled"]]
+            and model.exit_pref(st, e["id"])["enabled"]
+            and model.exit_pref(st, e["id"]).get("manual") != "maintenance"]
 
 
 def xray_exits(st, exits):
@@ -3787,7 +3802,7 @@ STEPS = ("exit", "last_direct", "last_block", "chosen")
 # it anew: ``ops._apply`` merges a probe too, and must not wipe the state of the collector (§3.4)
 HEALTH_KEYS = ("state", "reasons", "state_since", "off_until", "falls", "unstable_until", "unstable", "recovering",
                "norm_rtt", "geo", "shown", "rules", "quota", "last_ok", "last_rtt", "latency", "h_win",
-               "norm_tcp", "tcp_target")
+               "norm_tcp", "tcp_target", "filtered")
 
 
 def health_of(rec):
@@ -3855,7 +3870,8 @@ def decision(st, snap=None, pool_exits=None, policy=None, pins_doc=None, alive=N
             rec = recs.get(e["id"]) if isinstance(recs.get(e["id"]), dict) else {}
             s, shown = health_of(rec)
             measured[e["id"]] = dict(latency.metrics(rec, now, e), loss=latency.loss(rec))
-        if not parsed(e) or not model.exit_pref(st, e["id"])["enabled"]:
+        pref = model.exit_pref(st, e["id"])
+        if not parsed(e) or not pref["enabled"] or pref.get("manual") == "maintenance":
             s = "off"
         states[e["id"]] = s
     pol = policy if policy is not None else P.load(st, list(pool_exits or []))
@@ -3864,7 +3880,23 @@ def decision(st, snap=None, pool_exits=None, policy=None, pins_doc=None, alive=N
     for gid, g in ((doc or {}).get("groups") or {}).items():
         if isinstance(g, dict):
             groups[gid] = dict(g)
-    return {"version": 1, "groups": groups, "states": states, "gw_all": (doc or {}).get("gw_all"),
+    prev_all = (doc or {}).get("gw_all")
+    gw_all = prev_all
+    pe = prev_all[len(ABROAD_PREFIX):] if isinstance(prev_all, str) and prev_all.startswith(ABROAD_PREFIX) else None
+    if pe is not None and states.get(pe) not in USABLE:
+        from . import assign as A
+        rich = {}
+        for eid, s in states.items():
+            rec = recs.get(eid) if alive is None and isinstance(recs.get(eid), dict) else None
+            _, sh = health_of(rec) if rec is not None else (s, None)
+            rich[eid] = {"state": s, "shown": sh} if sh else s
+        gw_all = A.gw_all(pol, rich, measured, prev=prev_all)[0]
+    elif prev_all in ("block", "direct") or prev_all is None:
+        from . import assign as A
+        cand = A.gw_all(pol, states, measured, prev=prev_all)[0]
+        if isinstance(cand, str) and cand.startswith(ABROAD_PREFIX):
+            gw_all = cand
+    return {"version": 1, "groups": groups, "states": states, "gw_all": gw_all,
             "exit_metrics": measured, "quota_off": quota_off(snap, set(rows)) if alive is None else [], "policy": pol, "rows": rows}
 
 

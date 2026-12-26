@@ -160,7 +160,7 @@ sudo env GOINST_LANG=ru "$LOCAL" --check goamnezia pro
 
 ## 7. Установка Kaskad PRO 3
 
-В этом комплекте Kaskad PRO 3 — это `offline-bundle/kaskad-pro-dev`, версия `3.3.7.26`. Для него обязательно использовать ветку `dev`; не подставляйте `main`, поскольку в исходном проекте `main` относится к Kaskad PRO 2.
+В этом комплекте Kaskad PRO 3 — это `offline-bundle/kaskad-pro-dev`, версия `3.5.5`. Для него обязательно использовать ветку `dev`; не подставляйте `main`, поскольку в исходном проекте `main` относится к Kaskad PRO 2.
 
 Сначала выполните диагностику:
 

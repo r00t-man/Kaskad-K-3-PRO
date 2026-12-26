@@ -360,13 +360,54 @@ wait_telemt_ready() {
         if ! systemctl is-active --quiet "$TELEMT_SERVICE" 2>/dev/null; then
             return 1
         fi
-        if ss -ltnp 2>/dev/null | grep -E ":${port}\b" | grep -q "telemt"; then
+        local ss_out
+        ss_out=$(ss -ltnp 2>/dev/null || true)
+        if awk -v port="$port" '
+            $0 ~ (":" port "([^0-9]|$)") && /telemt/ { found=1 }
+            END { exit !found }
+        ' <<< "$ss_out"; then
             return 0
         fi
         sleep 1
         elapsed=$((elapsed + 1))
     done
     return 1
+}
+
+_telemt_check_me_init_hint() {
+    command -v curl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 0
+    local api="${TELEMT_LOCAL_API:-http://127.0.0.1:9091}" raw msg
+    raw=$(curl -sf --max-time 2 "${api}/v1/runtime/initialization" 2>/dev/null || true)
+    [ -n "$raw" ] || return 0
+    msg=$(python3 - "$raw" <<'PYME' 2>/dev/null || true
+import json, sys
+try:
+    p = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(0)
+d = p.get("data") if isinstance(p.get("data"), dict) else p
+if not isinstance(d, dict):
+    sys.exit(0)
+me = d.get("me") if isinstance(d.get("me"), dict) else {}
+st = str(me.get("status") or "")
+deg = bool(d.get("degraded", False))
+err = str(me.get("last_error") or "").strip()
+if st == "failed" or (deg and err and st != "ready"):
+    print(f"{st}|{err}")
+PYME
+)
+    [ -n "$msg" ] || return 0
+    local me_st="${msg%%|*}" me_err="${msg#*|}"
+    me_st=$(printf '%s' "$me_st" | tr -d '\000-\037\177\\')
+    me_err=$(printf '%s' "$me_err" | tr -d '\000-\037\177\\' | cut -c1-240)
+    log_warning "$(printf 'telemt ME-пул деградирован (status=%s): %s' "${me_st:-unknown}" "$me_err")"
+    case "$me_err" in
+        *"NAT source observation"*)
+            log_dim "Подсказка: сервер за NAT без ответа STUN — задайте general.middle_proxy_nat_ip (перегенерация конфига или проверьте исходящий UDP)." ;;
+        *"All ME servers"*|*"timeout"*|*"Timeout"*|*"handshake"*)
+            log_dim "Подсказка: проверьте исходящий TCP :8888 до DC Telegram, время на сервере (timedatectl) и маршруты WARP (ip rule list)." ;;
+    esac
+    return 0
 }
 
 start_telemt() {
@@ -385,10 +426,11 @@ start_telemt() {
     fi
     if wait_telemt_ready 90; then
         log_success "telemt запущен"
+        _telemt_check_me_init_hint
         return 0
     else
         log_error "telemt не запустился или не открыл порт"
-        journalctl -u "$TELEMT_SERVICE" --no-pager -n 10 2>/dev/null
+        journalctl -u "$TELEMT_SERVICE" --no-pager -n 10 2>/dev/null >&2
         return 1
     fi
 }
@@ -410,10 +452,11 @@ restart_telemt() {
     systemctl restart "$TELEMT_SERVICE" 2>/dev/null
     if wait_telemt_ready 90; then
         log_success "telemt перезапущен"
+        _telemt_check_me_init_hint
         return 0
     else
         log_error "telemt не перезапустился или не открыл порт"
-        journalctl -u "$TELEMT_SERVICE" --no-pager -n 10 2>/dev/null
+        journalctl -u "$TELEMT_SERVICE" --no-pager -n 10 2>/dev/null >&2
         return 1
     fi
 }
@@ -482,9 +525,13 @@ update_telemt() {
     fi
 
     stop_telemt
-    if download_telemt; then
-        start_telemt
-        log_success "telemt обновлён до $latest"
+    if download_telemt "$latest"; then
+        if start_telemt; then
+            log_success "telemt обновлён до $latest"
+            return 0
+        fi
+        log_error "telemt обновлён до $latest, но не запустился"
+        return 1
     else
         start_telemt  # запускаем старую версию обратно
         log_error "Обновление не удалось"

@@ -89,7 +89,7 @@ show_promo() {
     done
     echo ""
 
-    echo -e "\n${WHITE}"
+    echo -e "\n${WHITE}" 
     if command -v qrencode &> /dev/null; then
         qrencode -t ANSIUTF8 "https://vk.cc/ct29NQ"
     else

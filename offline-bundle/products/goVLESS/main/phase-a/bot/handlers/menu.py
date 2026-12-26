@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import html
 import logging
-from typing import Any, List
+from datetime import datetime, timezone
+from typing import Any, List, Optional
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -28,7 +29,7 @@ from aiogram.types import (
     Message,
 )
 
-from common import admin_only, get_rpc
+from common import admin_only, get_rpc, safe_answer_cb, safe_edit_text
 from handlers.confirm import start_confirm
 from rpc import RpcError, RpcTransportError
 
@@ -47,6 +48,11 @@ def _ok(value: Any) -> str:
 
 def _code(value: Any) -> str:
     return f"<code>{_esc(value)}</code>"
+
+
+def _alert_text(prefix: str, detail: Any) -> str:
+    text = f"{prefix}: {detail}"
+    return text if len(text) <= 190 else text[:187] + "..."
 
 
 def _main_menu_kb() -> InlineKeyboardMarkup:
@@ -118,7 +124,7 @@ async def render_main_menu(target) -> None:
         msg = target.message
         if msg is not None:
             try:
-                await msg.edit_text(text, parse_mode="HTML", reply_markup=kb)
+                await safe_edit_text(msg, text, parse_mode="HTML", reply_markup=kb)
                 return
             except Exception as exc:  # noqa: BLE001
                 LOG.debug("main menu edit failed; sending new message: %s", exc)
@@ -137,8 +143,8 @@ async def cmd_menu(message: Message) -> None:
 @router.callback_query(F.data.in_({"m:main", "m:back"}))
 @admin_only
 async def cb_main(call: CallbackQuery) -> None:
-    await call.answer()
     await render_main_menu(call)
+    await safe_answer_cb(call)
 
 
 # ---------------------------------------------------------------------------
@@ -150,16 +156,17 @@ async def cb_main(call: CallbackQuery) -> None:
 @admin_only
 async def cb_overview(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     status = await _status()
     if status.get("error"):
-        await call.message.edit_text(  # type: ignore[union-attr]
+        await safe_edit_text(
+            call.message,
             f"Could not fetch status: {_code(status['error'])}",
             parse_mode="HTML",
             reply_markup=_main_nav_kb(),
         )
+        await safe_answer_cb(call)
         return
 
     tls_line = (
@@ -178,9 +185,10 @@ async def cb_overview(call: CallbackQuery) -> None:
         f"Version:   {_code(status.get('version', '?'))}\n"
         f"Panel:     {_code(status.get('panel_url', '?'))}"
     )
-    await call.message.edit_text(  # type: ignore[union-attr]
-        text, parse_mode="HTML", reply_markup=_main_nav_kb()
+    await safe_edit_text(
+        call.message, text, parse_mode="HTML", reply_markup=_main_nav_kb()
     )
+    await safe_answer_cb(call)
 
 
 # ---------------------------------------------------------------------------
@@ -192,18 +200,19 @@ async def cb_overview(call: CallbackQuery) -> None:
 @admin_only
 async def cb_vpn(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     status = await _status()
     try:
         inbounds = await get_rpc().call("inbound.list", {})
     except (RpcError, RpcTransportError) as exc:
-        await call.message.edit_text(  # type: ignore[union-attr]
+        await safe_edit_text(
+            call.message,
             f"<b>Proxy / VPN</b>\nCould not fetch inbounds: {_code(exc)}",
             parse_mode="HTML",
             reply_markup=_main_nav_kb(),
         )
+        await safe_answer_cb(call)
         return
 
     lines = ["<b>Proxy / VPN</b>"]
@@ -243,11 +252,13 @@ async def cb_vpn(call: CallbackQuery) -> None:
         [InlineKeyboardButton(text="🔁 Mode switch Lite ↔ Pro (SSH)", callback_data="m:ssh:mode")],
     ]
     rows.extend(_section_nav_rows())
-    await call.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_text(
+        call.message,
         "\n".join(lines),
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+    await safe_answer_cb(call)
 
 
 # ---------------------------------------------------------------------------
@@ -337,42 +348,41 @@ async def cmd_tls(message: Message) -> None:
 @admin_only
 async def cb_tls(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     try:
         info = await get_rpc().call("tls.get", {})
     except (RpcError, RpcTransportError) as exc:
-        await call.message.edit_text(  # type: ignore[union-attr]
+        await safe_edit_text(
+            call.message,
             f"<b>🔒 TLS mode (Pro)</b>\nCould not fetch TLS status: {_code(exc)}",
             parse_mode="HTML",
             reply_markup=_main_nav_kb(),
         )
+        await safe_answer_cb(call)
         return
     text, kb = _tls_view(info if isinstance(info, dict) else {})
-    await call.message.edit_text(text, parse_mode="HTML", reply_markup=kb)  # type: ignore[union-attr]
+    await safe_edit_text(call.message, text, parse_mode="HTML", reply_markup=kb)
+    await safe_answer_cb(call)
 
 
 @router.callback_query(F.data.startswith("tls:set:"))
 @admin_only
 async def cb_tls_set(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
     target = (call.data or "").split("tls:set:", 1)[-1].strip()
     try:
         info = await get_rpc().call("tls.set", {"tls_version": target})
     except (RpcError, RpcTransportError) as exc:
         msg = str(exc)
-        await call.answer(msg[:190], show_alert=True)
+        await safe_answer_cb(call, msg[:190], show_alert=True)
         return
-    await call.answer(f"TLS mode: {target}")
     notice = f"✅ Switched to {_code(_tls_human_label(target, (info or {}).get('vision')))}"
     text, kb = _tls_view(info if isinstance(info, dict) else {}, notice=notice)
-    try:
-        await call.message.edit_text(text, parse_mode="HTML", reply_markup=kb)  # type: ignore[union-attr]
-    except Exception:  # noqa: BLE001 — clicking already-active option may keep identical text
-        pass
+    await safe_edit_text(call.message, text, parse_mode="HTML", reply_markup=kb)
+    await safe_answer_cb(call, f"TLS mode: {target}")
 
 
 # ---------------------------------------------------------------------------
@@ -384,9 +394,8 @@ async def cb_tls_set(call: CallbackQuery) -> None:
 @admin_only
 async def cb_manage(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     rows = [
         [InlineKeyboardButton(text="🔐 Panel access", callback_data="m:panel")],
         [InlineKeyboardButton(text="🤖 Bot admins", callback_data="m:adm")],
@@ -398,20 +407,22 @@ async def cb_manage(call: CallbackQuery) -> None:
         [InlineKeyboardButton(text="🗑 Remove (SSH)", callback_data="m:ssh:remove")],
     ]
     rows.extend(_section_nav_rows())
-    await call.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_text(
+        call.message,
         "<b>Manage</b>\n"
         "Daily actions are available here. Destructive or repair operations "
         "stay in SSH until their RPC path is fully safe.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+    await safe_answer_cb(call)
 
 
 @router.callback_query(F.data.startswith("m:ssh:"))
 @admin_only
 async def cb_ssh_only(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
     action = (call.data or "").split(":", 2)[-1]
     labels = {
@@ -422,7 +433,6 @@ async def cb_ssh_only(call: CallbackQuery) -> None:
         "remove": "remove",
     }
     label = labels.get(action, action)
-    await call.answer()
     # The SSH menu has no «update» item at all: goVLESS (and the 3X-UI it
     # manages) is updated by goInstaller. Pointing people to a non-existent
     # menu entry sent them hunting through every submenu (QA U-07).
@@ -443,7 +453,8 @@ async def cb_ssh_only(call: CallbackQuery) -> None:
             "Telegram will expose it after the backend has a safe RPC flow, "
             "status reporting, and typed confirmation where needed."
         )
-    await call.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_text(
+        call.message,
         body,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
@@ -453,6 +464,7 @@ async def cb_ssh_only(call: CallbackQuery) -> None:
             ]
         ),
     )
+    await safe_answer_cb(call)
 
 
 # ---------------------------------------------------------------------------
@@ -460,31 +472,9 @@ async def cb_ssh_only(call: CallbackQuery) -> None:
 # ---------------------------------------------------------------------------
 
 
-@router.callback_query(F.data == "m:panel")
-@admin_only
-async def cb_panel(call: CallbackQuery) -> None:
-    if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
-        return
-    await call.answer()
-    await _render_panel(call)
-
-
-async def _render_panel(call: CallbackQuery) -> None:
-    if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
-        return
-    try:
-        info = await get_rpc().call("panel.access_get", {})
-    except (RpcError, RpcTransportError) as exc:
-        await call.message.edit_text(  # type: ignore[union-attr]
-            f"Could not fetch panel access: {_code(exc)}",
-            parse_mode="HTML",
-            reply_markup=_main_nav_kb(),
-        )
-        return
+def _panel_view(info: dict[str, Any]) -> tuple[str, InlineKeyboardMarkup]:
     listen = str(info.get("listen") or "")
-    is_ssh_only = listen == "127.0.0.1"
+    is_ssh_only = listen == "127.0.0.1" or info.get("mode") == "ssh-only"
     rows = [
         [
             InlineKeyboardButton(
@@ -503,11 +493,53 @@ async def _render_panel(call: CallbackQuery) -> None:
         f"URL:    {_code(info.get('url', '?'))}\n\n"
         "SSH-only binds the 3X-UI panel to localhost and restarts x-ui."
     )
-    await call.message.edit_text(  # type: ignore[union-attr]
-        text,
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
-    )
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _refresh_panel_message(message: Any) -> None:
+    if message is None:
+        return
+    try:
+        info = await get_rpc().call("panel.access_get", {})
+    except (RpcError, RpcTransportError) as exc:
+        LOG.debug("panel message refresh failed: %s", exc)
+        return
+    if not isinstance(info, dict):
+        return
+    text, kb = _panel_view(info)
+    await safe_edit_text(message, text, parse_mode="HTML", reply_markup=kb)
+
+
+@router.callback_query(F.data == "m:panel")
+@admin_only
+async def cb_panel(call: CallbackQuery) -> None:
+    await _render_panel(call)
+
+
+async def _render_panel(
+    call: CallbackQuery, *, answer_text: Optional[str] = None
+) -> None:
+    if call.message is None:
+        await safe_answer_cb(
+            call,
+            answer_text or "Меню устарело — отправьте /start",
+            show_alert=(answer_text is None),
+        )
+        return
+    try:
+        info = await get_rpc().call("panel.access_get", {})
+    except (RpcError, RpcTransportError) as exc:
+        await safe_edit_text(
+            call.message,
+            f"Could not fetch panel access: {_code(exc)}",
+            parse_mode="HTML",
+            reply_markup=_main_nav_kb(),
+        )
+        await safe_answer_cb(call, answer_text)
+        return
+    text, kb = _panel_view(info if isinstance(info, dict) else {})
+    await safe_edit_text(call.message, text, parse_mode="HTML", reply_markup=kb)
+    await safe_answer_cb(call, answer_text)
 
 
 @router.callback_query(F.data == "m:panel:public")
@@ -516,15 +548,15 @@ async def cb_panel_public(call: CallbackQuery) -> None:
     try:
         await get_rpc().call("panel.access_set", {"mode": "public"})
     except (RpcError, RpcTransportError) as exc:
-        await call.answer(f"Panel access failed: {exc}", show_alert=True)
+        await safe_answer_cb(call, _alert_text("Panel access failed", exc), show_alert=True)
         return
-    await call.answer("Panel access is public.")
-    await _render_panel(call)
+    await _render_panel(call, answer_text="Panel access is public.")
 
 
 @router.callback_query(F.data == "m:panel:ssh")
 @admin_only
 async def cb_panel_ssh(call: CallbackQuery) -> None:
+    panel_msg = call.message
     try:
         result = await get_rpc().call("panel.access_set", {"mode": "ssh-only"})
     except RpcError as exc:
@@ -532,23 +564,30 @@ async def cb_panel_ssh(call: CallbackQuery) -> None:
             await start_confirm(
                 call,
                 action_key="panel_lockout",
-                context={"confirm_token": exc.data.get("confirm_token")},
+                context={
+                    "confirm_token": exc.data.get("confirm_token"),
+                    "ttl": exc.data.get("ttl"),
+                    "on_success": lambda: _refresh_panel_message(panel_msg),
+                },
             )
             return
-        await call.answer(f"Panel access failed: {exc.message}", show_alert=True)
+        await safe_answer_cb(call, _alert_text("Panel access failed", exc.message), show_alert=True)
         return
     except RpcTransportError as exc:
-        await call.answer(f"govlessctl unreachable: {exc}", show_alert=True)
+        await safe_answer_cb(call, _alert_text("govlessctl unreachable", exc), show_alert=True)
         return
     if isinstance(result, dict) and result.get("needs_confirm"):
         await start_confirm(
             call,
             action_key="panel_lockout",
-            context={"confirm_token": result.get("confirm_token")},
+            context={
+                "confirm_token": result.get("confirm_token"),
+                "ttl": result.get("ttl"),
+                "on_success": lambda: _refresh_panel_message(panel_msg),
+            },
         )
         return
-    await call.answer("Panel access is SSH-only.")
-    await _render_panel(call)
+    await _render_panel(call, answer_text="Panel access is SSH-only.")
 
 
 # ---------------------------------------------------------------------------
@@ -560,17 +599,18 @@ async def cb_panel_ssh(call: CallbackQuery) -> None:
 @admin_only
 async def cb_admins(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     try:
         admins = await get_rpc().call("admin.list", {})
     except (RpcError, RpcTransportError) as exc:
-        await call.message.edit_text(  # type: ignore[union-attr]
+        await safe_edit_text(
+            call.message,
             f"Could not fetch admins: {_code(exc)}",
             parse_mode="HTML",
             reply_markup=_main_nav_kb(),
         )
+        await safe_answer_cb(call)
         return
     if not admins:
         body = "<b>Bot admins</b>\nNo admins claimed yet."
@@ -579,7 +619,8 @@ async def cb_admins(call: CallbackQuery) -> None:
             f"• {_code(tg)}" for tg in admins
         )
     body += "\n\nAdd admin:\n<code>/invite &lt;telegram_id&gt;</code>"
-    await call.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_text(
+        call.message,
         body,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
@@ -589,6 +630,7 @@ async def cb_admins(call: CallbackQuery) -> None:
             ]
         ),
     )
+    await safe_answer_cb(call)
 
 
 # ---------------------------------------------------------------------------
@@ -600,9 +642,8 @@ async def cb_admins(call: CallbackQuery) -> None:
 @admin_only
 async def cb_about(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     status = await _status()
     tunnel = await _tunnel()
     tunnel_url = tunnel.get("url")
@@ -620,39 +661,63 @@ async def cb_about(call: CallbackQuery) -> None:
         [InlineKeyboardButton(text="📜 Audit log", callback_data="sys:audit")],
     ]
     rows.extend(_section_nav_rows())
-    await call.message.edit_text(  # type: ignore[union-attr]
+    await safe_edit_text(
+        call.message,
         text,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
     )
+    await safe_answer_cb(call)
+
+
+def _fmt_audit_ts(ts: Any) -> str:
+    if isinstance(ts, (int, float)):
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc).strftime(
+                "%Y-%m-%d %H:%M:%S UTC"
+            )
+        except (ValueError, OverflowError, OSError):
+            return str(ts)
+    return "?" if ts is None else str(ts)
 
 
 @router.callback_query(F.data == "sys:audit")
 @admin_only
 async def cb_sys_audit(call: CallbackQuery) -> None:
     if call.message is None:
-        await call.answer("Меню устарело — отправьте /start", show_alert=True)
+        await safe_answer_cb(call, "Меню устарело — отправьте /start", show_alert=True)
         return
-    await call.answer()
     try:
         rows = await get_rpc().call("audit.tail", {"limit": 20})
     except (RpcError, RpcTransportError) as exc:
-        await call.message.edit_text(  # type: ignore[union-attr]
+        await safe_edit_text(
+            call.message,
             f"Audit fetch failed: {_code(exc)}",
             parse_mode="HTML",
             reply_markup=_main_nav_kb(),
         )
+        await safe_answer_cb(call)
         return
     if not rows:
         body = "No audit entries yet."
     else:
-        body = "<b>Last audit entries</b>\n" + "\n".join(
-            f"{_code(r.get('ts', '?'))} tg={_esc(r.get('admin_tg'))} "
-            f"{_esc(r.get('action'))} {_esc(r.get('target', ''))}"
-            for r in rows
-        )
-    await call.message.edit_text(  # type: ignore[union-attr]
-        body[:4000],
+        audit_lines = ["<b>Last audit entries</b>"]
+        for r in rows:
+            raw_t = str(r.get("target") or "")
+            if len(raw_t) > 200:
+                raw_t = raw_t[:197] + "..."
+            when = _fmt_audit_ts(r.get("ts"))
+            cand = (
+                f"{_code(when)} tg={_esc(str(r.get('admin_tg', '?'))[:64])} "
+                f"{_esc(str(r.get('action', '?'))[:120])} {_esc(raw_t)}"
+            )
+            if sum(len(x) + 1 for x in audit_lines) + len(cand) > 3900:
+                break
+            audit_lines.append(cand)
+        body = "\n".join(audit_lines)
+    await safe_edit_text(
+        call.message,
+        body,
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[
@@ -661,3 +726,4 @@ async def cb_sys_audit(call: CallbackQuery) -> None:
             ]
         ),
     )
+    await safe_answer_cb(call)

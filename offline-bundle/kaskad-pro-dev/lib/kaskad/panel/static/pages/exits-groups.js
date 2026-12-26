@@ -83,9 +83,9 @@
     "ep.spH.only_quiet", "ep.st.ok", "ep.st.degraded", "ep.st.standby", "ep.st.off", "ep.st.unknown", "ep.st.nodata",
     "ep.st.dead", "ep.metric.rtt", "ep.metric.loss", "ep.metric.jitter", "ep.metric.speed", "ep.metric.traffic",
     "ep.metric.country", "ep.metric.country_changed", "ep.metric.service", "ep.op.gt", "ep.op.lt", "ep.op.eq", "ep.op.ne", "ep.why.rule", "ep.why.dead", "ep.why.sub_confirm", "ep.why.manual_standby",
-    "ep.why.manual_maintenance", "ep.why.quota", "ep.why.disabled", "ep.why.country", "ep.why.unstable", "ep.quotaAction.remove", "ep.quotaAction.standby",
+    "ep.why.manual_maintenance", "ep.why.quota", "ep.why.disabled", "ep.why.country", "ep.why.unstable", "ep.why.filtered", "ep.quotaAction.remove", "ep.quotaAction.standby",
     "ep.quotaAction.push", "ep.whyT.rule", "ep.whyT.dead", "ep.whyT.disabled", "ep.whyT.country", "ep.whyT.sub_confirm",
-    "ep.whyT.manual_standby", "ep.whyT.manual_maintenance", "ep.whyT.quota", "ep.whyT.unstable",
+    "ep.whyT.manual_standby", "ep.whyT.manual_maintenance", "ep.whyT.quota", "ep.whyT.unstable", "ep.whyT.filtered", "ep.filtered",
     "ep.preset.ru_home", "ep.presetD.ru_home", "ep.methodInfo.even", "ep.methodInfo.best_rtt", "ep.methodInfo.weights", "ep.methodInfo.capacity", "ep.methodInfo.least_conn",
     "ep.method.manual", "ep.methodInfo.manual", "ep.ord.note.rtt", "ep.ord.note.x_norm", "ep.ord.note.weights", "ep.ord.note.capacity",
     "ep.ord.note.even", "ep.ord.note.per_connection", "ep.ord.note.least_conn", "ep.ord.why.degraded", "ep.ord.why.standby", "ep.ord.why.off", "ep.ord.why.unknown",
@@ -1813,6 +1813,13 @@
   }
   // «2 ч», «9 д», «5 мин» — крупной единицей
   const agoText = (sec) => K.fmtDur(sec >= 86400 ? Math.floor(sec / 86400) * 86400 : sec >= 3600 ? Math.floor(sec / 3600) * 3600 : Math.max(60, Math.floor(sec / 60) * 60));
+  // «Вернуть» в строке снятого: подтверждение на месте под строкой (li.ge-ca, data-hold-row — фоновая перерисовка его
+  // не закрывает), сухой прогон ?dry=1 и что изменится: встанет в уровень по силе, сторож снимет снова, если проверки не
+  // пройдут. Сервер: POST gw/exits/<id>/manual {state: restore, rev} (договор R-groups-exits-api, п. 4)
+  // держит ли снятого сторож (упал, нестабилен, правило, квота «снять»): после «Вернуть» сервер ставит его «проверяется»
+  // (health unknown) до первой годной проверки; квота «в запас» и ручной запрет снимаются сразу
+  const backHeld = (r) => !!r && ((r.rulesOn || []).length > 0 || (r.reasons || []).some((x) => x && (["dead", "unstable", "rule"].indexOf(x.code) >= 0
+    || (x.code === "quota" && !(r.quota && r.quota.action === "standby")))));
   // причина «не участвует» словами (доска r1, ge-st): снят сторожем — по правилу, что держит его снятым («потери > 10 %
   // 5 мин подряд · с 18:05»), не отвечает («не отвечает с 14:20 · 3 проверки подряд»), иначе причина снимка и время;
   // ждёт первой проверки; снят вручную или выключен — причина снимка. back — «Вернуть» (снят сторожем или вручную)
@@ -1829,15 +1836,9 @@
     if (ro && rl && rl.when) return { text: join(t("ep.ord.tk.rule", { what: ((rl.when.conds || []).map(condText).join(rl.when.match === "any" ? t("ep.or") : t("ep.and"))), hold: holdText(rl.when.hold) }), since(ro.since || r.stateSince)), icon, tone, back: true };
     if ((r.reasons || []).some((x) => x && x.code === "dead") || (bad && r.state === "dead"))
       return { text: join(t("ep.ord.tk.silent", { t: K.fmtTs(r.silentSince || r.stateSince) || "—" }), r.fails > 0 ? K.tn("ep.ord.tk.fails", r.fails) : ""), icon, tone, back: true };
-    return { text: join(reasonText(r) || tk("ep.ord.why.", r.pstate), since(r.stateSince)), icon, tone, back: true };
+    const canBack = backHeld(r) || !!(r && (r.manual || r.manualWhy)) || (r.reasons || []).some((x) => x && x.code === "quota");
+    return { text: join(reasonText(r) || tk("ep.ord.why.", r.pstate), since(r.stateSince)), icon, tone, back: canBack };
   }
-  // «Вернуть» в строке снятого: подтверждение на месте под строкой (li.ge-ca, data-hold-row — фоновая перерисовка его
-  // не закрывает), сухой прогон ?dry=1 и что изменится: встанет в уровень по силе, сторож снимет снова, если проверки не
-  // пройдут. Сервер: POST gw/exits/<id>/manual {state: restore, rev} (договор R-groups-exits-api, п. 4)
-  // держит ли снятого сторож (упал, нестабилен, правило, квота «снять»): после «Вернуть» сервер ставит его «проверяется»
-  // (health unknown) до первой годной проверки; квота «в запас» и ручной запрет снимаются сразу
-  const backHeld = (r) => !!r && ((r.rulesOn || []).length > 0 || (r.reasons || []).some((x) => x && (["dead", "unstable", "rule"].indexOf(x.code) >= 0
-    || (x.code === "quota" && !(r.quota && r.quota.action === "standby")))));
   // «Что изменится» у «Вернуть» — по причине снятия (REV-groups-exits-all З1): квота — снята до конца периода; правило —
   // сработает снова по своему условию и выдержке (и что сделает); иначе — сторож снимет снова, если N проверок подряд не пройдут
   function backLines(gid, tr, ti, name, r, n) {
@@ -3641,8 +3642,8 @@
     return has(prefix + c) ? t(prefix + c, a) : "";
   }
   function reasonText(r) {
-    // строже всего — первая по порядку снимка: упал, выключен, обслуживание, квота, страна; затем остальные
-    const order = ["dead", "disabled", "maintenance", "quota", "country"];
+    // строже всего — первая по порядку снимка: упал, выключен, обслуживание, квота, страна, запас, нестабилен, правило, фильтрация
+    const order = ["dead", "disabled", "maintenance", "quota", "country", "manual_standby", "unstable", "rule", "filtered"];
     const why = r.reasons.slice().sort((x, y) => (order.indexOf(x.code) + 1 || 99) - (order.indexOf(y.code) + 1 || 99))[0];
     if (!why) return "";
     if (why.code === "manual_standby" && r.manualWhy === "sub_confirm") return t("ep.why.sub_confirm");
@@ -3653,6 +3654,7 @@
     const out = [];
     if (r.recovering) out.push(U.chip(t("ep.recovering", { t: r.offUntil ? hhmm(r.offUntil) : "—" }), "warning"));
     if (r.unstable) out.push(U.chip(t("ep.unstable", { t: r.unstableUntil ? hhmm(r.unstableUntil) : "—" }), "warning"));
+    if (r.filtered) out.push(U.chip(t("ep.filtered"), "warning"));
     if (r.manualWhy === "sub_confirm") out.push(U.chip(t("ep.subConfirm"), "warning"));
     if (exitMuteOf(r.id)) out.push(U.chip(t("ep.mutedMark"), "default", { nodot: true }));
     return out;
@@ -3687,6 +3689,46 @@
     });
     ro.observe(n);
   }
+  // ответ AmneziaWG меряется раз в 2–5 мин (m1 держит строки трафика/состояния каждую минуту, но rtt_med там null):
+  // как xnJoin на Сводке, внутренние пустые минуты живого выхода (ok / degraded / standby, без «off» и без > 2 пустых
+  // шагов подряд) опускаем, сохраняя концы ряда pts[0]/pts[last] (единая ось ts0..ts1 со строкой «Состояние» и трафиком)
+  function rttPointsOf(pts, c, lossCol, step, states) {
+    if (!Array.isArray(pts) || pts.length < 3 || !(c > 0)) return pts;
+    const S = Array.isArray(states) ? states : [], sStep = step > 0 ? step : 60, drop = [];
+    const has = (v) => typeof v === "number" && isFinite(v);
+    let si = 0;
+    const stAt = (ts) => {
+      while (si < S.length && S[si][1] <= ts) si++;
+      const s = si < S.length ? S[si] : null;
+      return s && s[0] <= ts && ts < s[1] ? s[2] : null;
+    };
+    for (let i = 0; i < pts.length; i++) {
+      if (has(pts[i][c])) continue;
+      let j = i;
+      while (j < pts.length && !has(pts[j][c])) j++;
+      if (i > 0 && j < pts.length) {
+        let down = false, silence = 0, maxSilence = 0;
+        for (let k = i; k < j; k++) {
+          if (lossCol > 0 && has(pts[k][lossCol]) && pts[k][lossCol] >= 1) down = true;
+        }
+        const tA = pts[i - 1][0], tB = pts[j][0];
+        if (has(tA) && has(tB) && tB > tA) {
+          if ((tB - tA) / sStep > 1440) maxSilence = 3;
+          else {
+            for (let ts = tA + sStep; ts < tB; ts += sStep) {
+              const st = stAt(ts);
+              if (st === "off") down = true;
+              if (st === "ok" || st === "degraded" || st === "standby") silence = 0;
+              else if (++silence > maxSilence) maxSilence = silence;
+            }
+          }
+        }
+        if (!down && maxSilence <= 2) for (let k = i; k < j; k++) drop[k] = true;
+      }
+      i = j;
+    }
+    return pts.filter((_p, k) => !drop[k]);
+  }
   // shown() — один раз, когда графики впервые нарисованы (или пришла ошибка): окно, открытое на «Графиках», листается
   // к ним ещё раз — до этого под блоком мало места, и он не доходит до верха
   function chartsBlock(id, shown) {
@@ -3714,24 +3756,26 @@
       const units = t("fmt.bytes").split(" "), step = Number(j.step) || 0;
       const per = step === 300 ? "grid.per5m" : step === 3600 ? "grid.perH" : step === 86400 ? "grid.perD" : "grid.perS";
       const stepT = step >= 3600 ? step / 3600 + " " + t("fmt.h") : Math.max(1, Math.round(step / 60)) + " " + t("fmt.m");
+      const rttPts = rttPointsOf(pts, col("rtt_med"), col("loss"), step, j.states);
       // ряд: столбец истории, название, единица (null — объём за шаг ряда), подсказка, вид, правило оси
       const mk = (name, title, unit, fmt, kind, o) => {
         const c = name === "traffic" ? trafficCol : col(name);
         if (!(c > 0)) return null;
-        const axis = C.axis(pts, c, Object.assign({ K: sm ? 2 : 3, sep }, o || {}));
-        return { title, unit: unit === null ? t(per, { u: units[axis.k + 1] || "", d: stepT }) : unit, fmt, kind, c, axis };
+        const p = name === "rtt_med" ? rttPts : pts;
+        const axis = C.axis(p, c, Object.assign({ K: sm ? 2 : 3, sep }, o || {}));
+        return { title, unit: unit === null ? t(per, { u: units[axis.k + 1] || "", d: stepT }) : unit, fmt, kind, c, axis, p };
       };
       const rows = [mk("rtt_med", t("ep.chRtt"), t("grid.ms"), (v) => t("ep.ms", { n: K.fmtInt(v) })), mk("loss", t("ep.chLoss"), "%", (v) => K.fmtInt(v) + "%"),
         mk("mbps", t("ep.chSpeed"), t("grid.mbps"), (v) => t("ep.mbps", { n: K.fmtInt(v) }), "dots"), mk("traffic", t("ep.chTraffic"), null, (v) => K.fmtBytes(v), null, { bytes: true }),
         mk("devices", t("ep.chDevices"), "", (v) => K.fmtInt(v), null, { min: 1 })].filter(Boolean);
-      const yw = C.yw([].concat(...rows.map((r) => (C.scale(pts, r.c).n ? r.axis.ys : []))));
+      const yw = C.yw([].concat(...rows.map((r) => (C.scale(r.p, r.c).n ? r.axis.ys : []))));
       box.style.setProperty("--grid-yw", yw + "px");                    // и отступ легенды полосы «Состояние»
       // 90 дней — вид отметок по длине данных, а не по вкладке: ось идёт от первой точки ряда, и у выхода моложе ~2 мес.
       // 1-х чисел на ней 0–1 (REV-33714 Б-1); ось берёт первый вид с ≥ 2 отметками: 1-е число → понедельник → полночь
       const time = { kind: st.range === "1d" ? "h" : st.range === "7d" ? "d" : ["m", "w", "d"], hours: sm ? 6 : 4, lang: K.lang, narrow: sm };
       const ts0 = pts.length ? pts[0][0] : 0, ts1 = pts.length ? pts[pts.length - 1][0] : 1;
       box.replaceChildren(...[C.band({ title: t("ep.chStates"), states: j.states || [], ts0, ts1, width, yw, label: (s) => tk("ep.st.", s) }),
-        ...rows.map((r) => C.chart({ title: r.title, unit: r.unit, points: pts, col: r.c, fmt: r.fmt, fmtTs: fmtT, kind: r.kind, axis: r.axis, yw, sm, time, end: t("grid.now"), emptyText: t("ep.noData") }))]);
+        ...rows.map((r) => C.chart({ title: r.title, unit: r.unit, points: r.p, col: r.c, fmt: r.fmt, fmtTs: fmtT, kind: r.kind, axis: r.axis, yw, sm, time, end: t("grid.now"), emptyText: t("ep.noData") }))]);
     };
     const mark = () => { const m = K.liveMark ? K.liveMark("metrics") : null; return m && Number.isFinite(Number(m.ts)) ? Number(m.ts) : null; };
     const draw = (quiet) => {
@@ -3874,7 +3918,7 @@
     sheet = s;
     const body = K.blk(() => {
       const r = rowOf(id);
-      return { r: r ? [r.name, r.proto, r.udp, r.udpStatus, r.pstate, r.enabled, r.group, r.tier, r.rttMs, r.tcpMs, r.httpMs, r.lossPct, r.devices, r.country, r.quota, r.recovering, r.unstable, r.manualWhy, r.speed, r.reasons, r.addr, r.ip, exitMuteOf(id)] : null, rev: readRev() };
+      return { r: r ? [r.name, r.proto, r.udp, r.udpStatus, r.pstate, r.enabled, r.group, r.tier, r.rttMs, r.tcpMs, r.httpMs, r.lossPct, r.devices, r.country, r.quota, r.recovering, r.unstable, r.filtered, r.manualWhy, r.speed, r.reasons, r.addr, r.ip, exitMuteOf(id)] : null, rev: readRev() };
     }, (v) => {
       const r = rowOf(id);
       if (!r) { s.setHead([el("div", { class: "kk-eg-dhead" }, el("h2", { class: "gx-h2", text: exitName(id) })), s.closeBtn()]); return [K.R.exits.loaded ? U.al("warning", t("kit.goneElse"), "") : U.skel(3)]; }

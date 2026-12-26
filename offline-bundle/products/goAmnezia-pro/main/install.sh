@@ -126,6 +126,10 @@ source "$LIB_DIR/website.sh"
 # Откат неудачного обновления (OPS-02): прежний код рядом кладёт bootstrap.sh, откатывает миграция.
 # shellcheck source=/dev/null
 [ -f "$LIB_DIR/update.sh" ]     && source "$LIB_DIR/update.sh"
+# Установка и откат по ключу goInstaller (key-install, key-rollback): задание — stdin, ответ — строка К9.1.
+# Зовёт модули выше (amnezia, users, export, timers, website…), поэтому идёт последним.
+# shellcheck source=/dev/null
+[ -f "$LIB_DIR/keyinstall.sh" ] && source "$LIB_DIR/keyinstall.sh"
 
 # ── Аварийный минимум ────────────────────────────────────────────────────────
 # `source` несуществующего файла при `set -uo pipefail` (без -e) НЕ прерывает
@@ -320,6 +324,15 @@ _server_ip() {
         [ "$ip" = "0.0.0.0" ] && ip=""
     fi
     printf '%s' "$ip"
+}
+
+# server_ip6 в status: первый глобальный IPv6 машины (2000::/3, без ULA и link-local — ga_site_own_ips6) строкой JSON,
+# нет — null. По нему goInstaller и владелец видят, можно ли выдать ключ по IPv6 (user-key --endpoint=[IPv6]).
+_server_ip6_json() {
+    local a
+    type ga_site_own_ips6 >/dev/null 2>&1 || { printf 'null'; return 0; }
+    a=$(ga_site_own_ips6 2>/dev/null | grep -E '^[23][0-9a-f]{3}:[0-9a-f:]{1,34}$' | head -n 1)
+    if [ -n "$a" ]; then printf '"%s"' "$a"; else printf 'null'; fi
 }
 
 # Адрес, на который пришло SSH-подключение владельца: входящие на него доходят наверняка. На
@@ -828,6 +841,7 @@ show_main_menu() {
     _dash_update_notice 2>&1 || true
     _dash_disk_warn 2>&1 || true
     _dash_docker_stale_warn 2>&1 || true
+    _dash_whitevpn_warn 2>&1 || true
     # Модуль ядра AmneziaWG без исправлений при профиле 3.1 (KMOD_PLAN А3).
     _dash_kmod_warn 2>&1 || true
     # Выданный профиль 2.0 с большим S4: на мобильных сетях скачивание не идёт (S4-FIX, MTU-01).
@@ -6628,24 +6642,25 @@ _ga_quality_json() {
             printf '%s' "$tm" | jq -e . >/dev/null 2>&1 || tm='[]'
         fi
         # Контейнеры в сети пропавшего контейнера, чьи — не записано (WRP-06): связи у них нет, а сами мы их не трогаем.
-        local dangling='[]'
+        local dangling='[]' wv='{"active":false,"reasons":[]}'
         if type docker_netdeps_dangling >/dev/null 2>&1; then
             dangling=$(docker_netdeps_dangling 2>/dev/null | sort -u | jq -R . | jq -sc .) || dangling='[]'
             printf '%s' "$dangling" | jq -e 'type == "array"' >/dev/null 2>&1 || dangling='[]'
         fi
+        wv=$(_ga_whitevpn_status_json)
         jq -nc --argjson d "$docker_ok" --arg f "${fwd:-0}" --argjson n "$net_ok" \
                --argjson disk "$disk" --argjson ports "$ports" --argjson pf "$pf" --argjson tm "$tm" \
-               --argjson dock "$dock" --argjson keys "$keys" --argjson dangling "$dangling" \
+               --argjson dock "$dock" --argjson keys "$keys" --argjson dangling "$dangling" --argjson wv "$wv" \
                '{docker:$d, ip_forward:$f, network:$n, disk_free_mb:$disk, ports:$ports,
                  docker_info: $dock,
                  server_keys: $keys,
                  server_keys_ok: ([$keys[]? | select(.ok == false)] | length == 0),
                  public_ports: ($pf.ports // null),
                  modes: (if $pf == null then null else {lite_site: $pf.lite_site.available, pro: $pf.pro.available} end),
-                 port_warnings: ($pf.warnings // []), timers: $tm, netdeps_dangling: $dangling}'
+                 port_warnings: ($pf.warnings // []), timers: $tm, netdeps_dangling: $dangling, whitevpn: $wv}'
     else
-        printf '{"docker":%s,"ip_forward":"%s","network":%s,"disk_free_mb":%s,"ports":[]}' \
-            "$docker_ok" "${fwd:-0}" "$net_ok" "$disk"
+        printf '{"docker":%s,"ip_forward":"%s","network":%s,"disk_free_mb":%s,"ports":[],"whitevpn":%s}' \
+            "$docker_ok" "${fwd:-0}" "$net_ok" "$disk" "$(_ga_whitevpn_status_json)"
     fi
 }
 
@@ -6742,6 +6757,9 @@ _diagnose_screen() {
     v=$(_dq '(.netdeps_dangling // []) | join(",")')
     if [ -n "$v" ]; then
         log_warning "$(_ui_w "$(tf diag_netdeps_dangling "$v")")"; warn=$((warn + 1))
+    fi
+    if [ "$(_dq '.whitevpn.active // false')" = true ]; then
+        log_warning "$(_ui_w "$(t warn_whitevpn_active)")"; warn=$((warn + 1))
     fi
     v=$(_dq '.disk_free_mb // 0'); [[ "$v" =~ ^[0-9]+$ ]] || v=0
     # Порог — самый большой в продукте (образ Amnezia, GA_AMN_MIN_DISK_MB): ниже
@@ -9831,6 +9849,25 @@ _wipe_everything() {
     if type docker_netdeps_stash >/dev/null 2>&1 && ! docker_netdeps_stash; then
         log_warning "$(_ui_w "$(tf se_wipe_netdeps_stash_failed "$(docker_netdeps_stash_dir)")")"
     fi
+    # Обычный файл sites-enabled/default, который сняла установка по ключу (Q13), — на место из копии рядом с её
+    # отметкой (ниже снос сотрёт каталог продукта, а с ним и копию). Не вышло — копию в «домашний» каталог и назвать
+    # человеку и файл, и копию (не сохранилась — архив сноса, в нём весь каталог продукта).
+    local ndf ndc
+    if type ga_key_nginx_default_restore >/dev/null 2>&1 && ! ndf=$(ga_key_nginx_default_restore); then
+        ndc="$home/goamnezia-nginx-default-${ts}"
+        ( umask 077; cp -- "$GOAMNEZIA_DIR/.key-install.nginx-default" "$ndc" ) 2>/dev/null || ndc="$archive"
+        log_warning "$(_ui_w "$(tf se_wipe_nginx_default_left "$ndf" "$ndc" \
+            "${GOAMNEZIA_DIR#/}/.key-install.nginx-default")")"
+    fi
+    # Следы установки по ключу вне каталога продукта (R14-1, К11.2): свой файл реестра портов /etc/go-ports.d, каталог
+    # реестра — если его создала установка и он пуст, снимки неудачных попыток /var/lib/goamnezia-key. До сноса
+    # каталога продукта: кто создал каталог реестра — в отметке установки. Иначе новая установка по ключу упиралась бы
+    # в E_PRODUCT_PRESENT, а откат — в E_IID_CONFLICT. Не снялось — назвать человеку.
+    local ktl
+    if type ga_key_wipe_traces >/dev/null 2>&1 && ! ktl=$(ga_key_wipe_traces); then
+        ktl=$(printf '%s\n' "$ktl" | paste -sd, - | sed 's/,/, /g')
+        log_warning "$(_ui_w "$(tf se_wipe_key_traces_left "$ktl")")"
+    fi
     # Стенд (GOAMNEZIA_WIPE_HOME): копии и контейнеры пройдены, остальное трогает машину — отрезано.
     if ga_dry; then
         ga_dry_echo "wipe: images, firewall rules, units, site, $GOAMNEZIA_DIR"
@@ -12287,10 +12324,19 @@ _migrate_server_mtu() {
 _migrate_i1_universal() {
     type ga_amn_i1_universal_all >/dev/null 2>&1 || return 0
     ga_dry || command -v docker >/dev/null 2>&1 || return 0
-    local fixed
+    local fixed p def_list="" quic_list=""
     fixed=$(ga_with_config_lock ga_amn_i1_universal_all) || return 0
     [ -n "$fixed" ] || return 0
-    log_dim "$(tf mig_i1_universal "$(printf '%s' "$fixed" | tr '\n' ' ' | sed 's/ *$//')")"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        if [[ "$(ga_config_get ".profiles.$p.params.I1" 2>/dev/null)" == *"<r "* ]]; then
+            quic_list="${quic_list:+$quic_list }$p"
+        else
+            def_list="${def_list:+$def_list }$p"
+        fi
+    done <<<"$fixed"
+    [ -n "$def_list" ] && log_dim "$(tf mig_i1_universal "$def_list")"
+    [ -n "$quic_list" ] && log_dim "$(tf mig_i1_quic "$quic_list")"
     return 0
 }
 
@@ -13470,6 +13516,7 @@ _action_dispatch_locked() {
                 "endpoint_host_gone=@json:${eh_gone}" "server_ip_change=@json:$(_server_ip_change_json)" \
                 "upstream=@json:$(_upstream_summary_json)")
             [ "$brief" = 1 ] || sf+=("endpoint_effective=$(_endpoint_effective "$sip")" "endpoint_auto=$(_endpoint_auto "$sip")")
+            [ "$brief" = 1 ] || sf+=("server_ip6=@json:$(_server_ip6_json)")
             sf+=("users=@json:$(_users_count)" "profiles=@json:$(_profiles_status_json)")
             # Линии на сервере (DUP-LINE-01) — и в brief: только config.json. lines_check — нет 2.0 (старые приложения
             # и Keenetic не подключатся), две одинаковые линии, «Переставить на 2.0»; free_lines — какая линия встанет
@@ -13496,6 +13543,8 @@ _action_dispatch_locked() {
             sf+=("docker_stale=@json:$(_ga_docker_stale_status_json)")
             # Модуль ядра AmneziaWG на хосте (KMOD_PLAN А3) — и в brief: чтение одного файла в /sys, без Docker.
             sf+=("kmod=@json:$(_ga_kmod_status_json)")
+            # Active WhiteVPN allowlist warning — also in brief so Overview/health shows it.
+            sf+=("whitevpn=@json:$(_ga_whitevpn_status_json)")
             ga_emit_json success "$(t act_ok)" "${sf[@]}"
             ;;
 
@@ -13691,6 +13740,13 @@ _action_dispatch_locked() {
         kmod-status|kmod-check|kmod-install|kmod-engine|kmod-remove)
             _require_fn ga_kmod_bridge || return 1
             ga_kmod_bridge "$name" || return $?
+            ;;
+
+        # Установка и откат по ключу goInstaller, выдача и удаление выходов (key-user-add, key-user-del) идут мимо
+        # диспетчера: main() отдаёт их ga_key_main (lib/keyinstall.sh) до общего пути моста. Сюда вызов попадает,
+        # только если модуля нет.
+        key-install|key-rollback|key-user-add|key-user-del)
+            _require_fn ga_key_main || return 1
             ;;
 
         # Починка пропавшего контейнера из копии состояния. Функция жила в
@@ -15179,6 +15235,23 @@ _dash_s4_warn() {
     return 0
 }
 
+# _ga_whitevpn_status_json → поле whitevpn действия status и quality: {"active":bool,"reasons":[...]}.
+_ga_whitevpn_status_json() {
+    local js fallback='{"active":false,"reasons":[]}'
+    type ga_whitevpn_status_json >/dev/null 2>&1 || { printf '%s' "$fallback"; return 0; }
+    js=$(ga_whitevpn_status_json 2>/dev/null) || js="$fallback"
+    _as_json "${js:-$fallback}" "$fallback"
+}
+
+# _dash_whitevpn_warn — non-fatal compatibility warning in the main menu header when WhiteVPN is active.
+_dash_whitevpn_warn() {
+    local js
+    js=$(_ga_whitevpn_status_json)
+    [ "$(jq -r '.active // false' <<<"$js" 2>/dev/null)" = true ] || return 0
+    log_warning "$(_ui_w "$(t warn_whitevpn_active)")"
+    return 0
+}
+
 # _dash_docker_stale_warn — строка в шапке главного меню, пока служба Docker старая (DK-02): словами и с тем, что
 # будет дальше, — не ошибка, а «сделаю сам; можно и сейчас».
 _dash_docker_stale_warn() {
@@ -15231,6 +15304,17 @@ main() {
     for a in "$@"; do
         case "$a" in --action=*) has_action=1; action_name="${a#--action=}"; break ;; esac
     done
+    # Установка по ключу goInstaller (lib/keyinstall.sh): свой договор — задание в stdin, ответ К9.1 одной строкой,
+    # коды выхода К10. Проверки окружения, зависимости и замок — внутри, после разбора задания: отказ не оставляет
+    # на ноде следов (даже журнала), поэтому общий путь моста (preflight, init_dirs, миграция) сюда не идёт.
+    case "$action_name" in
+        key-install|key-rollback|key-user-add|key-user-del)
+            if type ga_key_main >/dev/null 2>&1; then
+                ga_key_main "$@"
+                exit $?
+            fi
+            ;;
+    esac
     if [ "$has_action" = "1" ]; then
         # Мост обязан ответить JSON-ом даже на отказ окружения: вызывающий
         # (бот, панель, MCP) разбирает stdout и без JSON видит только тишину.

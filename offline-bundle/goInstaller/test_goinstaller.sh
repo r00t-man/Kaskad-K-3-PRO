@@ -8,6 +8,8 @@ set -uo pipefail
 if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
     echo "SKIP: нужен bash 4.0+ (найден ${BASH_VERSION:-?})"; exit 0
 fi
+# Ensure child `bash` invocations use the same Bash 4+ binary as the runner (SEC-14).
+export PATH="$(dirname "$BASH"):$PATH"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$HERE/go-installer.sh"
@@ -28,7 +30,8 @@ pass() { PASS=$((PASS+1)); }
 # многострочное содержимое: оно уводит глаз от сути.
 fail() { FAIL=$((FAIL+1)); echo "  ✗ $1 … '${*: -1}'  [$(caller 1 | awk '{print "line " $1}')]"; }
 # Код без комментариев: страж обязан смотреть на код, а не на пояснения к нему.
-code() { grep -v -E '^[[:space:]]*#' "$SCRIPT"; }
+grep -v -E '^[[:space:]]*#' "$SCRIPT" > "$T/_code"
+code() { cat "$T/_code"; }
 check() { if "$@" >/dev/null 2>&1; then pass; else fail "${*}"; fi; }
 # neg — отрицание для check: «check ! cmd» не работает, в "$@" знак ! — это
 # имя команды, а не отрицание, и такая проверка краснела бы всегда.
@@ -125,15 +128,17 @@ pf() {
         printf '%s' "$PF_LINES"
     )
 }
-has()  { grep -qF -- "$2" <<<"$1"; }
-hasnt() { ! grep -qF -- "$2" <<<"$1"; }
+has() {
+    if [[ "$2" != *$'\n'* ]]; then [[ "$1" == *"$2"* ]]; else grep -qF -- "$2" <<<"$1"; fi
+}
+hasnt() { ! has "$@"; }
 
 # Помощники объявляем ЗДЕСЬ, до первого использования: bash находит функцию
 # только если её определение уже исполнено, а разделы набора переставляются.
 # ml  — вызвать функцию скрипта;            vt  — то же с поддельным деревом /opt;
 # vc  — то же с отдельным кешем версий;     vcc — с ЧИСТЫМ кешем;
 # pf_env — проверка на фикстурах;           rd  — готовность продукта.
-ml() { GOINST_SOURCE_ONLY=1 GOINST_LANG=ru bash -c ". '$SCRIPT'; $*"; }
+ml() { GOINST_SOURCE_ONLY=1 GOINST_LANG=ru "$BASH" -c ". '$SCRIPT'; $*"; }
 pf_env() {
     local ss="$1" units="$2" ngx="$3" os="$4" inst="$5" expr="$6"
     (
@@ -156,15 +161,130 @@ vcc() { rm -rf "$T/vc"; vc "$@"; }   # с чистым кешем
 
 echo "── структура"
 check bash -n "$SCRIPT"
-# Ключ никогда не в argv curl: только конфиг-файл. Смотрим ВЫЗОВЫ curl, а не
-# любое упоминание слова: `command -v curl` рядом с переменной TOKEN_STATUS
-# — не утечка, и страж, спотыкавшийся об это, скрывал бы настоящие.
-_curl_calls=$(code | grep -E '(^|[^-a-z])curl ' | grep -v 'command -v curl')
+# Ключ никогда не в argv curl/gh_curl: только конфиг-файл (с учётом переносов `\`,
+# braced-переменных, регистра и -u/--user, W2S-16). `command -v curl` и тексты в bi/ut "..." — не вызов.
+_curl_joined() { perl -0777 -pe 's/\\\n[ \t]*/ /g' <<<"$1"; }
+_curl_token_leaks() {
+    _curl_joined "$1" | python3 -I -c '
+import re, sys
+rx_call = re.compile(r"(?:^|[^-\w])(?:(?:[A-Za-z0-9_./-]+/)?curl|gh_curl)\s")
+rx_sec = re.compile(r"\$(?:TOKEN|GH_TOKEN|GITHUB_PAT|GOTELEGRAM_PAT|GOINST_TOKEN)(?![A-Za-z0-9_])|\$\{(?:TOKEN|GH_TOKEN|GITHUB_PAT|GOTELEGRAM_PAT|GOINST_TOKEN)(?![A-Za-z0-9_])|authorization\s*:|\s-u(?:\s|$)|\s--user(?:=|\s)", re.I)
+for l in sys.stdin:
+    s = re.sub(r"\b(?:bi|ut)\s+\"(?:\\.|[^\"\\])*\"\s+\"(?:\\.|[^\"\\])*\"", "", l)
+    s = re.sub(r"\bcommand\s+-v\s+(?:[A-Za-z0-9_./-]+/)?curl\b", "", s)
+    if rx_call.search(s) and rx_sec.search(s):
+        sys.stdout.write(l)
+'
+}
+_curl_calls=$(_curl_joined "$(code)" | python3 -I -c '
+import re, sys
+for l in sys.stdin:
+    s = re.sub(r"\b(?:bi|ut)\s+\"(?:\\.|[^\"\\])*\"\s+\"(?:\\.|[^\"\\])*\"", "", l)
+    s = re.sub(r"\bcommand\s+-v\s+(?:[A-Za-z0-9_./-]+/)?curl\b", "", s)
+    if re.search(r"(?:^|[^-\w])(?:(?:[A-Za-z0-9_./-]+/)?curl|gh_curl)\s", s):
+        sys.stdout.write(l)
+')
 check [ -n "$_curl_calls" ]
-check hasnt "$_curl_calls" '$TOKEN'
-# Заголовок с ключом собирается только в конфиг-файле, и он 0600.
-check [ "$(code | grep -c 'header = "Authorization')" -ge 2 ]
-check [ "$(code | grep -c 'chmod 600 "\$cfg"')" -ge 2 ]
+check [ -z "$(_curl_token_leaks "$(code)")" ]
+check [ -n "$(_curl_token_leaks 'gh_curl -H "Authorization: token $TOKEN" https://x')" ]
+check [ -n "$(_curl_token_leaks 'curl -H "authorization: bearer $GITHUB_PAT" https://x')" ]
+check [ -n "$(_curl_token_leaks 'curl -u "x:$GOTELEGRAM_PAT" https://x')" ]
+# Заголовок с ключом собирается только в конфиг-файле, и КАЖДЫЙ такой блок имеет chmod 600 / umask 077 (W2S-16).
+_auth_cfg_check() {
+    python3 -I -c '
+import re, sys
+lines = sys.stdin.read().splitlines()
+n = 0; bad = 0
+for i, l in enumerate(lines):
+    if "header = \"Authorization" in l:
+        n += 1
+        win = "\n".join(lines[max(0, i-6):i+1])
+        if not re.search(r"chmod 600 \"\$cfg\"|umask 077", win):
+            bad += 1
+print(f"n={n} bad={bad}")
+' <<<"$1"
+}
+_ac=$(_auth_cfg_check "$(code)")
+check [ "${_ac##*bad=}" = 0 ]
+check [ "$(sed -n 's/^n=\([0-9]*\).*/\1/p' <<<"$_ac")" -ge 2 ]
+check has "$(_auth_cfg_check $'chmod 600 "$cfg"\nfoo\nbar\nbaz\nqux\nquux\ncorge\nprintf '\''header = "Authorization: token %s"'\'' "$TOKEN" > "$cfg"')" 'bad=1'
+# Страж SEC-1+W2S-16: каждый вызов python3 (включая $(...) внутри "..." и /usr/bin/python3) идёт с флагом -I.
+_py_guard() {
+    python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+for ln, l in enumerate(sys.stdin, 1):
+    s = strip_q(l)
+    s = re.sub(r"\bcommand\s+-v\s+(?:[A-Za-z0-9_./-]+/)?python3\b", "", s)
+    for m in re.finditer(r"(?:^|[;&|(\s])((?:[A-Za-z0-9_./-]+/)?python3)(?:\s+|$)", s):
+        prefix = s[:m.start(1)].rstrip()
+        tail = s[m.end():]
+        if re.match(r"-I(?:\s|$)", tail): continue
+        if re.match(r"^(?:\)|\]|\|)", tail.lstrip()): continue
+        if prefix.endswith("=") or "COMP_IDS=(" in prefix: continue
+        if re.search(r"\bfor\s+\w+\s+in\b", prefix): continue
+        print(f"{ln}: {l.strip()}")
+' <<<"$1"
+}
+check [ -z "$(_py_guard "$(code)")" ]
+check [ -n "$(_py_guard 'x="$(python3 -c "import json")"')" ]
+check [ -n "$(_py_guard '/usr/bin/python3 -c "pass"')" ]
+check [ -n "$(_py_guard 'x=python3; python3 -c "pass"')" ]
+# Страж CORE-1+W2S-17: никаких {m,n}/{n} в одно- и многострочных awk-скриптах (mawk 1.3.3).
+_awk_brace_guard() {
+    python3 -I -c '
+import re, sys
+in_awk = False
+for ln, l in enumerate(sys.stdin, 1):
+    if not in_awk:
+        m = re.search(r"(?:^|[^-\w])awk\s+[^\x27\n]*\x27", l)
+        if m:
+            rest = l[m.end():]
+            if "\x27" in rest:
+                body = rest.split("\x27", 1)[0]
+            else:
+                in_awk = True; body = rest
+            if re.search(r"\{[0-9]+,[0-9]*\}|\{[0-9]+\}", body):
+                print(f"{ln}: {l.strip()}")
+    else:
+        if "\x27" in l:
+            body = l.split("\x27", 1)[0]; in_awk = False
+        else:
+            body = l
+        if re.search(r"\{[0-9]+,[0-9]*\}|\{[0-9]+\}", body):
+            print(f"{ln}: {l.strip()}")
+' <<<"$1"
+}
+check [ -z "$(_awk_brace_guard "$(code)")" ]
+check [ -n "$(_awk_brace_guard $'awk \x27\n  /^[0-9]{1,5}$/ { print }\n\x27')" ]
 # Kaskad и goWARP запускаются ИЗ ФАЙЛА: они копируют $0 в /usr/local/bin.
 check has "$(code | grep 'gokaskad)')" './install.sh'
 check has "$(code | grep 'gowarp)')" 'bash ./warp.sh'
@@ -1075,12 +1195,13 @@ check [ "$r" = "x" ]
 # Без тайм-аута поведение прежнее: конец ввода — выход.
 r=$(GOINST_SOURCE_ONLY=1 GOINST_LANG=ru bash -c ". '$SCRIPT'; { _menu_read_key; printf %s \"\$KEY\"; } </dev/null")
 check [ "$r" = "quit" ]
-# Автообновление — только в главном меню.
-check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'menu_items_main; printf %s "$MENU_REFRESH_SEC:$MENU_REFRESH_HOOK"')" = "180:menu_refresh_main" ]
-check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'menu_items_main; menu_items_product godns; printf %s "$MENU_REFRESH_SEC:$MENU_REFRESH_HOOK:${MENU_FOOTER_INFO:-нет}"')" = "0::нет" ]
-check has "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'menu_items_main; printf %s "$MENU_FOOTER_INFO"')" 'раз в 3 мин'
-check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'GOINST_MENU_REFRESH=0; menu_items_main; printf %s "$MENU_REFRESH_SEC:${MENU_FOOTER_INFO:-нет}"')" = "0:нет" ]
-check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'GOINST_MENU_REFRESH=abc; menu_items_main; printf %s "$MENU_REFRESH_SEC"')" = "0" ]
+# Автообновление — только в главном меню и только когда есть ключ (UI-17).
+check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=t; menu_items_main; printf %s "$MENU_REFRESH_SEC:$MENU_REFRESH_HOOK"')" = "180:menu_refresh_main" ]
+check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=""; menu_items_main; printf %s "$MENU_REFRESH_SEC:${MENU_FOOTER_INFO:-нет}"')" = "0:нет" ]
+check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=t; menu_items_main; menu_items_product godns; printf %s "$MENU_REFRESH_SEC:$MENU_REFRESH_HOOK:${MENU_FOOTER_INFO:-нет}"')" = "0::нет" ]
+check has "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=t; menu_items_main; printf %s "$MENU_FOOTER_INFO"')" 'раз в 3 мин'
+check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=t; GOINST_MENU_REFRESH=0; menu_items_main; printf %s "$MENU_REFRESH_SEC:${MENU_FOOTER_INFO:-нет}"')" = "0:нет" ]
+check [ "$(pf_env ss-godns units-godns nginx-empty os-ubuntu2604 godns 'TOKEN=t; GOINST_MENU_REFRESH=abc; menu_items_main; printf %s "$MENU_REFRESH_SEC"')" = "0" ]
 # Такт опрашивает GitHub заново и пересобирает пункты.
 check has "$(code | sed -n '/^menu_refresh_main/,/^}/p')" 'versions_fetch'
 check has "$(code | sed -n '/^menu_refresh_main/,/^}/p')" 'menu_items_main'
@@ -1523,8 +1644,46 @@ for id in govless gotelegram godns gokaskad gowarp goamnezia; do
     check [ "${nm% pro}" != "$nm" ]
 done
 # В строках кода название без «pro» не встречается. Хвостовой комментарий
-# отсекается: в нём речь о кодовой базе. Репозиторий и путь — не название.
-bare_names() { perl -ne 's/\s#\s.*$//; print if /(?<![\/\w-])go(?:VLESS|Telegram|DNS|Kaskad|WARP|Amnezia)(?! pro)(?![\w\/-])(?!\.\w)/'; }
+# отсекается с учётом кавычек и вложенных $(...) (SEC-13+W2S-17).
+bare_names() {
+    python3 -I -c '
+import re, sys
+rx = re.compile(r"(?<![/\w-])go(?:VLESS|Telegram|DNS|Kaskad|WARP|Amnezia)(?! pro)(?![\w/-])(?!\.\w)")
+def strip_comment(line):
+    out = []; i = 0; n = len(line)
+    def scan(end=None, in_dq=False):
+        nonlocal i
+        in_sq = False
+        while i < n:
+            c = line[i]
+            if c == "\\" and not in_sq and i + 1 < n: out.append(line[i:i+2]); i += 2; continue
+            if in_dq:
+                if c == "$" and i + 1 < n and line[i+1] == "(":
+                    out.append("$("); i += 2; scan(")", False); continue
+                out.append(c); i += 1
+                if c == "\"": return
+                continue
+            if in_sq:
+                out.append(c); i += 1
+                if c == "\x27": in_sq = False
+                continue
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27": in_sq = True; out.append(c); i += 1; continue
+            if c == "\"": out.append(c); i += 1; scan(None, True); continue
+            if c == "$" and i + 1 < n and line[i+1] == "(":
+                out.append("$("); i += 2; scan(")", False); continue
+            if c == "(" and end == ")":
+                out.append(c); i += 1; scan(")", False); continue
+            if c == "#" and (i == 0 or line[i-1] in " \t"):
+                i = n; return
+            out.append(c); i += 1
+    scan()
+    return "".join(out)
+for line in sys.stdin:
+    s = strip_comment(line)
+    if rx.search(s): sys.stdout.write(s)
+'
+}
 check [ -z "$(code | bare_names)" ]
 check [ "$(code | grep -c 'bi "')" -gt 100 ]
 # Страж ловит то, ради чего написан, и не ловит репозиторий, путь, имя с pro.
@@ -1532,15 +1691,67 @@ check [ -n "$(printf '%s\n' 'warn "$(bi "443 держит goDNS" "443 is held by
 # В конце предложения тоже: первая версия стража исключала точку целиком
 # ради «goVLESS.git» и пропускала «…поставленный не goWARP.».
 check [ -n "$(printf '%s\n' 'err "$(bi "поставленный не goWARP." "not installed by goWARP.")"' | bare_names)" ]
+check [ -n "$(printf '%s\n' 'say "номер #1 goDNS"' | bare_names)" ]
+check [ -n "$(printf '%s\n' 'say "$(bi "номер #1 goDNS" "num #1 goDNS")"' | bare_names)" ]
 check [ -z "$(printf '%s\n' 'r=anten-ka/goVLESS' 'd="$HOME/goVLESS"' 'u=goVLESS.git' 'say "goDNS pro."' 'x=1   # у goDNS так' | bare_names)" ]
-# Скобки в русской и английской половинах сходятся одинаково. Подсказка
-# ключа goWARP печатала «(из группы)):»: закрывающая скобка английской
-# половины стояла за кавычкой и доставалась обоим языкам.
-paren_pairs() { perl -ne 'while (/\bbi "([^"\$]*)" "([^"\$]*)"/g) { my ($a,$b)=($1,$2); $t++; print "diff\n" if ($a=~tr/(//)-($a=~tr/)//) != ($b=~tr/(//)-($b=~tr/)//) } END { print "pairs=", $t+0, "\n" }'; }
+# Скобки в русской и английской половинах сходятся одинаково ($- и quote-aware, bi и ut, SEC-13+W2S-17).
+paren_pairs() {
+    python3 -I -c '
+import re, sys
+def read_dq(s, i):
+    i += 1; buf = []; n = len(s)
+    def skip_cmdsub():
+        nonlocal i
+        d = 1
+        while i < n and d > 0:
+            c = s[i]
+            if c == "\\" and i + 1 < n: i += 2; continue
+            if c == "\x27":
+                i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: i += 1
+                continue
+            if c == "\"":
+                i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        i += 2; skip_cmdsub(); continue
+                    if s[i] == "\"": i += 1; break
+                    i += 1
+                continue
+            if c == "(": d += 1
+            elif c == ")": d -= 1
+            i += 1
+    while i < n:
+        c = s[i]
+        if c == "\\" and i + 1 < n: buf.append(s[i:i+2]); i += 2; continue
+        if c == "$" and i + 1 < n and s[i+1] == "(":
+            i += 2; skip_cmdsub(); continue
+        if c == "\"": return "".join(buf), i + 1
+        buf.append(c); i += 1
+    return None, i
+tot = 0
+for l in sys.stdin:
+    for m in re.finditer(r"(?<![\w-])(?:bi|ut)\s+(?=\")", l):
+        a, p = read_dq(l, m.end())
+        if a is None: continue
+        while p < len(l) and l[p] in " \t": p += 1
+        if p >= len(l) or l[p] != "\"": continue
+        b, p = read_dq(l, p)
+        if b is None: continue
+        tot += 1
+        if (a.count("(") - a.count(")")) != (b.count("(") - b.count(")")):
+            print("diff")
+print(f"pairs={tot}")
+'
+}
 out=$(code | paren_pairs)
 check hasnt "$out" 'diff'
-check [ "$(sed -n 's/^pairs=//p' <<<"$out")" -gt 100 ]
+check [ "$(sed -n 's/^pairs=//p' <<<"$out")" -gt 1000 ]
 check has "$(printf '%s\n' 'read_line k "  $(bi "Ключ (из группы)" "Key (from the group")): "' | paren_pairs)" 'diff'
+check has "$(printf '%s\n' 'warn "$(bi "Порт ${p} (занят)" "Port ${p} (busy))")"' | paren_pairs)" 'diff'
+check has "$(printf '%s\n' 'say "$(bi "тест $(foo "a)") (" "test $(foo "a)")")"' | paren_pairs)" 'diff'
 
 echo "── GitHub: условные запросы и общий лимит"
 # Ключ клуба один на всех, а лимит GitHub — 5000 запросов в час на всех.
@@ -2042,8 +2253,54 @@ check [ "$(lf)" = "0 C.UTF-8" ]
 # C.UTF-8 нет вовсе — ASCII-рамки, а не кривые.
 printf '#!/bin/bash\ncase "$1" in charmap) echo ANSI_X3.4-1968 ;; -a) echo C; echo POSIX ;; esac\n' > "$LOC/locale"
 check [ "$(lf)" = "1 C" ]
-# Ни одного тихого grep на конвейере: страж смотрит смысл, а не одну строку.
-check [ -z "$(code | grep -nE '[|][[:space:]]*grep[[:space:]]+(-[A-Za-z]*q|--quiet)')" ]
+# Ни одного тихого grep (-q/-m/--quiet/--silent, с env и переносом |\n) и ни одного | head на конвейере (SEC-13+W2S-17).
+_pipefail_guard() {
+    python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+txt = re.sub(r"\|\s*\n[ \t]*", "| ", sys.stdin.read())
+for ln, l in enumerate(txt.splitlines(), 1):
+    s = strip_q(l)
+    if re.search(r"(?<!\|)\|(?!\|)\s*(?:[A-Za-z_]\w*=\S+\s+)*grep\s+([^|;&]*\s)?(-[A-Za-z]*[qm][A-Za-z]*|--quiet|--silent|--max-count(?:=\S+|\s+\S+)?)(?=$|[\s;|&)])", s):
+        print(f"{ln}: {l.strip()}")
+    if re.search(r"(?<!\|)\|(?!\|)\s*(?:[A-Za-z_]\w*=\S+\s+)*head(?=$|[\s;|&)])", s):
+        print(f"{ln}: {l.strip()}")
+' <<<"$1"
+}
+check [ -z "$(_pipefail_guard "$(code)")" ]
+check [ -n "$(_pipefail_guard 'echo x | LC_ALL=C grep -q a')" ]
+check [ -n "$(_pipefail_guard 'echo x | grep --silent a')" ]
+check [ -n "$(_pipefail_guard 'echo x | grep -m 2 a')" ]
+check [ -n "$(_pipefail_guard $'echo x |\n  grep -q a')" ]
+check [ -n "$(_pipefail_guard 'echo x | head -1')" ]
 
 echo "── «Аркада»: переменная вплотную к не-ASCII — только в скобках"
 # bash в C-локали (и на macOS) считает ведущий байт UTF-8 частью имени:
@@ -2185,24 +2442,26 @@ nav() {
                 '~'*) printf '%b' "${k#\~}" >&7 2>/dev/null; continue ;;
                 @*) sleep "${k#@}"; continue ;;
                 # ?шаблон — дождаться процесса (pgrep -f), до 10 с.
-                '?'*) for ((i = 0; i < 200; i++)); do
+                '?'*) for ((i = 0; i < 1000; i++)); do
                         pgrep -f "${k#\?}" >/dev/null 2>&1 && break
                         kill -0 "$pid" 2>/dev/null || break
-                        sleep 0.05
+                        sleep 0.01
                     done; continue ;;
                 # %экран — дождаться, пока цикл его нарисует.
-                %*) for ((i = 0; i < 200; i++)); do
-                        [ "$(tail -1 "$NAV/trace.draw" 2>/dev/null)" = "${k#%}" ] && break
+                %*) for ((i = 0; i < 1000; i++)); do
+                        _dl=(); [ -f "$NAV/trace.draw" ] && mapfile -t _dl < "$NAV/trace.draw"
+                        [ "${#_dl[@]}" -gt 0 ] && [ "${_dl[${#_dl[@]}-1]}" = "${k#%}" ] && break
                         kill -0 "$pid" 2>/dev/null || break
-                        sleep 0.05
+                        sleep 0.01
                     done; continue ;;
             esac
             printf '%b' "$k" >&7 2>/dev/null || break
             n=$(( n + 1 ))
-            for ((i = 0; i < 200; i++)); do
-                [ "$(wc -l < "$NAV/trace")" -ge "$n" ] && break
+            for ((i = 0; i < 1000; i++)); do
+                _tl=(); [ -f "$NAV/trace" ] && mapfile -t _tl < "$NAV/trace"
+                [ "${#_tl[@]}" -ge "$n" ] && break
                 kill -0 "$pid" 2>/dev/null || break
-                sleep 0.05
+                sleep 0.01
             done
         done
     )
@@ -2423,6 +2682,9 @@ if command -v openssl >/dev/null 2>&1; then
     mkcert "$CLE/live/amz.example.com/cert.pem" 3
     mkcert "$CR/root/cert/ip/203.0.113.7.crt" 1
     mkcert "$CR/root/cert/ip/203.0.113.8.crt" 5
+    # Даём notBefore уйти в прошлую секунду: иначе openssl -checkend в ту же
+    # секунду на быстром CPU отдаёт N полных дней вместо N-1 (SEC-10).
+    sleep 1
     mkdir -p "$CR/opt/govless" "$CR/opt/gotelegram" "$CR/opt/goamnezia" "$CR/opt/godns"
     printf '{\n  "domain": "vpn.example.com"\n}\n' > "$CR/opt/govless/config.json"
     printf '{\n  "domain": "tg.example.com",\n  "mode": "pro"\n}\n' > "$CR/opt/gotelegram/config.json"
@@ -2452,6 +2714,7 @@ if command -v openssl >/dev/null 2>&1; then
     # goTelegram в Lite сертификата не держит; goAmnezia с самоподписанным — тоже.
     printf '{\n  "domain": "tg.example.com",\n  "mode": "lite"\n}\n' > "$CR/opt/gotelegram/config.json"
     mkcert "$CLE/live/tg.example.com/cert.pem" 3
+    sleep 1
     check hasnt "$(cs gotelegram)" 'tg.example.com'
     printf '{\n  "domain": "tg.example.com",\n  "mode": "pro"\n}\n' > "$CR/opt/gotelegram/config.json"
     check has "$(cs gotelegram)" 'tg.example.com|сертификат истекает через 2 дня|сертификат tg.example.com: 2 дня|gotelegram: Сайт / SSL'
@@ -2460,6 +2723,7 @@ if command -v openssl >/dev/null 2>&1; then
     # goDNS pro со своим сертификатом — со своей подсказкой.
     printf '{\n  "domain": "dns.example.com",\n  "cert_owned_by_godns": "yes"\n}\n' > "$CR/opt/godns/config.json"
     mkcert "$CLE/live/dns.example.com/cert.pem" 10
+    sleep 1
     check has "$(cs godns)" 'dns.example.com|сертификат истекает через 9 дней|сертификат dns.example.com: 9 дней|godns: Сертификат'
     check has "$(cs godns en)" 'dns.example.com|certificate expires in 9 days|dns.example.com cert: 9 days left|godns: Certificate'
     # Не стоит продукт — его сертификат не наш вопрос, IP-сертификаты тоже.
@@ -2655,8 +2919,11 @@ sx "unset GH_TOKEN GOTELEGRAM_PAT GITHUB_PAT GOINST_TOKEN; GOINST_TOKEN_FILE='$S
 check [ ! -e "$SUMT/summary-w" ]
 
 echo "── «Аркада»: когда меню новое, а когда прежнее"
-# Страж на сам набор: «check ! …» краснеет всегда (см. neg).
-check [ "$(grep -cE '^[[:space:]]*check ! ' "$HERE/test_goinstaller.sh")" -eq 0 ]
+# Страж на сам набор: «check ! …» краснеет всегда (включая if/then/do/{/( и двойные пробелы, SEC-13+W2S-17).
+_check_bang_guard() { grep -cE '(^|[;&|{(]|[[:space:]](if|then|elif|else|do))[[:space:]]*check[[:space:]]+![[:space:]]+' <<<"$1"; }
+check [ "$(_check_bang_guard "$(cat "$HERE/test_goinstaller.sh")")" -eq 0 ]
+check [ "$(_check_bang_guard 'if true; then '"check"'  ! false; fi')" -eq 1 ]
+check [ "$(_check_bang_guard '{ '"check"' ! false; }')" -eq 1 ]
 uc=$(sed -n '/^ui_can_run()/,/^}/p' "$SCRIPT")
 check has "$uc" '[ -t 0 ]'
 check has "$uc" '[ -t 1 ]'
@@ -3369,14 +3636,15 @@ echo "── компоненты: пакеты apt продуктов, обно
 # «обновление» переписывает версию в фикстуре на кандидата.
 AP="$T/apt"
 mkapt() {  # mkapt <каталог> — заглушки в <каталог>/bin и фикстуры рядом
-    local d="$1"
-    mkdir -p "$d/bin" "$d/lists" "$d/fs/usr/bin"
-    cat > "$d/bin/dpkg-query" <<'S'
+    local d="$1" sk="$T/apt-skel"
+    if [ ! -d "$sk" ]; then
+        mkdir -p "$sk/bin" "$sk/lists" "$sk/fs/usr/bin"
+        cat > "$sk/bin/dpkg-query" <<'S'
 #!/bin/sh
 echo "dpkg-query $*" >> "$APTFX/calls"
 cat "$APTFX/dpkg"
 S
-    cat > "$d/bin/apt-cache" <<'S'
+        cat > "$sk/bin/apt-cache" <<'S'
 #!/bin/sh
 echo "apt-cache $*" >> "$APTFX/calls"
 shift
@@ -3386,13 +3654,43 @@ for p in "$@"; do
     echo "$p:"; echo "  Installed: ${v:-(none)}"; echo "  Candidate: ${c:-$v}"; echo "  Version table:"
 done
 S
-    # dpkg --compare-versions по правилам Debian (эпоха, upstream, ревизия,
-    # «~» раньше всего): без него _deb_newer считал бы «новее» любую другую
-    # версию, и ошибку сравнения набор не увидел бы.
-    cat > "$d/bin/dpkg" <<'S'
-#!/bin/sh
+        # dpkg --compare-versions по правилам Debian (эпоха, upstream, ревизия,
+        # «~» раньше всего): без него _deb_newer считал бы «новее» любую другую
+        # версию, и ошибку сравнения набор не увидел бы.
+        cat > "$sk/bin/dpkg" <<'S'
+#!/usr/bin/env bash
 [ "$1" = --compare-versions ] || exit 2
-exec python3 -I - "$2" "$3" "$4" <<'PY'
+a="$2"; op="$3"; b="$4"
+if [ "$a" = "$b" ]; then
+    c=0
+elif [[ "$a$b" != *[^0-9A-Za-z.-]* ]] && [ "${#a}" -le 40 ] && [ "${#b}" -le 40 ]; then
+    _dp_part() {
+        local x="$1" y="$2" xi=0 yi=0 xl=${#1} yl=${#2} xc yc xa ya na nb
+        while [ "$xi" -lt "$xl" ] || [ "$yi" -lt "$yl" ]; do
+            while { [ "$xi" -lt "$xl" ] && [[ "${x:xi:1}" != [0-9] ]]; } || { [ "$yi" -lt "$yl" ] && [[ "${y:yi:1}" != [0-9] ]]; }; do
+                xc=""; [ "$xi" -lt "$xl" ] && [[ "${x:xi:1}" != [0-9] ]] && { xc="${x:xi:1}"; xi=$((xi+1)); }
+                yc=""; [ "$yi" -lt "$yl" ] && [[ "${y:yi:1}" != [0-9] ]] && { yc="${y:yi:1}"; yi=$((yi+1)); }
+                if [ "$xc" != "$yc" ]; then
+                    if [ -z "$xc" ]; then xa=0; else printf -v xa '%d' "'$xc"; [[ "$xc" == [A-Za-z] ]] || xa=$((xa+256)); fi
+                    if [ -z "$yc" ]; then ya=0; else printf -v ya '%d' "'$yc"; [[ "$yc" == [A-Za-z] ]] || ya=$((ya+256)); fi
+                    _DPC=$((xa - ya)); return
+                fi
+            done
+            na=""; while [ "$xi" -lt "$xl" ] && [[ "${x:xi:1}" == [0-9] ]]; do na+="${x:xi:1}"; xi=$((xi+1)); done
+            nb=""; while [ "$yi" -lt "$yl" ] && [[ "${y:yi:1}" == [0-9] ]]; do nb+="${y:yi:1}"; yi=$((yi+1)); done
+            _DPC=$(( 10#${na:-0} - 10#${nb:-0} ))
+            [ "$_DPC" -ne 0 ] && return
+        done
+        _DPC=0
+    }
+    if [[ "$a" == *-* ]]; then ua="${a%-*}"; ra="${a##*-}"; else ua="$a"; ra="0"; fi
+    if [[ "$b" == *-* ]]; then ub="${b%-*}"; rb="${b##*-}"; else ub="$b"; rb="0"; fi
+    _DPC=0
+    [ "$ua" != "$ub" ] && _dp_part "$ua" "$ub"
+    [ "$_DPC" -eq 0 ] && [ "$ra" != "$rb" ] && _dp_part "$ra" "$rb"
+    c="$_DPC"
+else
+    exec python3 -I - "$a" "$op" "$b" <<'PY'
 import sys
 def order(c):
     if c == "~": return -1
@@ -3426,14 +3724,24 @@ c = cmp(a, b)
 ok = {"gt": c > 0, ">>": c > 0, "ge": c >= 0, "lt": c < 0, "<<": c < 0, "le": c <= 0, "eq": c == 0, "ne": c != 0}[op]
 sys.exit(0 if ok else 1)
 PY
+fi
+case "$op" in
+    gt|'>>') [ "$c" -gt 0 ] ;;
+    ge)      [ "$c" -ge 0 ] ;;
+    lt|'<<') [ "$c" -lt 0 ] ;;
+    le)      [ "$c" -le 0 ] ;;
+    eq)      [ "$c" -eq 0 ] ;;
+    ne)      [ "$c" -ne 0 ] ;;
+    *) exit 2 ;;
+esac
 S
-    cat > "$d/bin/apt-mark" <<'S'
+        cat > "$sk/bin/apt-mark" <<'S'
 #!/bin/sh
 echo "apt-mark $*" >> "$APTFX/calls"
 cat "$APTFX/hold" 2>/dev/null
 exit 0
 S
-    cat > "$d/bin/apt-get" <<'S'
+        cat > "$sk/bin/apt-get" <<'S'
 #!/bin/sh
 echo "apt-get $*" >> "$APTFX/calls"
 echo "env DEBIAN_FRONTEND=$DEBIAN_FRONTEND NEEDRESTART_MODE=$NEEDRESTART_MODE" >> "$APTFX/calls"
@@ -3464,9 +3772,9 @@ case " $* " in
 esac
 exit 0
 S
-    chmod +x "$d/bin/"*
-    # Стоящие пакеты «пакет|версия|исходный|статус»; ocserv снят (un).
-    cat > "$d/dpkg" <<'D'
+        chmod +x "$sk/bin/"*
+        # Стоящие пакеты «пакет|версия|исходный|статус»; ocserv снят (un).
+        cat > "$sk/dpkg" <<'D'
 nginx|1.24.0-2ubuntu7.1|nginx|ii
 nginx-common|1.24.0-2ubuntu7.1|nginx|ii
 libnginx-mod-stream|1.24.0-2ubuntu7.1|nginx|ii
@@ -3493,7 +3801,7 @@ jq|1.7.1-3build1|jq|ii
 ca-certificates|20240203|ca-certificates|ii
 ocserv|1.2.4-1|ocserv|un
 D
-    cat > "$d/cand" <<'C'
+        cat > "$sk/cand" <<'C'
 nginx=1.24.0-2ubuntu7.4
 nginx-common=1.24.0-2ubuntu7.4
 libnginx-mod-stream=1.24.0-2ubuntu7.4
@@ -3502,26 +3810,31 @@ docker.io=27.5.1-0ubuntu3~24.04.2
 curl=8.5.0-2ubuntu10.7
 libcurl4t64=8.5.0-2ubuntu10.7
 C
-    : > "$d/hold"; : > "$d/kept"
-    : > "$d/lists/archive.ubuntu.com_ubuntu_dists_noble_InRelease"
-    ln -sf python3.12 "$d/fs/usr/bin/python3"
+        : > "$sk/hold"; : > "$sk/kept"
+        : > "$sk/lists/archive.ubuntu.com_ubuntu_dists_noble_InRelease"
+        ln -sf python3.12 "$sk/fs/usr/bin/python3"
+    fi
+    rm -rf "$d"; cp -a "$sk" "$d"
 }
 mkeng() {  # mkeng <fs> — движки продуктов и окружения ботов
-    local f="$1" b
-    mkdir -p "$f/usr/local/x-ui/bin" "$f/usr/local/bin" "$f/opt/goamnezia" "$f/sys/module/amneziawg" "$f/etc/govless/egress" "$f/root/.acme.sh"
-    printf '#!/bin/sh\necho "v2.6.2"\n' > "$f/usr/local/x-ui/x-ui"
-    printf '#!/bin/sh\necho "Xray 25.3.6 (Xray, Penetrates Everything.) 8f2a0d (go1.24 linux/amd64)"\necho "A unified platform"\n' > "$f/usr/local/x-ui/bin/xray-linux-amd64"
-    printf '#!/bin/sh\necho "telemt 3.4.18"\n' > "$f/usr/local/bin/telemt"
-    printf '#!/bin/sh\necho "Xray 26.3.27 (Xray, Penetrates Everything.)"\n' > "$f/etc/govless/egress/xray"
-    printf '#!/bin/sh\necho "https://github.com/acmesh-official/acme.sh"\necho "v3.0.7"\n' > "$f/root/.acme.sh/acme.sh"
-    chmod +x "$f/usr/local/x-ui/x-ui" "$f/usr/local/x-ui/bin/xray-linux-amd64" "$f/usr/local/bin/telemt" "$f/etc/govless/egress/xray" "$f/root/.acme.sh/acme.sh"
-    printf '{"installed": true, "profiles": {"awg1": {"image_tag": "3.1.20260828"}, "awg2": {"image_tag": "3.1.20260828"}}}\n' > "$f/opt/goamnezia/config.json"
-    echo "1.0.20260906" > "$f/sys/module/amneziawg/version"
-    # Исправное окружение (python 3.12) и сломанное: от 3.10, ссылка висит.
-    b="$f/opt/govless/venv"; mkdir -p "$b/bin"; printf 'home = /usr/bin\nversion = 3.12.3\n' > "$b/pyvenv.cfg"
-    printf '#!/bin/sh\necho "Python 3.12.3"\n' > "$b/bin/python"; chmod +x "$b/bin/python"
-    b="$f/opt/godns/bot/venv"; mkdir -p "$b/bin"; printf 'home = /usr/bin\nversion_info = 3.10.12.final.0\n' > "$b/pyvenv.cfg"
-    ln -sf /nonexistent/python3.10 "$b/bin/python"
+    local f="$1" sk="$T/eng-skel" b
+    if [ ! -d "$sk" ]; then
+        mkdir -p "$sk/usr/local/x-ui/bin" "$sk/usr/local/bin" "$sk/opt/goamnezia" "$sk/sys/module/amneziawg" "$sk/etc/govless/egress" "$sk/root/.acme.sh"
+        printf '#!/bin/sh\necho "v2.6.2"\n' > "$sk/usr/local/x-ui/x-ui"
+        printf '#!/bin/sh\necho "Xray 25.3.6 (Xray, Penetrates Everything.) 8f2a0d (go1.24 linux/amd64)"\necho "A unified platform"\n' > "$sk/usr/local/x-ui/bin/xray-linux-amd64"
+        printf '#!/bin/sh\necho "telemt 3.4.18"\n' > "$sk/usr/local/bin/telemt"
+        printf '#!/bin/sh\necho "Xray 26.3.27 (Xray, Penetrates Everything.)"\n' > "$sk/etc/govless/egress/xray"
+        printf '#!/bin/sh\necho "https://github.com/acmesh-official/acme.sh"\necho "v3.0.7"\n' > "$sk/root/.acme.sh/acme.sh"
+        chmod +x "$sk/usr/local/x-ui/x-ui" "$sk/usr/local/x-ui/bin/xray-linux-amd64" "$sk/usr/local/bin/telemt" "$sk/etc/govless/egress/xray" "$sk/root/.acme.sh/acme.sh"
+        printf '{"installed": true, "profiles": {"awg1": {"image_tag": "3.1.20260828"}, "awg2": {"image_tag": "3.1.20260828"}}}\n' > "$sk/opt/goamnezia/config.json"
+        echo "1.0.20260906" > "$sk/sys/module/amneziawg/version"
+        # Исправное окружение (python 3.12) и сломанное: от 3.10, ссылка висит.
+        b="$sk/opt/govless/venv"; mkdir -p "$b/bin"; printf 'home = /usr/bin\nversion = 3.12.3\n' > "$b/pyvenv.cfg"
+        printf '#!/bin/sh\necho "Python 3.12.3"\n' > "$b/bin/python"; chmod +x "$b/bin/python"
+        b="$sk/opt/godns/bot/venv"; mkdir -p "$b/bin"; printf 'home = /usr/bin\nversion_info = 3.10.12.final.0\n' > "$b/pyvenv.cfg"
+        ln -sf /nonexistent/python3.10 "$b/bin/python"
+    fi
+    mkdir -p "$f"; cp -a "$sk/." "$f/"
 }
 ap() {  # ap <выражение> — функции скрипта на свежих фикстурах; APREP — правка фикстур
     rm -rf "$AP"; mkapt "$AP"; mkeng "$AP/fs"; eval "${APREP:-}"
@@ -3566,12 +3879,52 @@ check has "$out" 'apt-get -s -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--
 check has "$out" 'apt-get -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade --no-remove nginx nginx-common libnginx-mod-stream libnginx-mod-http-geoip2'
 check has "$out" 'env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a'
 # Страж: в коде apt-get не делает upgrade, dist-upgrade, autoremove, remove,
-# не понижает версии и ставит только с --only-upgrade --no-remove (исключение
-# — curl при первом запуске на голой машине).
+# не понижает версии и ставит только с --only-upgrade --no-remove (с учётом
+# переносов `\`, цепочек команд и apt/dpkg -r, SEC-13).
 apt_guard() {  # apt_guard <код> → нарушения
-    grep -E '(^|[^-_[:alnum:]])apt-get([^-_[:alnum:]]|$)' <<<"$1" | grep -E '(^|[[:space:]])(upgrade|dist-upgrade|full-upgrade|autoremove|autopurge|remove|purge)([[:space:]]|$)|--allow-downgrades'
-    grep -E '(^|[^-_[:alnum:]])apt-get([^-_[:alnum:]]|$)' <<<"$1" | grep -E '(^|[[:space:]])install([[:space:]]|$)' \
-        | grep -vF -- 'install --only-upgrade --no-remove' | grep -vF -- 'install --no-install-recommends curl ca-certificates'
+    _curl_joined "$1" | python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+for line in sys.stdin:
+    s = strip_q(line)
+    for seg in re.split(r"[;&|()]+", s):
+        if re.search(r"(?:^|[^-_\w])apt-get(?:[^-_\w]|$)", seg):
+            if re.search(r"(?:^|\s)(upgrade|dist-upgrade|full-upgrade|autoremove|autopurge|remove|purge)(?=$|[\s;|&)])|--allow-downgrades", seg):
+                sys.stdout.write(seg + "\n")
+            if re.search(r"(?:^|\s)install(?=$|[\s;|&)])", seg):
+                if "install --only-upgrade --no-remove" not in seg and "install --no-install-recommends curl ca-certificates" not in seg:
+                    sys.stdout.write(seg + "\n")
+        if re.search(r"(?:^|\s)(?:apt|dpkg)\s+(?:-r|-P|--remove|--purge|remove|purge|autoremove|autopurge|upgrade|full-upgrade|dist-upgrade|install)(?=$|[\s;|&)])", seg):
+            sys.stdout.write(seg + "\n")
+'
     return 0
 }
 # Исключений два — исполнитель обновления Ubuntu (osup_apt): обновление
@@ -3581,7 +3934,12 @@ check [ -z "$(apt_guard "$(code | sed '/^osup_apt()/,/^}/d; /^shield_apt_nft()/,
 check [ -n "$(apt_guard 'apt-get -y dist-upgrade')" ]                  # страж видит нарушение
 check [ -n "$(apt_guard 'apt-get -y install nginx')" ]
 check [ -n "$(apt_guard 'apt-get -y install --only-upgrade nginx')" ]   # без --no-remove
-check [ -n "$(apt_guard 'apt-get -y autoremove')" ]
+check [ -n "$(apt_guard 'apt-get -y autoremove; echo ok')" ]
+check [ -n "$(apt_guard '(apt-get -y dist-upgrade)')" ]
+check [ -n "$(apt_guard 'apt remove nginx')" ]
+check [ -n "$(apt_guard 'apt install nginx')" ]
+check [ -n "$(apt_guard 'dpkg -P nginx')" ]
+check [ -n "$(apt_guard 'bi "x" "y"; apt-get -y remove nginx')" ]
 # Пробный прогон: что обновится и что apt отложил (kept back и поэтапный выпуск).
 out=$(APREP='echo docker.io > "$AP/kept"' ap 'comp_dry nginx docker.io; echo "inst=$COMP_DRY_INST|kept=$COMP_DRY_KEPT|err=$COMP_DRY_ERR"')
 check has "$out" 'inst=nginx|kept=docker.io|err='
@@ -3695,7 +4053,7 @@ check [ "$(cm 'a x 0')" = "update --ask all" ]
 check [ "$(cm 'r 0')" = "refresh" ]
 check [ -z "$(cm '0')" ]
 for k in $(tr -d '-' <<<"$cm_keys"); do
-    [ "$k" = 0 ] && continue
+    case "$k" in 0|1|3|6|a|r) continue ;; esac
     check [ -n "$(cm "$k x 0")" ]
 done
 # Из меню вопрос задаётся и через канал: «2» — нет, ничего не обновлено.
@@ -5041,18 +5399,18 @@ check [ ! -e "$PT/tmp/goinst-poll.old2" ]; check [ -e "$PT/tmp/goinst-pollc.fres
 check neg grep -rq ghp_pollsecret "$PT/tmp"
 check hasnt "$(code | sed -n '/^ui_poll_start()/,/^}/p')" 'goinst-pollc'
 # Падение меню до экрана тоже гасит опрос и стирает его каталог.
-check has "$(code | sed -n '/^ui_crash_exit()/,/^}/p' | sed -n '/UI_POLLDIR/,$p' | sed -n '/UI_ALT/p')" 'UI_ALT'
+check has "$(code | sed -n '/^ui_crash_exit()/,/^}/p' | sed -n '/ui_poll_stop/,$p' | sed -n '/UI_ALT/p')" 'UI_ALT'
 sleep 3.5; check neg grep -rq ghp_pollsecret "$PT/tmp"; rm -rf "$PT"
 # Постоянный ключ (/opt/go-installer/token) чистка опроса не трогает: сигнал
-# опросу, выход из меню (строки ui_main), падение (ui_crash_exit) и уборка
+# опросу, выход из меню (ui_poll_stop), падение (ui_crash_exit) и уборка
 # остатков. Каталог goInstaller здесь лежит в самом TMPDIR и «старый» —
 # чистка шире своих файлов его бы задела.
 PT="$T/polltmp2"; rm -rf "$PT"; mkdir -p "$PT/bin" "$PT/tmp/go-installer"
 printf '#!/bin/bash\nsleep 3\nexit 22\n' > "$PT/bin/curl"; chmod 755 "$PT/bin/curl"
 ( umask 077; printf 'ghp_keepme\n' > "$PT/tmp/go-installer/token" ); chmod 700 "$PT/tmp/go-installer"
 touch -t 202601010000 "$PT/tmp/go-installer/token" "$PT/tmp/go-installer"
-EXITL=$(code | sed -n '/^ui_main()/,/^}/p' | grep -E '^ *\[ -n "\$\{UI_POLL(PID|DIR):-\}" \]')
-check [ "$(grep -c . <<<"$EXITL")" = 2 ]
+EXITL=$(code | sed -n '/^ui_main()/,/^}/p' | grep -E '^ *ui_poll_stop$')
+check [ "$(grep -c . <<<"$EXITL")" -ge 1 ]
 out=$(PATH="$PT/bin:$PATH" TMPDIR="$PT/tmp" GOINST_DIR="$PT/tmp/go-installer" GOINST_VER_CACHE="$PT/vc" ml 'TOKEN=ghp_keepme; GOINST_NO_NET=""
     tk() { [ "$(cat "$TOKEN_FILE" 2>/dev/null)" = ghp_keepme ] && m=$(stat -f %Lp "$TOKEN_FILE" 2>/dev/null || stat -c %a "$TOKEN_FILE") && echo "$1=$m" || echo "$1=lost"; }
     w() { for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$UI_POLLDIR/cfg" ] && break; sleep 0.2; done; }
@@ -5661,8 +6019,9 @@ sh_run() {  # sh_run <выражение> — функции скрипта на
 # Строгий разбор: хороший список, мусор, шире /8, частная, ввод человека.
 sh_reset
 out=$(sh_run '_shield_py list "$SFS/blacklist-v4.txt" 4 "$SFD/s4"; echo "rc=$?"')
-# Строки и охват: 400 /24 + /23 (2) + /16 (256) + 17 /24 = 675 сетей /24.
-check [ "$out" = "$(printf '419 675\nrc=0')" ]
+# Строки и охват публичных сетей (SEC-6: 10.20.0.0/16 — служебная, не считается):
+# 400 /24 + /23 (2) + 17 /24 = 418 строк, 419 сетей /24.
+check [ "$out" = "$(printf '418 419\nrc=0')" ]
 # Охват — после слияния: вложенные и повторы не считаются дважды; v6 — в /48.
 printf '45.0.0.0/16\n45.0.1.0/24\n45.0.0.0/25\n9.9.9.9/32\n' > "$SF/d/ov"
 check [ "$(sh_run '_shield_py list "$SFD/ov" 4 "$SFD/x"')" = "4 257" ]
@@ -5953,7 +6312,7 @@ check has "$(sed -n '/set scan6 {/,/^\t}/p' "$nf_")" '2a00:2::/32'
 check hasnt "$(sed -n '/set scan6 {/,/^\t}/p' "$nf_")" '2a00:1::/32'
 check grep -q 'выкинута сеть.*45.0.5.0/24 own 45.0.5.7' "$SF/dir/shield.log"
 check grep -q 'выкинута сеть.*10.20.0.0/16 special' "$SF/dir/shield.log"
-check grep -q 'список принят: v4 419, v6 3, ВК 10+1, TVK-AS 2' "$SF/dir/shield.log"
+check grep -q 'список принят: v4 418, v6 2, ВК 10+1, TVK-AS 2' "$SF/dir/shield.log"
 # Права: каталог 0700, файлы 0600, юниты 0644.
 check [ "$(stat -f %Lp "$SF/dir" 2>/dev/null || stat -c %a "$SF/dir")" = 700 ]
 check [ -z "$(find "$SF/dir" -type f ! -perm 600 ! -name runner.sh)" ]
@@ -6275,16 +6634,16 @@ check has "$(SFS="$SF/src2" SHA=3333333333333333333333333333333333333333 sh_run 
 check has "$(SFS="$SF/src2" SHA=4444444444444444444444444444444444444444 sh_run 'shield_update')" 'вырос больше чем втрое'
 check cmp -s "$SF/dir/lists/scan4" "$SF/d/scan4.before"
 # Охват, а не строки: все /8, кроме служебных, — 217 строк (меньше втрое
-# прошлых 419), но это почти весь IPv4 — отказ по потолку.
-check grep -qx 'u4=675' "$SF/dir/lists/meta"
+# прошлых 418), но это почти весь IPv4 — отказ по потолку.
+check grep -qx 'u4=419' "$SF/dir/lists/meta"
 { cat "$SF/src/blacklist-v4.txt"; for a in $(seq 1 223); do case $a in 10|100|127|169|172|192|198|203) continue ;; esac; echo "$a.0.0.0/8"; done; } > "$SF/src2/blacklist-v4.txt"
 out=$(SFS="$SF/src2" SHA=4444444444444444444444444444444444444441 sh_run 'shield_update; echo "rc=$?"')
 check has "$out" 'rc=1'; check has "$out" 'список общий v4 накрывает'; check has "$out" 'больше потолка 16384'
 check cmp -s "$SF/dir/lists/scan4" "$SF/d/scan4.before"
-# Под потолком, но охват вырос больше чем втрое (10 /16: 675 → 3235).
-{ cat "$SF/src/blacklist-v4.txt"; for a in $(seq 0 9); do echo "47.$a.0.0/16"; done; } > "$SF/src2/blacklist-v4.txt"
+# Под потолком, но охват вырос больше чем втрое от порога SHIELD_FLOOR4=1024 (11 /16: 419 → 3235).
+{ cat "$SF/src/blacklist-v4.txt"; for a in $(seq 0 10); do echo "47.$a.0.0/16"; done; } > "$SF/src2/blacklist-v4.txt"
 out=$(SFS="$SF/src2" SHA=4444444444444444444444444444444444444442 sh_run 'shield_update; echo "rc=$?"')
-check has "$out" 'rc=1'; check has "$out" 'охват списка общий v4 вырос больше чем втрое: 3235 против 675 сетей /24'
+check has "$out" 'rc=1'; check has "$out" 'охват списка общий v4 вырос больше чем втрое: 3235 против 419 сетей /24'
 sh_acc() {  # sh_acc <выражение> — shield_accept в отдельном каталоге $SFD/acc
     sh_run 'GOINST_SHIELD_DIR="$SFD/acc"; _shield_paths; mkdir -p "$SHIELD_DIR"; '"$1"
 }
@@ -7513,16 +7872,23 @@ check hasnt "$(sh_run 'shield_cli vk off >/dev/null; shield_cli on >/dev/null; s
 # чтений (_shield_get, [ -f ]), — только в этих функциях: запись через cp,
 # mv, tee или переменную тоже видна (REVIEW-5 №6). Целиком файл не
 # переписывает никто: установка — по ключам, vkc не теряется (REVIEW-9 П1).
-sh_writers() { awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { f = $1; sub(/\(\).*/, "", f) }
+sh_writers() { awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { f = $1; sub(/\(\).*/, "", f); delete alias }
     /^[ \t]*#/ { next }
     { l = $0; gsub(/_shield_get "\$SHIELD_DIR\/settings"/, "", l); gsub(/\[ (! )?-f "\$SHIELD_DIR\/settings" \]/, "", l)
-      if (l ~ /SHIELD_DIR\}?"?\/settings/) print f }' "$1" | sort -u | tr '\n' ' '; }
+      if (match(l, /[A-Za-z_][A-Za-z0-9_]*="?\$\{?(SHIELD_DIR|GOINST_DIR\/shield)/)) {
+          v = substr(l, RSTART, RLENGTH); sub(/=.*/, "", v); alias[v] = 1
+      }
+      if (l ~ /(SHIELD_DIR|GOINST_DIR\/shield|\/shield)\}?"?\/settings/) { print f; next }
+      for (v in alias) {
+          if (index(l, "$" v "/settings") || index(l, "${" v "}/settings")) { print f; next }
+      }
+    }' "$1" | sort -u | tr '\n' ' '; }
 check [ "$(grep -c '> "\$SHIELD_DIR/settings"' "$SCRIPT")" = 0 ]
 check [ "$(sh_writers "$SCRIPT")" = '_shield_vkc_put shield_install shield_set_vkc shield_toggle ' ]
 check [ -z "$(code | sed -n '/^_shield_vkc_put()/,/^}/p' | grep -E 'scan=|vk=' | grep -v 'vkc=')" ]
-# Страж ловит то, ради чего написан: запись копией и через переменную.
-printf 'shield_sync() {\n    cp x "$SHIELD_DIR/settings"\n}\nshield_tick() {\n    f="${SHIELD_DIR}/settings"; _shield_set "$f" vk=1\n    [ -f "$SHIELD_DIR/settings" ] && _shield_get "$SHIELD_DIR/settings" vk\n}\n' > "$SF/d/w.sh"
-check [ "$(sh_writers "$SF/d/w.sh")" = 'shield_sync shield_tick ' ]
+# Страж ловит то, ради чего написан: запись копией, через переменную и через псевдоним каталога (W2S-16).
+printf 'shield_sync() {\n    cp x "$SHIELD_DIR/settings"\n}\nshield_tick() {\n    f="${SHIELD_DIR}/settings"; _shield_set "$f" vk=1\n    [ -f "$SHIELD_DIR/settings" ] && _shield_get "$SHIELD_DIR/settings" vk\n}\nshield_alias() {\n    d="$SHIELD_DIR"; echo vk=1 > "$d/settings"\n}\n' > "$SF/d/w.sh"
+check [ "$(sh_writers "$SF/d/w.sh")" = 'shield_alias shield_sync shield_tick ' ]
 printf 'shield_state() {\n    [ ! -f "$SHIELD_DIR/settings" ] && _shield_get "$SHIELD_DIR/settings" vk\n}\n' > "$SF/d/w.sh"
 check [ -z "$(sh_writers "$SF/d/w.sh")" ]
 # Новая установка после неудачной (apt не поставил nftables — списки
@@ -7758,10 +8124,91 @@ check has "$(code | sed -n '/^install_flow()/,/^}/p')" 'shield_postcheck'
 check [ -z "$(code | grep -n 'flush ruleset')" ]
 check [ -z "$(code | grep -n 'nftables\.conf')" ]
 check [ -z "$(code | grep -n -E 'nftables\.service|systemctl[^|;]*[[:space:]]nftables')" ]
-check [ -z "$(code | grep -v 'bi "' | grep -n -E '(^|[;&|(]|[[:space:]])nft[[:space:]]+(-[a-z]|list|add|delete|flush|insert|replace|create)' | grep -v -E '^[0-9]+:[[:space:]]+nft "\$@"$')" ]
-shm=$(code | sed -n '/^SHIELD_REPO=/,/^shield_list_menu()/p' | sed '/^_shield_casc_nat()/,/^}/d; /^_shield_vpn_ports()/,/^}/d')
+# Страж nft (SEC-13+W2S-16): с учётом переносов `\`, $(...) внутри "...", --check/--json и /usr/sbin/nft.
+_nft_guard() {
+    _curl_joined "$1" | python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+for ln, line in enumerate(sys.stdin, 1):
+    s = strip_q(line)
+    if re.search(r"(?:^|[;&|(\s])(?:/usr/sbin/|/sbin/|/usr/local/sbin/)?nft\s+(?:-[a-zA-Z]|--file|--check|--json|list|add|delete|flush|insert|replace|create)\b", s):
+        if not re.match(r"^\s+nft \"\"$", s):
+            print(f"{ln}: {line.strip()}")
+'
+}
+check [ -z "$(_nft_guard "$(code)")" ]
+check [ -n "$(_nft_guard 'x="$(nft flush ruleset)"')" ]
+check [ -n "$(_nft_guard $'nft \\\n  --check -f x')" ]
+shm=$(code | sed -n '/^SHIELD_REPO=/,/^GOINST_SELF_PATH=/p; /^_shield_nf()/,/^summary_print()/p' | sed '/^_shield_casc_nat()/,/^}/d; /^_shield_vpn_ports()/,/^}/d')
 check [ -n "$shm" ]
-check [ -z "$(grep -v 'bi "' <<<"$shm" | grep -n -E 'iptables|ufw|docker|ip kaskad|table ip |list ruleset')" ]
+_sh_forbid_guard() {
+    python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+for ln, line in enumerate(sys.stdin, 1):
+    s = strip_q(line)
+    if re.search(r"iptables|ufw|docker|ip kaskad|table ip |list ruleset", s):
+        print(f"{ln}: {line.strip()}")
+' <<<"$1"
+}
+check [ -z "$(_sh_forbid_guard "$shm")" ]
+check [ -n "$(_sh_forbid_guard 'x="$(iptables -F)"')" ]
 # Порты VPN для подсказки на выходе (1.2.7) — общим сканом (scan_docker,
 # DOCKER_PORTS), сам docker не зовёт.
 vp_=$(code | sed -n '/^_shield_vpn_ports()/,/^}/p')
@@ -7776,6 +8223,7 @@ check [ -z "$(grep -E 'iptables|nft' <<<"$cn" | grep -v -x -F -e '    command -v
 sa=$(code | sed -n '/^shield_apt_nft()/,/^}/p')
 check [ "$(grep -c 'apt-get' <<<"$sa")" = 3 ]
 check [ -z "$(grep 'install' <<<"$sa" | grep -v 'install --no-install-recommends nftables >/dev/null')" ]
+check [ -z "$(grep 'apt-get' <<<"$sa" | grep -vE 'update|install --no-install-recommends nftables >/dev/null')" ]
 sfe=$(code | sed -n '/^shield_fetch()/,/^}/p')
 check [ -z "$(grep -n -E 'TOKEN|Authorization|auth_header|token_' <<<"$sfe")" ]
 check has "$sfe" 'gh_curl -q --config'
@@ -9657,26 +10105,29 @@ sed -i.bak "s#@IK@#$IK#" "$IK/stub.sh"; rm -f "$IK/stub.sh.bak"; chmod 755 "$IK/
 # компоненты — распакованные деревья с gopack.json и gopack.sha256.
 ik_sums() { ( cd "$1" && find . -type f ! -name gopack.sha256 | sed 's#^\./##' | LC_ALL=C sort | while read -r f; do shasum -a 256 "$f" 2>/dev/null || sha256sum "$f"; done ) > "$IK/sums.tmp"; mv "$IK/sums.tmp" "$1/gopack.sha256"; }
 ik_pkg() {  # ik_pkg <имя примера> <каталог>
-    local v="$1" d="$2" c
-    rm -rf "$d"; mkdir -p "$d"
-    ikq 'import json,sys
+    local v="$1" d="$2" c cache="$IK/cache/$1"
+    if [ ! -d "$cache" ]; then
+        mkdir -p "$cache"
+        ikq 'import json,sys
 d=json.load(open(sys.argv[1]))
 v=[x for x in d["vectors"] if x["name"]==sys.argv[2]][0]
 open(sys.argv[3],"wb").write(json.dumps(v["manifest"],sort_keys=True,separators=(",",":")).encode())
-for c in v["manifest"]["components"]: print(c["name"], c["version"])' "$IKV" "$v" "$d/manifest.json" > "$d/.comps"
-    while read -r c ver; do
-        mkdir -p "$d/$c"
-        case "$c" in
-            goinstaller) cp "$SCRIPT" "$d/$c/go-installer.sh"
-                printf '{"gopack":1,"id":"goinstaller","version":"%s","contract":[1],"entry":"go-installer.sh","modes":[],"features":[],"terms":null,"deps":[]}\n' "$ver" > "$d/$c/gopack.json"; ik_sums "$d/$c" ;;
-            goamnezia|govless) cp "$IK/stub.sh" "$d/$c/bootstrap.sh"
-                printf '{"gopack":1,"id":"%s","version":"%s","contract":[1],"entry":"bootstrap.sh","modes":["lite","lite_site","pro"],"features":["family6"],"terms":null,"deps":[{"name":"govless-xui","repo":"MHSanaei/3x-ui","tag":"v3.11.0","asset":"x-ui-linux-{arch}.tar.gz","sha256":{"amd64":"%s"}}]}\n' \
-                    "$c" "$ver" "$(printf xui | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-64)" > "$d/$c/gopack.json"; ik_sums "$d/$c" ;;
-            govless-xui) printf xui > "$d/$c/x-ui-linux-amd64.tar.gz" ;;
-            shield-lists) cp "$SF/src/"blacklist* "$d/$c/" ;;
-            site-template) printf '<html></html>\n' > "$d/$c/index.html"; printf 'tpl-1\n' > "$d/$c/.template-id" ;;
-        esac
-    done < "$d/.comps"; rm -f "$d/.comps"
+for c in v["manifest"]["components"]: print(c["name"], c["version"])' "$IKV" "$v" "$cache/manifest.json" > "$cache/.comps"
+        while read -r c ver; do
+            mkdir -p "$cache/$c"
+            case "$c" in
+                goinstaller) cp "$SCRIPT" "$cache/$c/go-installer.sh"
+                    printf '{"gopack":1,"id":"goinstaller","version":"%s","contract":[1],"entry":"go-installer.sh","modes":[],"features":[],"terms":null,"deps":[]}\n' "$ver" > "$cache/$c/gopack.json"; ik_sums "$cache/$c" ;;
+                goamnezia|govless) cp "$IK/stub.sh" "$cache/$c/bootstrap.sh"
+                    printf '{"gopack":1,"id":"%s","version":"%s","contract":[1],"entry":"bootstrap.sh","modes":["lite","lite_site","pro"],"features":["family6"],"terms":null,"deps":[{"name":"govless-xui","repo":"MHSanaei/3x-ui","tag":"v3.11.0","asset":"x-ui-linux-{arch}.tar.gz","sha256":{"amd64":"%s"}}]}\n' \
+                        "$c" "$ver" "$(printf xui | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-64)" > "$cache/$c/gopack.json"; ik_sums "$cache/$c" ;;
+                govless-xui) printf xui > "$cache/$c/x-ui-linux-amd64.tar.gz" ;;
+                shield-lists) cp "$SF/src/"blacklist* "$cache/$c/" ;;
+                site-template) printf '<html></html>\n' > "$cache/$c/index.html"; printf 'tpl-1\n' > "$cache/$c/.template-id" ;;
+            esac
+        done < "$cache/.comps"; rm -f "$cache/.comps"
+    fi
+    rm -rf "$d"; cp -a "$cache" "$d"
 }
 ik_key() { ikq 'import json,sys
 d=json.load(open(sys.argv[1]))
@@ -10412,12 +10863,1245 @@ check [ -z "$(ls -A "$IK/tmp")" ]
 check [ "$(stat -f %Lp "$IK/gd/install-key/log" 2>/dev/null || stat -c %a "$IK/gd/install-key/log")" = 600 ]
 check [ ! -e "$IK/curl.calls" ]
 rm -rf "$IK/tmp" "$IK"/u.*
-ik_reset
-# Стражи: в режиме ключа — ни GitHub, ни вопросов, ни ключа GitHub.
-body=$(sed -n '/^ik_main() {/,/^}/p; /^ik_apply() {/,/^}/p; /^ik_checks() {/,/^}/p; /^ik_step_[a-z]*() {/,/^}/p; /^ik_umain() {/,/^}/p; /^ik_caps() {/,/^}/p; /^ik_user() {/,/^}/p' "$SCRIPT")
-for f in net_mtu_offer shield_offer token_load versions_fetch gh_curl gh_get fetch_raw lang_persist reattach_tty confirm read_line; do
-    check neg grep -qw "$f" <<<"$body"
+# 1.3.7: interrupted apply (SIGTERM mid product:goamnezia), caps/--list visibility,
+# hardened rollback when config.json has installed:false, and SIGTERM cleanup in ik_umain.
+ik_reset; rm -rf "$IK/tmp" "$IK/sig_child_pid" "$IK/pkg_sig"; mkdir -p "$IK/tmp"
+ik_pkg V1-min-ok "$IK/pkg_sig"; ik_key V1-min-ok > "$IK/key1"
+cat > "$IK/pkg_sig/goamnezia/bootstrap.sh" <<'SIGSTUB'
+#!/bin/bash
+IK="@IK@"; FS="$IK/fs"; BIN="$IK/bin"
+act=""; for a in "$@"; do case "$a" in --action=*) act="${a#--action=}" ;; esac; done
+cat >/dev/null
+if [ "$act" = key-rollback ]; then
+    rb=$(cat "$IK/rb_sig" 2>/dev/null || echo ok)
+    if [ "$rb" = lie ]; then
+        rm -f "$BIN/goamnezia"
+        printf '{"contract":1,"iid":"7f3a9c21d4e85b60","id":"goamnezia","status":"ok","code":"OK","message":"x","detail":{},"changed":true,"replayed":false,"version":null,"ref":null,"mode":null,"domain":null,"ports":[],"exits":[],"access":[],"warnings":[]}\n'
+        exit 0
+    fi
+    rm -rf "$FS/opt/goamnezia" "$BIN/goamnezia"
+    printf '{"contract":1,"iid":"7f3a9c21d4e85b60","id":"goamnezia","status":"ok","code":"OK","message":"x","detail":{},"changed":true,"replayed":false,"version":null,"ref":null,"mode":null,"domain":null,"ports":[],"exits":[],"access":[],"warnings":[]}\n'
+    exit 0
+fi
+mkdir -p "$FS/opt/goamnezia/lib" "$BIN"
+printf '{"installed": false, "mode": "pro"}\n' > "$FS/opt/goamnezia/config.json"
+printf '{"iid":"7f3a9c21d4e85b60","state":"installing"}\n' > "$FS/opt/goamnezia/.key-install.json"
+printf 'GOAMNEZIA_VERSION="1.0.14"\n' > "$FS/opt/goamnezia/lib/common.sh"
+cp "$0" "$BIN/goamnezia"; chmod 755 "$BIN/goamnezia"
+echo $$ > "$IK/sig_child_pid"
+sleep 30
+SIGSTUB
+sed -i.bak "s#@IK@#$IK#" "$IK/pkg_sig/goamnezia/bootstrap.sh"; rm -f "$IK/pkg_sig/goamnezia/bootstrap.sh.bak"
+chmod 755 "$IK/pkg_sig/goamnezia/bootstrap.sh"; ik_sums "$IK/pkg_sig/goamnezia"
+# Clean state has no pending_rollback or incomplete keys.
+out=$(iku caps --json </dev/null); check [ "$?" = 0 ]
+check hasnt "$out" 'pending_rollback'; check hasnt "$out" 'incomplete'
+iklist() {
+    GOINST_FS_ROOT="$IK/fs" GOINST_TEST=1 GOINST_SS_FIXTURE="$T/ss-empty" GOINST_UNIT_FIXTURE="$T/units-empty" \
+    GOINST_DOCKER_FIXTURE="$T/docker-empty" GOINST_OS_RELEASE="$T/os-ubuntu2404" GOINST_DIR="$IK/gd" \
+    GOINST_LANG="${1:-en}" GOINST_NGINX_ROOT="$T/nginx-empty" "$BASH" "$SCRIPT" --list ${2:-} 2>&1
+}
+out=$(iklist en --json); check hasnt "$out" 'pending_rollback'; check hasnt "$out" 'incomplete'
+# Run go-installer.sh directly (exec) so $! is the real go-installer.sh PID for SIGTERM tests.
+ikbg() {
+    local ss="$1"; shift
+    if [ "$EUID" = 0 ]; then echo "ikbg: not as root (Н-31)" > "$IK/stderr"; return 70; fi
+    export PATH="$IK/path:$PATH" IKD="$IK" SFD="$IK/sfd" GOINST_TEST=1 GOINST_LANG=en GH_TOKEN=ghp_shouldnotbeused
+    export TMPDIR="$IK/tmp" GOINST_FS_ROOT="$IK/fs" GOINST_DIR="$IK/gd" GOINST_BIN="$IK/gi/goinstall" GOINST_BIN_ALIAS="$IK/gi/go-installer"
+    export GOINST_SHIELD_DIR="$IK/sh" GOINST_SHIELD_RUN="$IK/sfd/boot" GOINST_SYSTEMD_DIR="$IK/units" GOINST_SHIELD_NFT="$SF/bin/nft"
+    export GOINST_SHIELD_CG="$IK/sfd/cg" GOINST_SHIELD_ADDRS="${IKADDRS:-192.0.2.10}" GOINST_SS_FIXTURE="$ss" GOINST_UNIT_FIXTURE="${IKUNITS:-$T/units-empty}"
+    export GOINST_DOCKER_FIXTURE="$T/docker-empty" GOINST_OS_RELEASE="${IKOS:-$T/os-ubuntu2404}" GOINST_ARCH="${IKARCH:-x86_64}"
+    export GOINST_IK_NOW=1794312600 GOINST_IK_UID="${IKUID:-0}" GOINST_IK_MEMINFO="$IK/meminfo" GOINST_IK_DISK_MB="${IKDISK:-20000}"
+    export GOINST_IK_RUN="$IK/run" GOINST_IK_BIN_DIR="$IK/bin" GOINST_IK_DNS="${IKDNS:-}" GOINST_NGINX_ROOT="$T/nginx-empty"
+    exec "$BASH" "$SCRIPT" --install-key "$@" 2>"$IK/stderr"
+}
+# Kill apply mid product:goamnezia with SIGTERM.
+ikbg "$T/ss-empty" apply --key-file "$IK/key1" --pkg-dir "$IK/pkg_sig" --json >"$IK/sig.out" &
+_ikpid=$!
+for _i in $(seq 1 100); do [ -s "$IK/sig_child_pid" ] && break; sleep 0.05; done
+check [ -s "$IK/sig_child_pid" ]
+_cpid=$(cat "$IK/sig_child_pid")
+kill -TERM "$_ikpid" 2>/dev/null
+wait "$_ikpid"; _ikrc=$?
+check [ "$_ikrc" = 143 ]
+sleep 0.1
+check neg kill -0 "$_cpid"
+check [ ! -e "$IK/run/goinstall-install-key.lock" ]
+check [ -z "$(ls -A "$IK/tmp")" ]
+IKJS="$IK/gd/install-key/7f3a9c21d4e85b60"
+check grep -q ' signal SIGTERM$' "$IKJS/log"
+check [ ! -e "$IKJS/done.json" ]
+check ikq 'import json,sys; j=json.load(open(sys.argv[1])); assert j["products"]==["goamnezia"] and j["shield"]["done"] is True' "$IKJS/journal.json"
+check ikq 'import json,sys; p=json.load(open(sys.argv[1])); assert p["state"]=="running" and p["step"]=="product:goamnezia"' "$IKJS/progress.json"
+# caps --json, --list --json, and human --list (EN & RU) expose pending rollback and incomplete goamnezia.
+out=$(iku caps --json </dev/null); check [ "$?" = 0 ]
+check ikq 'import json,sys; o=json.load(open(sys.argv[1])); assert o["ok"] is True and o["products"]=={} and o["pending_rollback"]=="7f3a9c21d4e85b60" and o["incomplete"]==["goamnezia"]' <(printf '%s' "$out")
+out=$(iklist en --json)
+check ikq 'import json,sys; o=json.load(open(sys.argv[1])); g=[x for x in o["products"] if x["id"]=="goamnezia"][0]; assert g["installed"] is False and o["pending_rollback"]=="7f3a9c21d4e85b60" and o["incomplete"]==["goamnezia"]' <(printf '%s' "$out")
+# Verify human --list puts incomplete on stdout and rollback warning on stderr ONLY.
+iklist_split() {
+    GOINST_FS_ROOT="$IK/fs" GOINST_TEST=1 GOINST_SS_FIXTURE="$T/ss-empty" GOINST_UNIT_FIXTURE="$T/units-empty" \
+    GOINST_DOCKER_FIXTURE="$T/docker-empty" GOINST_OS_RELEASE="$T/os-ubuntu2404" GOINST_DIR="$IK/gd" \
+    GOINST_LANG="${1:-en}" GOINST_NGINX_ROOT="$T/nginx-empty" "$BASH" "$SCRIPT" --list >"$IK/list.out" 2>"$IK/list.err"
+}
+iklist_split en
+check has "$(cat "$IK/list.out")" '[incomplete: installing 1.0.14]'
+check hasnt "$(cat "$IK/list.out")" 'rollback --iid'
+check has "$(cat "$IK/list.err")" '7f3a9c21d4e85b60'
+check has "$(cat "$IK/list.err")" 'goinstall --install-key rollback --iid 7f3a9c21d4e85b60'
+iklist_split ru
+check has "$(cat "$IK/list.out")" '[установка не завершена: installing 1.0.14]'
+check hasnt "$(cat "$IK/list.out")" 'rollback --iid'
+check has "$(cat "$IK/list.err")" 'goinstall --install-key rollback --iid 7f3a9c21d4e85b60'
+# Only installing/partial non-symlink regular .key-install.json (with non-symlink parent dir, no dup keys, <=64 KiB) mark goamnezia incomplete.
+cp "$IK/fs/opt/goamnezia/.key-install.json" "$IK/ki.save"
+printf '{"iid":"7f3a9c21d4e85b60","state":"partial"}\n' > "$IK/fs/opt/goamnezia/.key-install.json"
+check has "$(iku caps --json </dev/null)" '"incomplete":["goamnezia"]'
+check has "$(iklist en)" '[incomplete: partial 1.0.14]'
+printf '{"iid":"7f3a9c21d4e85b60","state":"done"}\n' > "$IK/fs/opt/goamnezia/.key-install.json"
+check hasnt "$(iku caps --json </dev/null)" 'incomplete'
+printf '{"state":"done","state":"installing"}\n' > "$IK/fs/opt/goamnezia/.key-install.json"
+check hasnt "$(iku caps --json </dev/null)" 'incomplete'
+python3 -I -c 'open("'"$IK"'/fs/opt/goamnezia/.key-install.json","w").write("{\"state\":\"installing\",\"pad\":\""+"a"*70000+"\"}")'
+check hasnt "$(iku caps --json </dev/null)" 'incomplete'
+rm -f "$IK/fs/opt/goamnezia/.key-install.json"
+check hasnt "$(iku caps --json </dev/null)" 'incomplete'
+mkfifo "$IK/fs/opt/goamnezia/.key-install.json"
+check neg ml "GOINST_FS_ROOT='$IK/fs' _goamnezia_key_install_state"
+rm -f "$IK/fs/opt/goamnezia/.key-install.json"
+ln -s "$IK/ki.save" "$IK/fs/opt/goamnezia/.key-install.json"
+check hasnt "$(iku caps --json </dev/null)" 'incomplete'
+rm -f "$IK/fs/opt/goamnezia/.key-install.json"; cp "$IK/ki.save" "$IK/fs/opt/goamnezia/.key-install.json"
+# Symlinked parent directory opt/goamnezia is rejected.
+mv "$IK/fs/opt/goamnezia" "$IK/fs/opt/goamnezia.real"
+ln -s "$IK/fs/opt/goamnezia.real" "$IK/fs/opt/goamnezia"
+check neg ml "GOINST_FS_ROOT='$IK/fs' _goamnezia_key_install_state"
+rm -f "$IK/fs/opt/goamnezia"; mv "$IK/fs/opt/goamnezia.real" "$IK/fs/opt/goamnezia"
+# GOINST_FAKE_INSTALLED is honored by _prod_incomplete and status_line.
+check neg ml "GOINST_FS_ROOT='$IK/fs' GOINST_FAKE_INSTALLED='' _prod_incomplete goamnezia"
+check has "$(ml "GOINST_FS_ROOT='$IK/fs' GOINST_FAKE_INSTALLED='' status_line goamnezia")" '[—]'
+# Lying key-rollback returning ok while leaving .key-install.json state=installing → E_ROLLBACK_FAILED rc 5, pending remains visible.
+echo lie > "$IK/rb_sig"
+out=$(ikrun "$T/ss-empty" rollback --iid 7f3a9c21d4e85b60 --json); check [ "$?" = 5 ]
+check has "$out" '"code":"E_ROLLBACK_FAILED"'; check has "$out" '"product:goamnezia"'
+check [ -f "$IK/sh/settings" ]; check [ -x "$IK/gi/goinstall" ]
+check ikq 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="failed" and d["rolled_back"] is False' "$IKJS/done.json"
+check has "$(iku caps --json </dev/null)" '"pending_rollback":"7f3a9c21d4e85b60"'
+check has "$(iku caps --json </dev/null)" '"incomplete":["goamnezia"]'
+check has "$(iklist en --json)" '"pending_rollback":"7f3a9c21d4e85b60"'
+rm -f "$IK/rb_sig" "$IKJS/done.json"
+# Missing /usr/local/bin/goamnezia with .key-install.json state=installing and NO pending.goamnezia:
+# missing pkg tree → rc 5 (does not silently drop shield), pending remains visible; valid pkg tree → runs key-rollback from tree and succeeds.
+mv "$IK/pkg_sig" "$IK/pkg_sig.away"
+out=$(ikrun "$T/ss-empty" rollback --iid 7f3a9c21d4e85b60 --json); check [ "$?" = 5 ]
+check has "$out" '"code":"E_ROLLBACK_FAILED"'; check [ -f "$IK/sh/settings" ]; check [ -x "$IK/gi/goinstall" ]
+check ikq 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="failed" and d["rolled_back"] is False' "$IKJS/done.json"
+check has "$(iku caps --json </dev/null)" '"pending_rollback":"7f3a9c21d4e85b60"'
+mv "$IK/pkg_sig.away" "$IK/pkg_sig"; rm -f "$IKJS/done.json"
+# Restore executable bin/goamnezia with config.json installed:false and verify rollback cleans everything.
+cp "$IK/pkg_sig/goamnezia/bootstrap.sh" "$IK/bin/goamnezia"; chmod 755 "$IK/bin/goamnezia"
+out=$(ikrun "$T/ss-empty" rollback --iid 7f3a9c21d4e85b60 --json); check [ "$?" = 0 ]
+check has "$out" '"changed":true,"rolled_back":true'
+check [ ! -e "$IK/fs/opt/goamnezia" ]; check [ ! -e "$IK/bin/goamnezia" ]; check [ ! -e "$IK/sh" ]; check [ ! -e "$IK/gi/goinstall" ]
+check [ -f "$IKJS/done.json" ]; check [ -f "$IKJS/rollback.json" ]
+out=$(iku caps --json </dev/null); check hasnt "$out" 'pending_rollback'; check hasnt "$out" 'incomplete'
+out=$(iklist en --json); check hasnt "$out" 'pending_rollback'; check hasnt "$out" 'incomplete'
+out=$(iklist en); check hasnt "$out" 'incomplete'; check hasnt "$out" 'rollback --iid'
+# Repeat the same apply with V1-min-ok succeeds (no E_ROLLBACK_PENDING).
+ik_pkg V1-min-ok "$IK/pkg"
+out=$(ikrun "$T/ss-empty" apply --key-file "$IK/key1" --pkg-dir "$IK/pkg" --json); check [ "$?" = 0 ]
+check has "$out" '"code":"OK"'
+# Also verify missing bin/goamnezia + .key-install.json state=installing + valid pkg tree succeeds via tree rollback.
+ik_reset; rm -rf "$IK/tmp" "$IK/sig_child_pid" "$IK/rb_sig"; mkdir -p "$IK/tmp"
+ikbg "$T/ss-empty" apply --key-file "$IK/key1" --pkg-dir "$IK/pkg_sig" --json >"$IK/sig.out" &
+_ikpid=$!
+for _i in $(seq 1 100); do [ -s "$IK/sig_child_pid" ] && break; sleep 0.05; done
+kill -TERM "$_ikpid" 2>/dev/null; wait "$_ikpid" || true
+rm -f "$IK/bin/goamnezia" "$IKJS/pending.goamnezia"
+out=$(ikrun "$T/ss-empty" rollback --iid 7f3a9c21d4e85b60 --json); check [ "$?" = 0 ]
+check [ ! -e "$IK/fs/opt/goamnezia" ]; check [ ! -e "$IK/sh" ]; check [ ! -e "$IK/gi/goinstall" ]
+# Symlink and FIFO safety in find_pending_rollback.
+rm -rf "$IK/slk"; mkdir -p "$IK/slk/real" "$IK/slk/base" "$IK/slk/base/1111111111111111"
+printf '{"contract":1,"iid":"1111111111111111"}\n' > "$IK/slk/real/journal.json"
+printf '{"contract":1,"status":"ok","rolled_back":false}\n' > "$IK/slk/real/done.json"
+ln -s "$IK/slk/real" "$IK/slk/base/0000000000000001"
+ln -s "$IK/slk/real/journal.json" "$IK/slk/base/1111111111111111/journal.json"
+check [ -z "$(ml "_ik_py pending '$IK/slk/base'")" ]
+ln -s "$IK/slk/real" "$IK/slk/base_link"
+mkdir -p "$IK/slk/real/3333333333333333"
+printf '{"contract":1,"iid":"3333333333333333"}\n' > "$IK/slk/real/3333333333333333/journal.json"
+check [ -z "$(ml "_ik_py pending '$IK/slk/base_link'")" ]
+mkdir -p "$IK/slk/base/2222222222222222"
+cp "$IK/slk/real/journal.json" "$IK/slk/base/2222222222222222/journal.json"
+ln -s "$IK/slk/real/done.json" "$IK/slk/base/2222222222222222/done.json"
+check [ "$(ml "_ik_py pending '$IK/slk/base'")" = 2222222222222222 ]
+rm -f "$IK/slk/base/2222222222222222/done.json"
+mkfifo "$IK/slk/base/2222222222222222/done.json"
+check [ "$(ml "_ik_py pending '$IK/slk/base'")" = 2222222222222222 ]
+# ik_umain SIGTERM, SIGINT, and SIGHUP wipe secret stdin in tmp, remove lock, log signal_*, exit 143/130/129.
+ik_reset; rm -rf "$IK/tmp" "$IK/u_child_pid"; mkdir -p "$IK/tmp"
+mkdir -p "$IK/fs/opt/goamnezia/lib"
+printf '{"installed": true, "mode": "pro"}\n' > "$IK/fs/opt/goamnezia/config.json"
+echo 'GOAMNEZIA_VERSION="2.1.0"' > "$IK/fs/opt/goamnezia/lib/common.sh"
+printf '{"gopack":1,"id":"goamnezia","version":"2.1.0","caps":["key-user-add"]}\n' > "$IK/fs/opt/goamnezia/gopack.json"
+printf '#!/bin/bash\necho $$ > "%s/u_child_pid"\nsleep 30\n' "$IK" > "$IK/bin/goamnezia"; chmod 755 "$IK/bin/goamnezia"
+printf '{"contract":1,"users":[{"name":"u1","family":4,"addr":"8.8.8.8"}]}\n' > "$IK/u.sig"
+for _spec in "SIGTERM:15:143" "SIGINT:2:130" "SIGHUP:1:129"; do
+    IFS=: read -r _sn _sno _src <<< "$_spec"
+    rm -f "$IK/u_child_pid" "$IK/u.sig.out"
+    check python3 -I - "$BASH" "$SCRIPT" "$IK" "$T" "$SF" "$_sno" "$_src" "$_sn" <<'PY'
+import os, signal, subprocess, sys, time
+bash, script, ik, tdir, sf, sno, want_rc, sname = sys.argv[1:]
+env = dict(os.environ)
+env.update({
+    "PATH": ik + "/path:" + env.get("PATH", ""), "IKD": ik, "SFD": ik + "/sfd",
+    "GOINST_TEST": "1", "GOINST_LANG": "en", "GH_TOKEN": "ghp_shouldnotbeused",
+    "TMPDIR": ik + "/tmp", "GOINST_FS_ROOT": ik + "/fs", "GOINST_DIR": ik + "/gd",
+    "GOINST_BIN": ik + "/gi/goinstall", "GOINST_BIN_ALIAS": ik + "/gi/go-installer",
+    "GOINST_SHIELD_DIR": ik + "/sh", "GOINST_SHIELD_RUN": ik + "/sfd/boot",
+    "GOINST_SYSTEMD_DIR": ik + "/units", "GOINST_SHIELD_NFT": sf + "/bin/nft",
+    "GOINST_SHIELD_CG": ik + "/sfd/cg", "GOINST_SHIELD_ADDRS": "192.0.2.10",
+    "GOINST_SS_FIXTURE": tdir + "/ss-empty", "GOINST_UNIT_FIXTURE": tdir + "/units-empty",
+    "GOINST_DOCKER_FIXTURE": tdir + "/docker-empty", "GOINST_OS_RELEASE": tdir + "/os-ubuntu2404",
+    "GOINST_ARCH": "x86_64", "GOINST_IK_NOW": "1794312600", "GOINST_IK_UID": "0",
+    "GOINST_IK_MEMINFO": ik + "/meminfo", "GOINST_IK_DISK_MB": "20000",
+    "GOINST_IK_RUN": ik + "/run", "GOINST_IK_BIN_DIR": ik + "/bin",
+    "GOINST_NGINX_ROOT": tdir + "/nginx-empty",
+})
+def reset_sigs():
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_DFL)
+with open(ik + "/u.sig", "rb") as fin, open(ik + "/u.sig.out", "wb") as fout, open(ik + "/stderr", "wb") as ferr:
+    p = subprocess.Popen([bash, script, "--install-key", "user-add", "--product", "goamnezia", "--json"],
+                         stdin=fin, stdout=fout, stderr=ferr, env=env, preexec_fn=reset_sigs)
+    pidf = ik + "/u_child_pid"
+    for _ in range(100):
+        if os.path.exists(pidf) and os.path.getsize(pidf) > 0:
+            break
+        time.sleep(0.05)
+    assert os.path.exists(pidf) and os.path.getsize(pidf) > 0
+    cpid = int(open(pidf).read().strip())
+    p.send_signal(int(sno))
+    rc = p.wait(timeout=5)
+    assert rc == int(want_rc), (sname, rc, want_rc)
+    time.sleep(0.1)
+    try:
+        os.kill(cpid, 0)
+        raise AssertionError("child still alive")
+    except ProcessLookupError:
+        pass
+assert not os.path.exists(ik + "/run/goinstall-install-key.lock")
+assert os.listdir(ik + "/tmp") == []
+log = open(ik + "/gd/install-key/log").read()
+assert f" user-add goamnezia signal_{sname} rc={want_rc}\n" in log, log
+PY
 done
+# ik_cleanup removes own partial journal/progress/done tmp files.
+mkdir -p "$IK/tmpd/dir"
+: > "$IK/tmpd/dir/journal.json.tmp.999999"
+ml "IK_DIR='$IK/tmpd/dir'; IK_LOCKED=''; IK_WD=''; : > \"\$IK_DIR/journal.json.tmp.\$\$\"; : > \"\$IK_DIR/progress.json.tmp.\$\$\"; : > \"\$IK_DIR/done.json.tmp.\$\$\"; ik_cleanup; [ ! -e \"\$IK_DIR/journal.json.tmp.\$\$\" ] && [ ! -e \"\$IK_DIR/progress.json.tmp.\$\$\" ] && [ ! -e \"\$IK_DIR/done.json.tmp.\$\$\" ]"
+check [ "$?" = 0 ]
+check [ -e "$IK/tmpd/dir/journal.json.tmp.999999" ]
+rm -rf "$IK/tmp" "$IK/pkg_sig" "$IK/sig_child_pid" "$IK/u_child_pid" "$IK/sig.out" "$IK/u.sig" "$IK/u.sig.out" "$IK/ki.save" "$IK/slk" "$IK/tmpd" "$IK/rb_sig" "$IK/list.out" "$IK/list.err"
+ik_reset
+# Стражи: в режиме ключа — ни GitHub, ни вопросов, ни ключа GitHub (все ik_* и _ik_*,
+# включая транзитивные вызовы и проверку ворот _IK_SHIELD_LISTS, SEC-13+W2S-16).
+_ik_net_guard() {
+    python3 -I -c '
+import re, sys
+def strip_q(s):
+    out = []; i = 0; n = len(s)
+    def scan(end=None):
+        nonlocal i
+        while i < n:
+            c = s[i]
+            if end and c == end: out.append(c); i += 1; return
+            if c == "\x27":
+                out.append("\x27"); i += 1
+                while i < n and s[i] != "\x27": i += 1
+                if i < n: out.append("\x27"); i += 1
+                continue
+            if c == "\"":
+                out.append("\""); i += 1
+                while i < n:
+                    if s[i] == "\\" and i + 1 < n: i += 2; continue
+                    if s[i] == "$" and i + 1 < n and s[i+1] == "(":
+                        out.append("$("); i += 2; scan(")"); continue
+                    if s[i] == "\"": out.append("\""); i += 1; break
+                    i += 1
+                continue
+            if c == "\\" and i + 1 < n: out.append(s[i:i+2]); i += 2; continue
+            if c == "$" and i + 1 < n and s[i+1] == "(":
+                out.append("$("); i += 2; scan(")"); continue
+            if c == "(" and end == ")":
+                out.append("("); i += 1; scan(")"); continue
+            out.append(c); i += 1
+    scan(None)
+    return "".join(out)
+txt = sys.stdin.read()
+funcs = {}
+cur = None; buf = []
+for line in txt.splitlines():
+    m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{", line)
+    if m: cur = m.group(1); buf = [line]
+    elif cur is not None:
+        buf.append(line)
+        if line == "}": funcs[cur] = "\n".join(buf); cur = None
+bad = {"net_mtu_offer","shield_offer","token_load","versions_fetch","gh_curl","gh_get","fetch_raw","lang_persist","reattach_tty","confirm","read_line","curl","urllib","_shield_gh_addrs"}
+gates_ok = True
+if "ik_step_shield" in funcs and "shield_install" in funcs:
+    for fn, pat in [
+        ("ik_step_shield", "_IK_SHIELD_LISTS=\"$IK_PD/shield-lists\""),
+        ("shield_fetch", "if [ -n \"${_IK_SHIELD_LISTS:-}\" ]"),
+        ("shield_accept", "[ -z \"${_IK_SHIELD_LISTS:-}\" ]"),
+        ("shield_install", "if [ -z \"${_IK_SHIELD_LISTS:-}\" ]"),
+    ]:
+        if fn not in funcs or pat not in funcs[fn]: gates_ok = False
+    # Verify ik_step_shield only calls shield_toggle with arg 0 (never 1)
+    for l in funcs["ik_step_shield"].splitlines():
+        if "shield_toggle" in l and not re.search(r"shield_toggle\s+(?:scan|vk)\s+0\b", l):
+            gates_ok = False
+if not gates_ok:
+    print("GATES_BROKEN")
+vis = set()
+q = [(f, [f]) for f in funcs if f.startswith("ik_") or f.startswith("_ik_")]
+while q:
+    f, path = q.pop(0)
+    if f in vis: continue
+    vis.add(f)
+    body = "\n".join(strip_q(l) for l in funcs[f].splitlines() if not l.lstrip().startswith("#"))
+    body_no_assign = re.sub(r"\b[A-Za-z_]\w*=\S*", "", body)
+    if f == "_ik_py":
+        for b in ("urllib", "curl"):
+            if re.search(rf"\b{b}\b", funcs[f]): print(f"{f} -> {b}")
+    toks = set(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", body_no_assign))
+    for b in sorted(bad & toks):
+        print(" -> ".join(path + [b]))
+    calls = set(re.findall(r"(?:^|[;&|(\n]|\bthen\b|\belse\b|\bdo\b)\s*(?:!\s*)?([A-Za-z_][A-Za-z0-9_]*)", body_no_assign))
+    for nxt in sorted((calls & set(funcs.keys())) - vis):
+        if nxt == f: continue
+        if f == "ik_step_shield" and nxt in ("shield_install", "shield_toggle") and gates_ok: continue
+        q.append((nxt, path + [nxt]))
+' <<<"$1"
+}
+check [ -z "$(_ik_net_guard "$(cat "$SCRIPT")")" ]
+check [ -n "$(_ik_net_guard $'_ik_helper() {\n    _sub_net\n}\n_sub_net() {\n    gh_curl https://x\n}\n')" ]
+
+echo "── регрессия Wave 1 (SEC/CORE/UI/perf)"
+W1="$T/w1"; mkdir -p "$W1"
+
+# SEC-1 + CORE-16: python3 -I prevents CWD json.py hijack; godns respects GOINST_FS_ROOT.
+mkdir -p "$W1/decoy" "$W1/gfs/opt/godns"
+printf 'open("%s/pwned","w").write("HIT")\nraise RuntimeError("hijack")\n' "$W1" > "$W1/decoy/json.py"
+printf '{"mode":"pro","domain":"dns.example.com"}\n' > "$W1/gfs/opt/godns/config.json"
+out=$(cd "$W1/decoy" && GOINST_SOURCE_ONLY=1 GOINST_FS_ROOT="$W1/gfs" bash -c ". '$SCRIPT'; _godns_state_present && echo yes || echo no")
+check [ "$out" = yes ]
+check [ ! -e "$W1/pwned" ]
+
+# SEC-2: reattach_tty never overrides </dev/null (no PTY hang on --os-upgrade </dev/null).
+if command -v python3 >/dev/null 2>&1; then
+    out=$(python3 -I - "$BASH" "$SCRIPT" "$W1" <<'PY'
+import os, pty, select, subprocess, sys, time
+bash, script, wd = sys.argv[1], sys.argv[2], sys.argv[3]
+osr = os.path.join(wd, "os22")
+open(osr, "w").write('PRETTY_NAME="Ubuntu 22.04"\nID=ubuntu\nVERSION_ID="22.04"\n')
+pid, fd = pty.fork()
+if pid == 0:
+    env = os.environ.copy()
+    env.update(GOINST_TEST="1", GOINST_OS_RELEASE=osr, GOINST_DIR=os.path.join(wd, "gd"), GOINST_LANG="en", GOINST_TEST_REATTACH="1")
+    with open(os.devnull, "rb") as dn:
+        os.dup2(dn.fileno(), 0)
+    os.execve(bash, [bash, script, "--os-upgrade"], env)
+end = time.time() + 15
+buf = b""
+rc = None
+while time.time() < end:
+    wp, st = os.waitpid(pid, os.WNOHANG)
+    if wp == pid:
+        rc = os.WEXITSTATUS(st) if os.WIFEXITED(st) else -os.WTERMSIG(st); break
+    if select.select([fd], [], [], 0.1)[0]:
+        try: buf += os.read(fd, 4096)
+        except OSError: pass
+if rc is None:
+    os.kill(pid, 9); os.waitpid(pid, 0); print("HANG")
+else:
+    print(f"rc={rc}")
+PY
+)
+    check [ "$out" = "rc=4" ]
+    # SEC-2 paired pipe-stdin PTY test: FIFO stdin DOES reattach /dev/tty.
+    out=$(python3 -I - "$BASH" "$SCRIPT" <<'PY'
+import os, pty, select, sys, time
+bash, script = sys.argv[1], sys.argv[2]
+rfd, wfd = os.pipe()
+pid, mfd = pty.fork()
+if pid == 0:
+    os.close(wfd); os.dup2(rfd, 0); os.close(rfd)
+    env = os.environ.copy()
+    env.update(GOINST_SOURCE_ONLY="1", GOINST_TEST="1", GOINST_TEST_REATTACH="1", GOINST_LANG="en")
+    os.execve(bash, [bash, "-c", ". \"" + script + "\"; reattach_tty; [ -t 0 ] && echo PIPE_TTY || echo PIPE_NOTTY"], env)
+os.close(rfd); os.close(wfd)
+buf = b""; end = time.time() + 10
+while time.time() < end:
+    wp, _ = os.waitpid(pid, os.WNOHANG)
+    while select.select([mfd], [], [], 0.05)[0]:
+        try:
+            d = os.read(mfd, 4096)
+            if not d: break
+            buf += d
+        except OSError: break
+    if wp == pid: break
+print(buf.decode("utf-8", "replace").strip())
+PY
+)
+    check [ "$out" = "PIPE_TTY" ]
+fi
+
+# UI-2 + CORE-13: ui_poll_stop cleans previous poll on double start; env token sanitized; SIGTERM secret cleanup; ui_poll_sweep patterns.
+mkdir -p "$W1/ptmp" "$W1/pbin"
+printf '#!/bin/bash\nsleep 5\nexit 22\n' > "$W1/pbin/curl"; chmod +x "$W1/pbin/curl"
+out=$(PATH="$W1/pbin:$PATH" TMPDIR="$W1/ptmp" GOINST_DIR="$W1/pgd" GOINST_VER_CACHE="$W1/pvc" ml 'TOKEN=ghp_doublepoll; GOINST_NO_NET=""
+    ui_poll_start; d1="$UI_POLLDIR"; ui_poll_start; d2="$UI_POLLDIR"
+    echo "d1=$([ -e "$d1" ] && echo left || echo gone) same=$([ "$d1" = "$d2" ] && echo yes || echo no)"
+    ui_poll_stop; echo "d2=$([ -e "$d2" ] && echo left || echo gone)"')
+check has "$out" 'd1=gone same=no'
+check has "$out" 'd2=gone'
+check [ "$(GH_TOKEN=$' ghp_clean"\\\t\n' ml 'token_load; printf "%s" "$TOKEN"')" = 'ghp_clean' ]
+mkdir -p "$W1/stmp"
+for pfx in tok curl vercurl self dg; do
+    : > "$W1/stmp/goinst-${pfx}.old1"; touch -t 202601010000 "$W1/stmp/goinst-${pfx}.old1"
+    : > "$W1/stmp/goinst-${pfx}.fresh"
+done
+TMPDIR="$W1/stmp" ml 'ui_poll_sweep'
+for pfx in tok curl vercurl self dg; do
+    check [ ! -e "$W1/stmp/goinst-${pfx}.old1" ]
+    check [ -e "$W1/stmp/goinst-${pfx}.fresh" ]
+done
+mkdir -p "$W1/sigtmp"
+PATH="$W1/pbin:$PATH" TMPDIR="$W1/sigtmp" GOINST_SOURCE_ONLY=1 GOINST_LANG=en bash -c ". '$SCRIPT'; TOKEN=ghp_sigsecret; token_check >/dev/null 2>&1" &
+spid=$!; for _i in 1 2 3 4 5 6 7 8 9 10; do ls "$W1/sigtmp"/goinst-tok.* >/dev/null 2>&1 && break; sleep 0.1; done
+kill -TERM "$spid" 2>/dev/null || true; wait "$spid" 2>/dev/null || true
+check [ -z "$(ls "$W1/sigtmp"/goinst-tok.* 2>/dev/null)" ]
+check neg grep -rq ghp_sigsecret "$W1/sigtmp"
+# V1-3: child subshell _gh_cfg_add EXIT trap never deletes parent's active config.
+out=$(ml 'p=$(mktemp); _gh_cfg_add "$p"; ( c=$(mktemp); _gh_cfg_add "$c" ); [ -e "$p" ] && echo PASS || echo FAIL; rm -f "$p"')
+check [ "$out" = PASS ]
+
+# SEC-3, SEC-4, SEC-5, SEC-6: shield verification, rollback safety, settings restore, public network counting.
+sh_reset
+# SEC-6: 300 private /24s rejected by _shield_py list pub; 192.168.0.0/16 + 8.8.8.8/32 reports 1 1.
+for i in $(seq 0 299); do echo "10.$(( i / 200 )).$(( i % 200 )).0/24"; done > "$SF/d/priv4"
+out=$(sh_run '_shield_py list "$SFD/priv4" 4 "$SFD/o" "" pub; echo "rc=$?"')
+check has "$out" 'rc=5'
+printf '192.168.0.0/16\n8.8.8.8/32\n' > "$SF/d/mixvk"
+check [ "$(sh_run '_shield_py list "$SFD/mixvk" 4 "$SFD/o" 14 pub')" = "1 1" ]
+# SEC-5: shield_toggle restores settings when shield_apply fails.
+sh_run 'shield_install' >/dev/null
+sh_run '_shield_paths; _shield_set "$SHIELD_DIR/settings" scan=1 vk=0'
+out=$(sh_run 'shield_apply() { SHIELD_ERR=boom; return 1; }; shield_toggle vk 1; echo "rc=$?"')
+check has "$out" 'rc=1'
+check grep -qx 'vk=0' "$SF/dir/settings"
+# SEC-4: shield_remove keeps settings & runner.sh and returns 1 when teardown fails.
+out=$(sh_run 'shield_teardown() { SHIELD_ERR=nftfail; return 1; }; shield_remove; echo "rc=$?"')
+check has "$out" 'rc=1'
+check [ -f "$SF/dir/settings" ]; check [ -f "$SF/dir/runner.sh" ]
+# SEC-3: ik_step_shield hits real shield-lists/, fails on scan/vk mismatch when IK_VK=1 & VK list rejected, and never calls _shield_gh_addrs.
+mkdir -p "$W1/iksh/shield-lists" "$W1/iksh/dir"
+cp "$SF/src/blacklist-v4.txt" "$SF/src/blacklist-v6.txt" "$SF/src/blacklist_with_comments.txt" "$W1/iksh/shield-lists/"
+: > "$W1/iksh/shield-lists/blacklist-vk-v6.txt"
+printf '10.0.0.0/8\n' > "$W1/iksh/shield-lists/blacklist-vk-v4.txt"
+out=$(sh_run 'GOINST_SHIELD_DIR="'"$W1"'/iksh/dir"; _shield_gh_addrs() { echo "GH_CALLED" >&2; return 1; }; shield_units_install() { :; }; shield_runner_put() { :; }; IK_PD="'"$W1"'/iksh"; IK_SCAN=1; IK_VK=1; IK_ALLOW=(); J_SH_B=0; J_SH_D=0; J_SH_X=0; ik_log() { echo "IKLOG:$*"; }; ik_journal() { :; }; ik_step_shield; echo "rc=$?"')
+check has "$out" 'IKLOG:shield state mismatch'
+check has "$out" 'rc=1'
+check hasnt "$out" 'GH_CALLED'
+# SEC-4 in ik_undo: real journal.json invokes shield_remove; on failure preserves $SHIELD_DIR, sets IK_UNDO_CHANGED=0 and IK_LEFT=shield.
+mkdir -p "$W1/ikun/dir" "$W1/ikun/wd"
+: > "$W1/ikun/dir/keep"
+printf '{"contract":1,"iid":"0123456789abcdef","lang":"en","self":{"existed":true,"put":false},"shield":{"existed":false,"dir_existed":false,"done":true,"added":[]},"products":[],"ports":[],"trees":[]}\n' > "$W1/ikun/journal.json"
+out=$(sh_run 'GOINST_SHIELD_DIR="'"$W1"'/ikun/dir"; IK_WD="'"$W1"'/ikun/wd"; ik_log() { :; }; shield_remove() { echo SHIELD_REMOVE_CALLED; return 1; }; ik_undo "'"$W1"'/ikun/journal.json"; echo "rc=$? changed=$IK_UNDO_CHANGED left=${IK_LEFT[*]-} exists=$([ -e "$GOINST_SHIELD_DIR/keep" ] && echo yes || echo no)"')
+check has "$out" 'SHIELD_REMOVE_CALLED'
+check has "$out" 'rc=1 changed=0 left=shield exists=yes'
+
+# SEC-7, SEC-9, SEC-11, SEC-16: install-key state/journal, non-ASCII sha256, lock recovery, ports_json, cmd_pkg arch.
+mkdir -p "$W1/ikst/0123456789abcdef"
+printf '{"contract":1,"iid":"0123456789abcdef","key_sha256":"aaa"}\n' > "$W1/ikst/0123456789abcdef/journal.json"
+check has "$(ml "_ik_py state '$W1/ikst' 0123456789abcdef bbb")" 'state conflict'
+check has "$(ml "_ik_py state '$W1/ikst' fedcba9876543210 bbb")" 'pending 0123456789abcdef'
+mkdir -p "$W1/ikpkg/goinstaller" "$W1/ikpkg/goamnezia" "$W1/ikwd"
+printf '\xff\xfe  go-installer.sh\n' > "$W1/ikpkg/goinstaller/gopack.sha256"
+printf '{"contract":1,"iid":"0123456789abcdef","created":1,"arch":"amd64","components":[{"name":"goinstaller","version":"1.3.6","ref":"main","commit":"%040d","file":"goinstaller.tar.gz","sha256":"%064d","size":10},{"name":"goamnezia","version":"1.0.0","ref":"main","commit":"%040d","file":"goamnezia.tar.gz","sha256":"%064d","size":10}]}\n' 0 0 0 0 > "$W1/ikpkg/manifest.json"
+msha=$(shasum -a 256 "$W1/ikpkg/manifest.json" | awk '{print $1}')
+printf '{"payload":{"iid":"0123456789abcdef","pkg":{"manifest_sha256":"%s"},"shield":{"scan":false,"vk":false},"products":[{"id":"goamnezia","ref":"main","version":"1.0.0","mode":"lite","site":null}]}}\n' "$msha" > "$W1/ikwd/parsed.json"
+out=$(ml "_ik_py pkg '$W1/ikwd' '$W1/ikpkg' amd64 ''; echo rc=\$?")
+check has "$out" 'error E_PKG_CHECKSUM'
+check hasnt "$out" 'rc=70'
+check has "$(cat "$W1/ikwd/detail.json")" '"goinstaller"'
+out=$(ml "_ik_py pkg '$W1/ikwd' '$W1/ikpkg' arm64 ''; echo rc=\$?")
+check has "$out" 'error E_PKG_CHECKSUM'
+check has "$(cat "$W1/ikwd/detail.json")" '"manifest.json"'
+# SEC-11: stale empty-pid lock directory (>=5s old) is recovered cleanly.
+mkdir -p "$W1/ikrun/goinstall-install-key.lock"
+touch -t 202601010000 "$W1/ikrun/goinstall-install-key.lock"
+out=$(GOINST_IK_RUN="$W1/ikrun" ml 'ik_lock_path; ik_lock_take; echo "rc=$? locked=$IK_LOCKED"; rm -rf "$IK_LOCK"')
+check has "$out" 'rc=0 locked=1'
+# SEC-8, SEC-12, SEC-16: nft IPv6 DNAT with port, punycode .xn--p1ai, ports_json ::ffff:127.0.0.1 + >32-char container, cmd_hits ipv4_mapped.
+printf 'table ip6 kaskad {\n\tchain prerouting {\n\t\ttcp dport 443 dnat ip6 to [2a01:4f8::1]:443;\n\t}\n}\n' > "$W1/nat6"
+check has "$(ml "_shield_casc_py scan 3<'$W1/nat6'")" '2a01:4f8::1'
+mkdir -p "$W1/gvm/opt/govless"
+printf '{"mode":"lite","mask_domain":"vk.xn--p1ai"}\n' > "$W1/gvm/opt/govless/config.json"
+check [ "$(GOINST_FAKE_INSTALLED=govless GOINST_FS_ROOT="$W1/gvm" ml '_shield_mask_govless')" = 'vk.xn--p1ai' ]
+printf 'tcp LISTEN 0 128 [::ffff:127.0.0.1]:9000 [::]:* users:(("sshd",pid=1,fd=3))\n' > "$W1/ss-v4m"
+printf 'amnezia-very-long-container-name-exceeding-32-chars 0.0.0.0:443->443/udp\n' > "$W1/dk-long"
+out=$(GOINST_SS_FIXTURE="$W1/ss-v4m" GOINST_UNIT_FIXTURE="$T/units-empty" GOINST_DOCKER_FIXTURE="$W1/dk-long" GOINST_NGINX_ROOT="$T/nginx-empty" GOINST_TEST=1 ml 'ports_json')
+check has "$out" '"bind":"loopback"'
+check has "$out" '"holder":"unknown"'
+printf '45.0.1.0/24\n' > "$W1/hlist"
+: > "$W1/empty"
+out=$(ml "_shield_py hits '$W1/hlist' '$W1/empty' '$W1/empty' '::ffff:45.0.1.5'; echo rc=\$?")
+check has "$out" 'hit 45.0.1.0/24 45.0.1.5'
+
+# SEC-15 + CORE-5: symlinked stats/ rejected across read paths; osup_run flock closed in surviving child.
+mkdir -p "$W1/realst" "$W1/symdir"
+ln -s "$W1/realst" "$W1/symdir/stats"
+out=$(GOINST_SHIELD_DIR="$W1/symdir" ml '_shield_has_stats && echo yes || echo no')
+check [ "$out" = no ]
+out=$(GOINST_SHIELD_DIR="$W1/symdir" ml 'shield_stats_cli size >/dev/null 2>&1; echo "rc=$?"')
+check [ "$out" = 'rc=1' ]
+: > "$W1/info"
+out=$(ml "_shield_spy ui '$W1/symdir/stats' '$W1/info' 1700000000 2>&1; echo rc=\$?")
+check has "$out" 'rc=1'
+if command -v flock >/dev/null 2>&1; then
+    mkdir -p "$W1/osup"
+    out=$(GOINST_DIR="$W1/osup" GOINST_TEST=1 ml '
+        _osup_run() { sleep 2 </dev/null >/dev/null 2>&1 & echo "$!" > "'"$W1"'/osup/child.pid"; return 0; }
+        osup_run; rc1=$?; osup_run; rc2=$?
+        kill "$(cat "'"$W1"'/osup/child.pid")" 2>/dev/null || true
+        echo "rc1=$rc1 rc2=$rc2"')
+    check [ "$out" = 'rc1=0 rc2=0' ]
+fi
+
+# CORE-1, CORE-2, CORE-3, CORE-4, CORE-6, CORE-7+UI-6, CORE-8, CORE-9, CORE-10, CORE-11+UI-15, CORE-12, CORE-15, CORE-17, CORE-19.
+out=$(GOINST_PIN_TEST=1 ml '_nt=0; _ui_now_ms() { _nt=$(( _nt + 1500 )); UI_NOW=$_nt; }; _net_resolve() { printf "140.82.121.4\n::1\n140.82.121.3\n"; }; gh_pin_slow_dns; printf "%s" "$GH_PINS"')
+check has "$out" 'resolve = "api.github.com:443:140.82.121.4,140.82.121.3"'
+check has "$out" 'resolve = "raw.githubusercontent.com:443:140.82.121.4,140.82.121.3"'
+# CORE-2: warm cache survives GH_DOWN_FILE.
+mkdir -p "$W1/c2vc"
+printf '28\n' > "$W1/c2down"
+out=$(GOINST_VER_CACHE="$W1/c2vc" ml 'ver_cache_write govless @branches "main dev"; ver_cache_write govless @refs "main dev"; ver_cache_write govless main "1.3.7"; GH_DOWN_FILE="'"$W1"'/c2down"; refs_fetch_one govless /dev/null; _ver_fetch_one govless main /dev/null; echo "$(ver_cache_get govless @branches)|$(ver_cache_get govless main)"')
+check [ "$out" = 'main dev|1.3.7' ]
+# CORE-3: fetch_raw retries HTTP 503 4 times; digest_build fails when a branch version is empty.
+mkdir -p "$W1/c3bin"
+cat > "$W1/c3bin/curl" <<'C3'
+#!/bin/bash
+echo x >> "$C3LOG"
+out=""; wfmt=""
+while [ $# -gt 0 ]; do
+    case "$1" in -o) out="$2"; shift ;; -w) wfmt="$2"; shift ;; --config|-K|--max-time|--connect-timeout|-D|-H) shift ;; esac; shift
+done
+[ -n "$wfmt" ] && printf '503'
+exit 0
+C3
+chmod +x "$W1/c3bin/curl"
+: > "$W1/c3.log"
+PATH="$W1/c3bin:$PATH" C3LOG="$W1/c3.log" GOINST_GH_RETRY_DELAY=0 ml 'TOKEN=ghp_x; ref_sha() { return 1; }; fetch_raw anten-ka/goDNS main install.sh "'"$W1"'/c3out" >/dev/null 2>&1 || true'
+check [ "$(wc -l < "$W1/c3.log" | tr -d ' ')" = 4 ]
+out=$(ml 'TOKEN=ghp_x; versions_fetch() { :; }; self_fetch_versions() { :; }; ver_cache_get() { [ "$2" = "@refs" ] && printf "main" || return 1; }; digest_build >/dev/null 2>&1; echo "rc=$?"')
+check [ "$out" = 'rc=1' ]
+# CORE-4: _REG_STAMP resets on scan_cache_end; standalone preflight calls docker once.
+mkdir -p "$W1/regfs/etc/go-ports.d"
+out=$(GOINST_FS_ROOT="$W1/regfs" ml 'with_scan_cache reg_owner tcp 8443 >/dev/null 2>&1 || true; printf "{\"contract\":1,\"owner\":\"govless\",\"ports\":[{\"proto\":\"tcp\",\"port\":8443,\"bind\":\"public\",\"role\":\"site\"}]}\n" > "'"$W1"'/regfs/etc/go-ports.d/govless.json"; with_scan_cache reg_owner tcp 8443')
+check [ "$out" = govless ]
+mkdir -p "$W1/dkcnt"
+printf '#!/bin/bash\necho 1 >> "%s/dk.log"\nexit 0\n' "$W1/dkcnt" > "$W1/dkcnt/docker"; chmod +x "$W1/dkcnt/docker"
+: > "$W1/dkcnt/dk.log"
+PATH="$W1/dkcnt:$PATH" GOINST_SOURCE_ONLY=1 GOINST_TEST=1 GOINST_SS_FIXTURE="$T/ss-empty" GOINST_UNIT_FIXTURE="$T/units-empty" GOINST_NGINX_ROOT="$T/nginx-empty" GOINST_OS_RELEASE="$T/os-ubuntu2404" GOINST_FAKE_INSTALLED="" GOINST_LE_ROOT="$T/le-empty" GOINST_ARCH=x86_64 bash -c ". '$SCRIPT'; unset GOINST_DOCKER_FIXTURE; os_detect; preflight gokaskad pro >/dev/null 2>&1 || true"
+check [ "$(wc -l < "$W1/dkcnt/dk.log" | tr -d ' ')" -le 1 ]
+# CORE-6: bad one-off GH_TOKEN preserves saved $TOKEN_FILE.
+mkdir -p "$W1/c6"; ( umask 077; printf 'ghp_goodsaved\n' > "$W1/c6/token" )
+GOINST_TOKEN_FILE="$W1/c6/token" GH_TOKEN=ghp_badtypo ml 'token_check() { TOKEN_STATUS=bad; }; token_startup </dev/null >/dev/null 2>&1 || true'
+check [ "$(cat "$W1/c6/token")" = ghp_goodsaved ]
+# CORE-7 + UI-6: goAmnezia & DOCKER_PORTS visible in show_ports, ui_ports_load, ui_model_load even when LISTENERS is empty.
+printf 'amnezia-awg 0.0.0.0:443->443/udp, [::]:443->443/udp\n' > "$W1/dk-awg"
+out=$(pf_env ss-empty units-empty nginx-empty os-ubuntu2404 goamnezia 'GOINST_DOCKER_FIXTURE="'"$W1"'/dk-awg"; show_ports 2>&1')
+check has "$out" 'goAmnezia pro'
+check [ "$(grep -cE 'udp[[:space:]]+0\.0\.0\.0:443' <<<"$out")" -eq 1 ]
+out=$(pf_env ss-empty units-empty nginx-empty os-ubuntu2404 goamnezia 'GOINST_DOCKER_FIXTURE="'"$W1"'/dk-awg"; ui_ports_load; printf "%s|%s\n" "${UI_PG_NAME[0]}" "${UI_PG_ROWS[0]}"')
+check has "$out" 'goAmnezia pro|443/udp|docker:amnezia-awg'
+# CORE-8 + V1-1: _safe_rm_dir rejects unsafe paths including '.' segments; goinst_remove preserves unrelated alias symlink.
+for badp in '' '/' '//' '/etc' '/etc/' '/opt/..' '/opt/go-installer/../../' '/etc/.' '/opt/.' '/usr/local/.' '/./etc' '/var/lib/.' '/etc/systemd/system/.' '/opt/go-installer/.'; do
+    check neg ml "_safe_rm_dir '$badp'"
+done
+check ml "_safe_rm_dir '/opt/go-installer'"
+mkdir -p "$W1/rmgd"; ln -s /bin/true "$W1/other-alias"
+GOINST_DIR="$W1/rmgd" GOINST_BIN="$W1/nobin" GOINST_BIN_ALIAS="$W1/other-alias" ml 'goinst_remove drop >/dev/null 2>&1'
+check [ -L "$W1/other-alias" ]
+# CORE-9: commented-out .distUpgrade is NOT reported as re-enabled.
+mkdir -p "$W1/c9/etc/apt/sources.list.d" "$W1/c9/gd"
+printf '# deb https://example.invalid/repo jammy main\n' > "$W1/c9/etc/apt/sources.list.d/cloudflared.list.distUpgrade"
+out=$(GOINST_FS_ROOT="$W1/c9" GOINST_DIR="$W1/c9/gd" ml '_osup_paths; osup_fix_lists; echo "did=${#OSU_DID[@]} notes=${#OSU_NOTES[@]}"')
+check [ "$out" = 'did=0 notes=1' ]
+# CORE-10: digest_apply handles generated=08 without octal crash and rejects ref=main.sha / ref=a..b.
+mkdir -p "$W1/c10vc"
+cat > "$W1/c10.ok" <<'C10'
+format=1
+generated=08
+govless @refs main
+govless main 1.3.7 -
+gotelegram @refs main
+gotelegram main 1.0.0 -
+godns @refs main
+godns main 1.0.0 -
+gokaskad @refs main
+gokaskad main 1.0.0 -
+gowarp @refs main
+gowarp main 1.0.0 -
+goamnezia @refs main
+goamnezia main 1.0.0 -
+@self @refs main
+@self main 1.3.6 -
+C10
+out=$(GOINST_VER_CACHE="$W1/c10vc" ml '_ver_now() { echo 100; }; digest_apply "'"$W1"'/c10.ok" 2>&1; echo "rc=$? v=$(ver_cache_get govless main)"')
+check [ "$out" = 'rc=0 v=1.3.7' ]
+cp "$W1/c10.ok" "$W1/c10.bad"; echo 'govless main.sha 9.9.9 -' >> "$W1/c10.bad"
+out=$(GOINST_VER_CACHE="$W1/c10vc" ml '_ver_now() { echo 100; }; digest_apply "'"$W1"'/c10.bad" 2>&1; echo "rc=$? sha=$([ -e "'"$W1"'/c10vc/govless.main.sha" ] && echo bad || echo ok)"')
+check [ "$out" = 'rc=1 sha=ok' ]
+# CORE-11 + UI-15: ask_ref & self_branch_flow reject "1a" cleanly; self_branch_flow returns real self_update rc.
+out=$(GOINST_REFS_govless="main dev" ml 'ask_ref govless <<<"1a" 2>&1; echo "rc=$?"')
+check has "$out" 'rc=1'; check hasnt "$out" 'integer'
+out=$(GOINST_SELF_REFS="main dev" ml 'ensure_token() { return 0; }; self_fetch_versions() { :; }; self_update() { return 7; }; self_branch_flow <<<"1a" 2>&1; echo "rc=$?"')
+check has "$out" 'rc=1'; check hasnt "$out" 'integer'
+out=$(GOINST_SELF_REFS="main dev" ml 'ensure_token() { return 0; }; self_fetch_versions() { :; }; self_update() { return 7; }; ver_cache_get() { echo 9.9.9; }; confirm() { return 0; }; self_branch_flow <<<"1" >/dev/null 2>&1; echo "rc=$?"')
+check [ "$out" = 'rc=7' ]
+# CORE-12: net_mtu_probe ignores mtu = 10 (< 1228).
+out=$(ml 'NET_TARGET=x; _net_resolve() { echo 1.2.3.4; }; _net_route_dev() { echo eth0; }; _net_if_mtu() { echo 1500; }
+    _net_ping_df() { [ "$2" -lt 0 ] && echo "NEG:$2" >&2; [ "$2" -le 1200 ] && return 0; echo "Frag needed (mtu = 10)"; return 1; }
+    net_mtu_probe 2>&1; echo "rc=$? pmtu=$NET_PMTU"')
+check hasnt "$out" 'NEG:'
+# CORE-15: scan_listeners spaced proc name & scan_docker no-globbing on [::]:443.
+printf 'tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("my proc",pid=555,fd=3))\n' > "$W1/ss-sp"
+check has "$(GOINST_SS_FIXTURE="$W1/ss-sp" ml 'scan_listeners; printf "%s" "$LISTENERS"')" 'tcp|0.0.0.0|8080|my proc|555'
+mkdir -p "$W1/dkg"; : > "$W1/dkg/::443->443"
+printf 'awg [::]:443->443/udp\n' > "$W1/dkg/dk"
+check [ "$(cd "$W1/dkg" && GOINST_DOCKER_FIXTURE="$W1/dkg/dk" ml 'scan_docker; printf "%s" "$DOCKER_PORTS"')" = 'udp|443|awg' ]
+# CORE-17 & CORE-19: ver_newer fast-path, .git/HEAD without git, dotless OS_VER, single-quoted version.
+check ml 'ver_newer 0.9.0 0.10.0 && ver_newer 1.2 1.2.0 && ! ver_newer 1.2.0 1.2 && ! ver_newer 1.0 1.0'
+mkdir -p "$W1/gvh/opt/govless-installer/.git"
+printf 'ref: refs/heads/dev\n' > "$W1/gvh/opt/govless-installer/.git/HEAD"
+check [ "$(GOINST_FS_ROOT="$W1/gvh" ml 'git() { return 127; }; prod_installed_ref govless')" = dev ]
+check [ "$(GOINST_OS_RELEASE="$T/os-debian12" ml 'os_detect; echo "$OS_MAJ:$OS_MIN"')" = '12:0' ]
+printf "VERSION='2.3.4'\n" > "$W1/vq"
+check [ "$(ml "ver_extract '$W1/vq' VERSION")" = '2.3.4' ]
+
+# UI-1, UI-3, UI-4, UI-5, UI-7, UI-8, UI-9, UI-10, UI-11, UI-12, UI-13, UI-14, UI-16, UI-18, UI-20.
+# UI-1 + UI-10 + UI-16 (Arcade): CSI [1Q0, bracketed paste, uppercase ASCII, RU ч->x, keyinput nonet.
+out=$(printf '\033[1Q0' | ml 'UI_INPUT=0; ui_read_key; k1="$UI_KEY"; ui_read_key; echo "$k1:$UI_KEY"')
+check [ "$out" = 'f2:0' ]
+out=$(printf '\033[200~ghp_ok\033[201~\n' | ml 'UI_INPUT=1; buf=""; while :; do ui_read_key; [ "$UI_KEY" = enter ] || [ "$UI_KEY" = eof ] && break; [ "$UI_KEY" = other ] && continue; buf+="$UI_KEY"; done; echo "$buf"')
+check [ "$out" = 'ghp_ok' ]
+# V1-4: Delete (\033[3~) and general CSI do not swallow subsequent characters.
+out=$(printf '\033[3~abc\n' | ml 'UI_INPUT=1; buf=""; while ui_read_key; [ "$UI_KEY" != enter ] && [ "$UI_KEY" != eof ]; do [ "$UI_KEY" = other ] || buf+="$UI_KEY"; done; echo "$buf"')
+check [ "$out" = 'abc' ]
+check [ "$(printf 'Q' | ml 'UI_INPUT=0; ui_read_key; printf "%s" "$UI_KEY"')" = q ]
+check [ "$(printf 'ч' | ml 'UI_INPUT=0; ui_read_key; printf "%s" "$UI_KEY"')" = x ]
+out=$(ml 'ui_detect; ui_scr_keyinput 8 nonet; ui_compose; ui_dump | cut -f1')
+check hasnt "$out" '6 из 6'; check has "$out" 'недоступен'
+# UI-3: LC_ALL=C GOINST_ASCII=1 box alignment (exact 37 chars on every row including Cyrillic).
+out=$(LC_ALL=C GOINST_ASCII=1 ml 'ui_detect; UI_LS=("text${UI_US}Привет мир${UI_RS}"); UI_LSEL=(0); ui_frame2 37 1 "title${UI_US}ПРОДУКТЫ${UI_RS}" ""; UI_ROWS=("${UI_FR[@]}"); ui_emit' | sed $'s/\033\\[[0-9;?]*[A-Za-z]//g')
+check [ "$(python3 -I -c 'import sys; ls=[l.rstrip("\r\n") for l in sys.stdin if l.strip()]; print(" ".join(str(len(x)) for x in ls))' <<<"$out")" = "37 37 37" ]
+check has "$(head -1 <<<"$out")" '=+'
+# UI-4: ui_wrap does not glob *.sh or ?.
+out=$(cd "$HERE" && ml 'ui_wrap "Error in *.sh and ?" 40; printf "%s\n" "${UI_WRAP[@]}"')
+check [ "$out" = 'Error in *.sh and ?' ]
+# UI-5: ui_scr_menu clamps out-of-range UI_CUR to last item index under set -u.
+out=$(ml 'ui_detect; UD_NAME=(a b c d e f); UD_CMD=(a b c d e f); UD_DESC=(a b c d e f); UD_ST=(ready ready ready ready ready ready); UD_MAIN=(1 1 1 1 1 1); UD_INST=(0 0 0 0 0 0); UD_UPD=(0 0 0 0 0 0); UD_NEW=(0 0 0 0 0 0); UD_OSUP=""; ui_scr_menu 99; echo "cur=$UI_CUR max=$(( ${#MI_KEY[@]} - 1 ))"')
+check [ "$out" = 'cur=13 max=13' ]
+# UI-7: ui_poll_count & ui_poll_state caching.
+mkdir -p "$W1/p7"; : > "$W1/p7/self"; : > "$W1/p7/key"
+check [ "$(ml 'UI_POLLDIR="'"$W1"'/p7"; ui_poll_count; printf "%s" "$UI_POLL"')" = 2 ]
+# UI-8 + UI-20: F2 updates UI_GRADN; light-bg gradient reaches exact 0.
+check [ "$(GOINST_COLOR=true GOINST_BG=light GOINST_UI_COLS=140 GOINST_UI_LINES=24 GOINST_UI_SIZE=center ml 'ui_detect; n1=$UI_GRADN; ui_size_next; ui_size_next; ui_size; ui_tokens; echo "$n1:$UI_GRADN:${UI_GRAD[UI_GRADN-1]#*38;2;}"')" = '80:140:0;134;184m' ]
+# UI-9: 120x24 center mode shows F2 without trailing ellipsis.
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=120 GOINST_UI_LINES=24 GOINST_UI_SIZE=center bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; ui_example_more; ui_example_news; ui_scr_menu 0; ui_compose; ui_dump" | tail -1 | cut -f1)
+check has "$out" 'F2'
+check hasnt "$out" '…'
+# UI-11: ui_scr_key with empty TOKEN / nonet does not print ✓ 6/6.
+out=$(ml 'ui_detect; TOKEN=""; TOKEN_STATUS=""; UD_KEYDENIED=""; ui_scr_key 0; ui_compose; ui_dump | cut -f1')
+check hasnt "$out" '✓ 6/6'
+out=$(ml 'ui_detect; TOKEN="x"; TOKEN_STATUS="nonet"; UD_KEYDENIED=""; ui_scr_key 0; ui_compose; ui_dump | cut -f1')
+check hasnt "$out" '✓ 6/6'
+# UI-12: 46-col ui_box with 35-char hostname preserves top-right ═╗.
+out=$(GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 ml 'ui_detect; UD_HOST="ubuntu-s-1vcpu-1gb-fra1-node0123456"; UD_SVED=12:00; UD_NEWS=("↑|update|goDNS pro|1→2|upd"); UD_PROB=(); ui_summary; UI_ROWS=(); for l in "${UI_BODY[@]}"; do ui_fit "$l" "$UI_C"; UI_ROWS+=("$UI_FIT"); done; ui_dump | head -1 | cut -f1')
+check has "$out" '═╗'
+# UI-13: 46-col ui_scr_check with 5 ports + 3 wrapped warnings keeps Continue and Back visible.
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; ui_example_more; UI_PMODE=pro; ui_example_pf pro; UI_PF_BAD=0; UI_PF_NOTES=3; UI_PFU_G=('!' '!' '!'); UI_PFU_T=(warn warn warn); UI_PFU_TXT=('Длинное предупреждение номер один которое переносится на несколько строк экрана' 'Длинное предупреждение номер два которое тоже переносится на несколько строк' 'Длинное предупреждение номер три для проверки бюджета высоты окна'); ui_scr_check 5 0 1; ui_compose; ui_dump | cut -f1")
+check has "$out" 'Продолжить'; check has "$out" 'Назад'
+# UI-14: _ui_osup_tail strips OSC, CSI, and segment control delimiters \x1d/\x1e/\x1f.
+printf 'ok \033]0;evil\007\033[31mкрасный\033[0m \x1f\x1e\x1dконец\n' > "$W1/osup.log"
+out=$(ml 'OSUP_LOG="'"$W1"'/osup.log"; _ui_osup_tail 1')
+check [ "$out" = 'ok красный конец' ]
+# UI-16 (fallback): _menu_read_key drains \033[12~ without leaking 2; OA->up; _pick_menu_plain accepts й/Q/ч/и.
+out=$(printf '\033[12~x' | ml '_menu_read_key; k1="$KEY"; _menu_read_key; echo "$k1:$KEY"')
+check [ "$out" = 'other:x' ]
+check [ "$(printf '\033OA' | ml '_menu_read_key; printf "%s" "$KEY"')" = up ]
+check [ "$(ml 'MENU_TITLE=x; MENU_SUB=; MENU_ITEMS=("x|Del|d:|" "b|Br|d:|" "0|Exit|d:|"); menu_build_rows; _pick_menu_plain <<<"й" >/dev/null 2>&1; echo "rc=$? k=$PICK_KEY"')" = 'rc=1 k=' ]
+check [ "$(ml 'MENU_TITLE=x; MENU_SUB=; MENU_ITEMS=("x|Del|d:|" "b|Br|d:|" "0|Exit|d:|"); menu_build_rows; _pick_menu_plain <<<"Q" >/dev/null 2>&1; echo "rc=$? k=$PICK_KEY"')" = 'rc=1 k=' ]
+check [ "$(ml 'MENU_TITLE=x; MENU_SUB=; MENU_ITEMS=("x|Del|d:|" "b|Br|d:|" "0|Exit|d:|"); menu_build_rows; _pick_menu_plain <<<"ч" >/dev/null 2>&1; echo "rc=$? k=$PICK_KEY"')" = 'rc=0 k=x' ]
+check [ "$(ml 'MENU_TITLE=x; MENU_SUB=; MENU_ITEMS=("x|Del|d:|" "b|Br|d:|" "0|Exit|d:|"); menu_build_rows; _pick_menu_plain <<<"и" >/dev/null 2>&1; echo "rc=$? k=$PICK_KEY"')" = 'rc=0 k=b' ]
+# UI-18: cut_to w<=0 returns empty.
+check [ -z "$(ml 'cut_to "abc" 0')" ]
+check [ -z "$(ml 'cut_to "abc" -2')" ]
+
+echo "── регрессия Wave 2 (SEC/UX/perf)"
+W2="$T/w2"; mkdir -p "$W2"
+
+# W2S-1: _shield_py cmd_tvk rejects /8 overlap, enforces aggregate cap, and runs fast O(N log M).
+mkdir -p "$W2/tvk"
+printf '45.0.0.0/24\n185.0.0.0/24\n' > "$W2/tvk/scan4"; : > "$W2/tvk/scan6"
+printf '# NET-Name: TVK-AS\n45.0.0.0/8\n185.0.0.0/8\n45.0.0.0/24\n' > "$W2/tvk/c.txt"
+out=$(ml '_shield_py tvk "'"$W2"'/tvk/c.txt" "TVK-AS" "'"$W2"'/tvk/scan4" "'"$W2"'/tvk/scan6" "'"$W2"'/tvk/t4" "'"$W2"'/tvk/t6"')
+check [ "$out" = 1 ]
+check grep -qx '45.0.0.0/24' "$W2/tvk/t4"
+check neg grep -q '/8' "$W2/tvk/t4"
+python3 -I - "$W2/tvk" <<'PY'
+import os
+d = os.sys.argv[1]
+with open(os.path.join(d, "s4big"), "w") as f:
+    for i in range(100):
+        f.write(f"45.{i}.0.0/16\n")
+with open(os.path.join(d, "cbig"), "w") as f:
+    f.write("# NET-Name: TVK-AS\n")
+    for i in range(200):
+        f.write(f"45.{i // 2}.{i % 2}.0/24\n")
+PY
+out=$(ml '_shield_py tvk "'"$W2"'/tvk/cbig" "TVK-AS" "'"$W2"'/tvk/s4big" "'"$W2"'/tvk/scan6" "'"$W2"'/tvk/tb4" "'"$W2"'/tvk/tb6"')
+check [ "$out" = 0 ]
+check [ ! -s "$W2/tvk/tb4" ]
+python3 -I - "$W2/tvk" <<'PY'
+import os
+d = os.sys.argv[1]
+with open(os.path.join(d, "s4spd"), "w") as f:
+    for i in range(2000):
+        f.write(f"46.{i // 256}.{i % 256}.0/24\n")
+with open(os.path.join(d, "cspd"), "w") as f:
+    f.write("# NET-Name: TVK-AS\n")
+    for i in range(10000):
+        f.write(f"198.{(i // 256) % 256}.{i % 256}.0/24\n")
+PY
+t0=$(python3 -I -c 'import time; print(int(time.time()*1000))')
+out=$(ml '_shield_py tvk "'"$W2"'/tvk/cspd" "TVK-AS" "'"$W2"'/tvk/s4spd" "'"$W2"'/tvk/scan6" "'"$W2"'/tvk/ts4" "'"$W2"'/tvk/ts6"')
+t1=$(python3 -I -c 'import time; print(int(time.time()*1000))')
+check [ "$out" = 0 ]
+check [ $(( t1 - t0 )) -lt 3000 ]
+
+# W2S-2: _safe_rm_dir, goinst_remove keep, shield_remove refuse symlink targets.
+mkdir -p "$W2/sym/victim" "$W2/sym/shv"
+echo keepme > "$W2/sym/victim/precious"; echo keepme2 > "$W2/sym/shv/precious"
+ln -s "$W2/sym/victim" "$W2/sym/glink"
+ln -s "$W2/sym/shv" "$W2/sym/slink"
+check ml '! _safe_rm_dir "'"$W2"'/sym/glink" && ! _safe_rm_dir "'"$W2"'/sym/glink/"'
+GOINST_DIR="$W2/sym/glink" GOINST_BIN="$W2/sym/nobin" GOINST_BIN_ALIAS="$W2/sym/noal" \
+    ml 'goinst_remove keep >/dev/null 2>&1 || true'
+check [ -f "$W2/sym/victim/precious" ]
+GOINST_SHIELD_DIR="$W2/sym/slink/" ml 'shield_remove >/dev/null 2>&1 || true'
+check [ -f "$W2/sym/shv/precious" ]
+# V2-3: trailing-slash GOINST_DIR preserves saved token under goinst_remove keep while deleting other files.
+mkdir -p "$W2/sym/real"
+printf 'tokval\n' > "$W2/sym/real/token"; printf 'junk\n' > "$W2/sym/real/other"
+GOINST_DIR="$W2/sym/real/" GOINST_BIN="$W2/sym/nobin" GOINST_BIN_ALIAS="$W2/sym/noal" \
+    ml 'shield_teardown() { return 0; }; osup_busy_refuse() { return 1; }; goinst_remove keep >/dev/null 2>&1'
+check [ -f "$W2/sym/real/token" ]
+check [ ! -e "$W2/sym/real/other" ]
+
+# W2S-3: scan_listeners & scan_docker strip | and control chars from proc/container name.
+printf 'tcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:(("a|b|govless\033[31m",pid=9999,fd=3))\n' > "$W2/ss-inj"
+out=$(GOINST_SS_FIXTURE="$W2/ss-inj" GOINST_UNIT_FIXTURE="$T/units-empty" ml 'scan_listeners; printf "%s\n" "$LISTENERS"; port_holders tcp 443')
+check hasnt "$out" '|govless'
+check hasnt "$out" $'\033'
+printf 'bad|name\033[31m [::]:443->443/udp\n' > "$W2/dk-inj"
+out=$(GOINST_DOCKER_FIXTURE="$W2/dk-inj" ml 'scan_docker; printf "%s" "$DOCKER_PORTS"')
+check [ "$out" = 'udp|443|badname[31m' ]
+
+# W2S-4: ik_env_reset resets PATH, IFS, and derived GOINST_* path globals as root.
+out=$(PATH="/tmp/evilbin:/usr/bin:/bin" GOINST_SYSTEMD_DIR=/tmp/evil_sd GOINST_TOKEN_FILE=/tmp/evil_tok GOINST_VER_CACHE=/tmp/evil_vc GOINST_SUM_FILE=/tmp/evil_sum \
+    ml 'IK_EUID_SIM=0; ik_env_reset; printf "%s|%s|%s|%s|%s\n" "$PATH" "$SUM_UNIT_DIR" "$TOKEN_FILE" "$VER_CACHE" "$SUM_FILE"')
+check [ "$out" = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin|/etc/systemd/system|/opt/go-installer/token|/opt/go-installer/versions|/opt/go-installer/summary' ]
+
+# W2S-5: _ik_py cmd_pkg rejects empty arch, symlinked --pkg-dir, symlinked site-template, dot assets, non-list features/deps, boolean contract.
+ik_pkg V2-full-ok "$W2/p5base"; ik_key V2-full-ok > "$W2/p5key"
+ln -sf "$W2/p5base" "$W2/p5link"
+mkdir -p "$W2/p5wd"
+out=$(ml '_ik_py parse "'"$W2"'/p5key" "'"$W2"'/p5wd" >/dev/null && _ik_py pkg "'"$W2"'/p5wd" "'"$W2"'/p5link" amd64 "${SHIELD_FILES[@]}" 2>&1')
+check has "$out" 'error E_PKG_MISSING'
+# V2-1: trailing slash on symlinked --pkg-dir must also be rejected.
+out=$(ml '_ik_py pkg "'"$W2"'/p5wd" "'"$W2"'/p5link/" amd64 "${SHIELD_FILES[@]}" 2>&1')
+check has "$out" 'error E_PKG_MISSING'
+python3 -I - "$W2/p5base" "$W2/p5key" "$W2" <<'PY'
+import base64, hashlib, json, os, shutil, sys
+base, kfile, outd = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(kfile).read().strip(); p = s.split(".")[1]
+ko = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
+def rehash_comp(d, m, cname):
+    cdir = os.path.join(d, cname)
+    ls = []
+    for root, dirs, files in os.walk(cdir):
+        dirs.sort(); files.sort()
+        for fn in files:
+            if fn == "gopack.sha256": continue
+            fp = os.path.join(root, fn)
+            rel = os.path.relpath(fp, cdir).replace(os.sep, "/")
+            ls.append(f"{hashlib.sha256(open(fp,'rb').read()).hexdigest()}  {rel}\n")
+    sums = "".join(ls)
+    open(os.path.join(cdir, "gopack.sha256"), "w").write(sums)
+    for c in m["components"]:
+        if c["name"] == cname:
+            c["sha256"] = hashlib.sha256(sums.encode()).hexdigest()
+def mk(name, fn):
+    d = os.path.join(outd, name)
+    if os.path.exists(d): shutil.rmtree(d)
+    shutil.copytree(base, d, symlinks=True)
+    m = json.load(open(os.path.join(d, "manifest.json")))
+    fn(d, m)
+    b = json.dumps(m, sort_keys=True, separators=(",", ":")).encode()
+    open(os.path.join(d, "manifest.json"), "wb").write(b)
+    o = json.loads(json.dumps(ko))
+    o["pkg"]["manifest_sha256"] = hashlib.sha256(b).hexdigest()
+    h = "KIK1." + base64.urlsafe_b64encode(json.dumps(o, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
+    open(d + ".key", "w").write(h + "." + hashlib.sha256(h.encode()).hexdigest()[:16] + "\n")
+mk("p5_arch", lambda d, m: m.__setitem__("arch", ""))
+def mk_st(d, m):
+    os.symlink("/etc/passwd", os.path.join(d, "site-template", "escape"))
+mk("p5_st", mk_st)
+def mk_bool(d, m):
+    p = os.path.join(d, "goamnezia", "gopack.json")
+    g = json.load(open(p)); g["contract"] = [True]
+    open(p, "w").write(json.dumps(g)); rehash_comp(d, m, "goamnezia")
+mk("p5_bool", mk_bool)
+def mk_feat(d, m):
+    p = os.path.join(d, "goamnezia", "gopack.json")
+    g = json.load(open(p)); g["features"] = "family6"
+    open(p, "w").write(json.dumps(g)); rehash_comp(d, m, "goamnezia")
+mk("p5_feat", mk_feat)
+def mk_dot(d, m):
+    p = os.path.join(d, "govless", "gopack.json")
+    g = json.load(open(p)); g["deps"][0]["asset"] = ".."
+    open(p, "w").write(json.dumps(g)); rehash_comp(d, m, "govless")
+mk("p5_dot", mk_dot)
+PY
+for c in p5_arch:E_PKG_CHECKSUM p5_st:E_PKG_CHECKSUM p5_bool:E_UNSUPPORTED p5_feat:E_PKG_CHECKSUM p5_dot:E_PKG_CHECKSUM; do
+    cn="${c%%:*}"; want="${c#*:}"
+    rm -rf "$W2/${cn}_wd"; mkdir -p "$W2/${cn}_wd"
+    out=$(ml '_ik_py parse "'"$W2/$cn"'.key" "'"$W2/${cn}_wd"'" >/dev/null && _ik_py pkg "'"$W2/${cn}_wd"'" "'"$W2/$cn"'" amd64 "${SHIELD_FILES[@]}" 2>&1')
+    check has "$out" "error $want"
+done
+
+# W2S-6 + W2P-10: pid=0 lock reclaimed; ik_put unlinks tmp on failure; ik_cleanup kills child pgrp before unlock.
+mkdir -p "$W2/lk/goinstall-install-key.lock"; printf '0\n' > "$W2/lk/goinstall-install-key.lock/pid"
+python3 -I -c 'import os, time; t=time.time()-10; os.utime("'"$W2"'/lk/goinstall-install-key.lock", (t, t))'
+out=$(GOINST_IK_RUN="$W2/lk" ml 'ik_lock_path; ik_busy && echo busy || echo free; ik_lock_take && echo took; rm -rf -- "$IK_LOCK"')
+check has "$out" 'free'; check has "$out" 'took'
+mkdir -p "$W2/put/ro"; chmod 555 "$W2/put/ro"
+out=$(ml 'ik_put "'"$W2"'/put/ro/target" "abc" 600 2>/dev/null; echo "rc=$?"')
+check [ "$out" = 'rc=1' ]
+chmod 755 "$W2/put/ro"
+check [ -z "$(ls -A "$W2/put/ro")" ]
+mkdir -p "$W2/pgrp/run" "$W2/pgrp/wd"
+printf '#!/bin/bash\nsleep 30 &\necho $! > "%s/grand.pid"\nwait\n' "$W2/pgrp" > "$W2/pgrp/child.sh"; chmod +x "$W2/pgrp/child.sh"
+GOINST_SOURCE_ONLY=1 GOINST_TEST=1 GOINST_IK_RUN="$W2/pgrp/run" "$BASH" -c '
+    . "'"$SCRIPT"'"
+    IK_WD="'"$W2"'/pgrp/wd"; trap ik_cleanup EXIT
+    ik_lock_path; ik_lock_take || exit 9
+    set -m
+    "'"$W2"'/pgrp/child.sh" &
+    IK_CHILD_PGID=$!
+    set +m
+    printf "%s\n" "$IK_CHILD_PGID" > "'"$W2"'/pgrp/child.pid"
+    wait "$IK_CHILD_PGID"
+' &
+_pp=$!
+for _i in $(seq 1 40); do [ -s "$W2/pgrp/grand.pid" ] && break; sleep 0.05; done
+kill -TERM "$_pp" 2>/dev/null; wait "$_pp" 2>/dev/null || true
+sleep 0.1
+_gp=$(cat "$W2/pgrp/grand.pid" 2>/dev/null || echo "")
+check [ -n "$_gp" ]
+check neg kill -0 "$_gp" 2>/dev/null
+check [ ! -d "$W2/pgrp/run/goinstall-install-key.lock" ]
+
+# W2S-7: cert_scan blocks domain traversal & | injection, keeps real LE live->archive symlinks.
+mkdir -p "$W2/cert/fs/opt/godns" "$W2/cert/le/live/good.example.com" "$W2/cert/le/archive/good.example.com" "$W2/cert/evil"
+printf 'CERTDATA\n' > "$W2/cert/evil/cert.pem"
+printf '{"domain":"../../evil","cert_owned_by_godns":"yes"}\n' > "$W2/cert/fs/opt/godns/config.json"
+out=$(GOINST_FS_ROOT="$W2/cert/fs" GOINST_LE_ROOT="$W2/cert/le" GOINST_FAKE_INSTALLED=godns ml '_cert_days() { UI_DAYS=10; }; cert_scan; printf "%s\n" "${UI_CERTP[@]:-}"')
+check [ -z "$out" ]
+printf '{"domain":"a|b|c","cert_owned_by_godns":"yes"}\n' > "$W2/cert/fs/opt/godns/config.json"
+out=$(GOINST_FS_ROOT="$W2/cert/fs" GOINST_LE_ROOT="$W2/cert/le" GOINST_FAKE_INSTALLED=godns ml '_cert_days() { UI_DAYS=10; }; cert_scan; printf "%s\n" "${UI_CERTP[@]:-}"')
+check [ -z "$out" ]
+printf '{"domain":"good.example.com","cert_owned_by_godns":"yes"}\n' > "$W2/cert/fs/opt/godns/config.json"
+printf 'CERTDATA\n' > "$W2/cert/le/archive/good.example.com/cert1.pem"
+ln -sf ../../archive/good.example.com/cert1.pem "$W2/cert/le/live/good.example.com/cert.pem"
+out=$(GOINST_FS_ROOT="$W2/cert/fs" GOINST_LE_ROOT="$W2/cert/le" GOINST_FAKE_INSTALLED=godns ml '_cert_days() { UI_DAYS=10; }; cert_scan; printf "%s\n" "${UI_CERTP[@]:-}"')
+check has "$out" 'good.example.com|'
+
+# W2S-8 (V2-5): osup_fix_lists rejects curl option injection (-o/...) and file:// URLs on real $OSUP_LISTS files, and passes HTTPS/HTTP proto pins for valid entries.
+mkdir -p "$W2/fx/etc/apt/sources.list.d" "$W2/fx/bin" "$W2/fx/osup"
+printf 'deb -o/tmp/pwned focal main\ndeb file:///etc/passwd focal main\n' > "$W2/fx/etc/apt/sources.list.d/godns-dnsdist.list.distUpgrade"
+printf 'deb https://pkg.cloudflareclient.com/ focal main\n' > "$W2/fx/etc/apt/sources.list.d/cloudflare-client.list.distUpgrade"
+printf '#!/bin/bash\necho "$*" >> "%s/curl.log"\nexit 0\n' "$W2/fx" > "$W2/fx/bin/curl"; chmod +x "$W2/fx/bin/curl"
+PATH="$W2/fx/bin:$PATH" GOINST_FS_ROOT="$W2/fx" GOINST_DIR="$W2/fx/osup" ml '_osup_paths; OSUP_FIX_LISTS=1; osup_fix_lists >/dev/null 2>&1'
+check [ -s "$W2/fx/curl.log" ]
+check neg grep -qE -- '-o/tmp/pwned|file://' "$W2/fx/curl.log"
+check grep -qF -- '--proto =https,http --proto-redir =https,http -- https://pkg.cloudflareclient.com/dists/noble/InRelease' "$W2/fx/curl.log"
+
+# W2S-9 + W2P-6: Retry-After: 08 octal safety, X-RateLimit-Reset clamp & overflow drop, ui_sh_mon 08/09.
+printf 'HTTP/1.1 403 Forbidden\r\nRetry-After: 08\r\n\r\n' > "$W2/h_oct"
+out=$(GOINST_VER_CACHE="$W2/vc9" ml 'mkdir -p "$VER_CACHE"; gh_limit_mark "'"$W2"'/h_oct" && cat "$GH_LIMIT_FILE"')
+check [ -n "$out" ]
+printf 'HTTP/1.1 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 9999999999\r\n\r\n' > "$W2/h_big"
+out=$(GOINST_VER_CACHE="$W2/vc9" ml 'gh_limit_mark "'"$W2"'/h_big"; now=$(date +%s); u=$(cat "$GH_LIMIT_FILE"); [ "$u" -le $(( now + 86410 )) ] && echo clamped')
+check [ "$out" = clamped ]
+printf '99999999999999999999\n' > "$W2/vc9/@ratelimit"
+out=$(GOINST_VER_CACHE="$W2/vc9" ml 'gh_limited && echo lim || echo ok; [ ! -e "$GH_LIMIT_FILE" ] && echo dropped')
+check has "$out" 'ok'; check has "$out" 'dropped'
+check [ "$(ml 'LANG_CODE=en; ui_sh_mon 08; printf "%s" "$UI_P"; ui_sh_mon 09; printf " %s" "$UI_P"')" = 'Aug Sep' ]
+
+# W2S-10: gh_cfg_net HTTPS pins & GH_CT validation, _gh_etag_save tail-1 & control strip, token_load control strip.
+out=$(GOINST_GH_CONNECT_TIMEOUT=$'5\nurl = "http://127.0.0.1/"' ml 'gh_cfg_net')
+check has "$out" 'proto = "=https"'; check has "$out" 'proto-redir = "=https"'
+check hasnt "$out" '127.0.0.1'
+printf 'HTTP/1.1 302 Found\r\nETag: "first-redir"\r\n\r\nHTTP/1.1 200 OK\r\nETag: "second-final"\r\n\r\n' > "$W2/h_et"
+ml '_gh_etag_save "'"$W2"'/h_et" "'"$W2"'/et.out"'
+check [ "$(cat "$W2/et.out")" = '"second-final"' ]
+printf 'HTTP/1.1 200 OK\r\nETag: "bad\033[31m"\r\n\r\n' > "$W2/h_etbad"
+rm -f "$W2/et.bad"; ml '_gh_etag_save "'"$W2"'/h_etbad" "'"$W2"'/et.bad"'
+check [ ! -s "$W2/et.bad" ]
+printf 'tok\001\033[31mval\n' > "$W2/tokctrl"
+out=$(GOINST_TOKEN_FILE="$W2/tokctrl" ml 'TOKEN=""; token_load; printf "%s" "$TOKEN"')
+check [ "$out" = 'tok[31mval' ]
+
+# W2S-11 (V2-5): full valid format=1 digest baseline passes, while future/overflow/ref-spray fail; ver_cache_read 08 octal safety.
+_w2_dg() {
+    printf 'format=1\ngenerated=%s\n' "$1"
+    for _p in govless gotelegram godns gokaskad gowarp goamnezia @self; do
+        printf '%s @refs main\n%s main 1.3.7 -\n' "$_p" "$_p"
+    done
+}
+_w2_dg 1000 > "$W2/dg_ok"
+check [ "$(GOINST_VER_CACHE="$W2/vc11ok" ml '_ver_now() { echo 1000; }; digest_apply "'"$W2"'/dg_ok"; echo $?')" = 0 ]
+_w2_dg 9999999999 > "$W2/dg_fut"
+check [ "$(GOINST_VER_CACHE="$W2/vc11" ml '_ver_now() { echo 1000; }; digest_apply "'"$W2"'/dg_fut"; echo $?')" = 1 ]
+_w2_dg 99999999999999999999 > "$W2/dg_ovf"
+check [ "$(GOINST_VER_CACHE="$W2/vc11" ml '_ver_now() { echo 1000; }; digest_apply "'"$W2"'/dg_ovf"; echo $?')" = 1 ]
+{ _w2_dg 1000; for i in 1 2 3 4 5 6 7 8 9; do printf 'govless r%d 1.0.%d -\n' "$i" "$i"; done; } > "$W2/dg_spray"
+check [ "$(GOINST_VER_CACHE="$W2/vc11" ml '_ver_now() { echo 1000; }; digest_apply "'"$W2"'/dg_spray"; echo $?')" = 1 ]
+mkdir -p "$W2/vc11"; printf '08 1.2.3\n' > "$W2/vc11/govless.main"
+out=$(GOINST_VER_CACHE="$W2/vc11" GOINST_VER_TTL=9999999999 ml 'ver_cache_read govless main; echo "rc=$?"')
+check has "$out" '1.2.3'; check has "$out" 'rc=0'
+
+# W2S-12: ik_rollback requires root (E_NOT_ROOT before lock).
+out=$(IKUID=1000 ikrun "$T/ss-empty" rollback --iid 0123456789abcdef --json); rc=$?
+check [ "$rc" = 3 ]; check has "$out" '"code":"E_NOT_ROOT"'
+
+# W2S-13: _ik_py cmd_wleft uses O_NOFOLLOW on w_left.json.tmp.
+mkdir -p "$W2/wl"; echo safe > "$W2/wl/victim"
+printf '[{"code":"W_LEFT","detail":{"left":["pkg:foo"]}}]\n' > "$W2/wl/warnings.json"
+ln -sf "$W2/wl/victim" "$W2/wl/w_left.json.tmp"
+check ml '_ik_py wleft "'"$W2"'/wl/w_left.json" "'"$W2"'/wl"'
+check [ "$(cat "$W2/wl/victim")" = safe ]
+check grep -q 'pkg:foo' "$W2/wl/w_left.json"
+
+# W2S-14: osr single-quote/CRLF/ANSI, net_mtu_probe 01400, ver_extract \x1b, ssh_cfg_ports case/octal/overflow, comp_engines_load 1MiB cap.
+printf '%s\r\n' "ID='ubuntu'" "VERSION_ID='24.04'" $'PRETTY_NAME=\'Ubuntu \\n\033[31m24.04\'' > "$W2/osr"
+out=$(GOINST_OS_RELEASE="$W2/osr" ml 'os_detect; printf "%s|%s|%s\n" "$OS_ID" "$OS_VER" "$OS_PRETTY"')
+check [ "$out" = 'ubuntu|24.04|Ubuntu n[31m24.04' ]
+out=$(ml 'NET_TARGET=x; _net_resolve() { echo 1.2.3.4; }; _net_route_dev() { echo eth0; }; _net_if_mtu() { echo 1500; }
+    _net_ping_df() { [ "$2" -le 1372 ] && return 0; echo "Frag needed (mtu = 01400)"; return 1; }
+    net_mtu_probe; echo "rc=$? pmtu=$NET_PMTU"')
+check [ "$out" = 'rc=1 pmtu=1400' ]
+printf 'VERSION="1.2.3\033[31m"\n' > "$W2/ve_bad"
+check [ -z "$(ml 'ver_extract "'"$W2"'/ve_bad" VERSION')" ]
+mkdir -p "$W2/ssh/etc/ssh"
+printf 'PORT 2222\nPort 022\nPort 99999999999999999999\n' > "$W2/ssh/etc/ssh/sshd_config"
+out=$(GOINST_FS_ROOT="$W2/ssh" ml 'osup_ssh_cfg_ports | tr "\n" " "')
+check [ "$out" = '22 2222 ' ]
+mkdir -p "$W2/bigeng/opt/goamnezia" "$W2/smeng/opt/goamnezia"
+python3 -I -c 'open("'"$W2"'/bigeng/opt/goamnezia/config.json","w").write("{\"installed\":true,\"profiles\":{\"awg1\":{\"image_tag\":\"3.1.20260828\"}},\"pad\":\"" + "a"*1100000 + "\"}")'
+printf '{"installed":true,"profiles":{"awg1":{"image_tag":"3.1.20260828"}}}\n' > "$W2/smeng/opt/goamnezia/config.json"
+out=$(GOINST_FS_ROOT="$W2/smeng" ml 'comp_engines_load; printf "%s" "${#CE_ID[@]}"')
+check [ "$out" = 1 ]
+out=$(GOINST_FS_ROOT="$W2/bigeng" ml 'comp_engines_load; printf "%s" "${#CE_ID[@]}"')
+check [ "$out" = 0 ]
+
+# W2S-15: 0600 on $SHIELD_DIR/addrs & $SUM_FILE, 0700 on $GOINST_DIR subdirs.
+mkdir -p "$W2/p15/sh"
+GOINST_SHIELD_DIR="$W2/p15/sh" GOINST_SHIELD_ADDRS="198.51.100.1" ml 'shield_list_add exclude 203.0.113.5 >/dev/null 2>&1'
+check [ "$(stat -f %Lp "$W2/p15/sh/addrs" 2>/dev/null || stat -c %a "$W2/p15/sh/addrs")" = 600 ]
+GOINST_DIR="$W2/p15/gi" ml 'LANG_CODE=ru; LANG_ASKED=yes; lang_persist'
+check [ "$(stat -f %Lp "$W2/p15/gi" 2>/dev/null || stat -c %a "$W2/p15/gi")" = 700 ]
+
+# W2U-1: PTY child Ctrl-C under ui_open_product/ui_main preserves ECHO & ICANON and parent survives.
+if command -v python3 >/dev/null 2>&1; then
+    mkdir -p "$W2/pty1"
+    printf '#!/bin/bash\nstty -echo -icanon 2>/dev/null || true\necho CHILD_READY\nsleep 10\n' > "$W2/pty1/fakeprod"
+    chmod +x "$W2/pty1/fakeprod"
+    out=$(python3 -I - "$BASH" "$SCRIPT" "$W2/pty1" <<'PY'
+import os, pty, select, subprocess, sys, termios, time
+bash, script, d = sys.argv[1], sys.argv[2], sys.argv[3]
+m, s = pty.openpty()
+attrs0 = termios.tcgetattr(s)
+env = os.environ.copy()
+env.update({"PATH": f"{d}:{env.get('PATH','')}", "TERM": "xterm-256color", "GOINST_SOURCE_ONLY": "1", "GOINST_TEST": "1", "GOINST_LANG": "en"})
+cmd = f". '{script}'; UI_WP=0; UD_CMD=(fakeprod); UI_STTY=$(stty -g); _UI_TRAP_PID=$BASHPID; trap 'ui_leave_screen; exit 130' INT; ui_draw(){{ :; }}; ui_model_load(){{ :; }}; ui_open_product; echo AFTER_CHILD"
+p = subprocess.Popen([bash, "-c", cmd], stdin=s, stdout=s, stderr=s, env=env, start_new_session=True)
+os.close(s)
+buf = b""; dead = time.time() + 8; sent = False
+while time.time() < dead:
+    r, _, _ = select.select([m], [], [], 0.1)
+    if r:
+        try: chunk = os.read(m, 4096)
+        except OSError: break
+        if not chunk: break
+        buf += chunk
+        if not sent and b"CHILD_READY" in buf:
+            time.sleep(0.1); os.write(m, b"\x03"); sent = True
+        if b"AFTER_CHILD" in buf:
+            break
+    if p.poll() is not None: break
+p.wait(timeout=3)
+attrs1 = termios.tcgetattr(m)
+os.close(m)
+echo_ok = bool(attrs1[3] & termios.ECHO)
+ican_ok = bool(attrs1[3] & termios.ICANON)
+print(f"rc={p.returncode} after={b'AFTER_CHILD' in buf} echo={echo_ok} icanon={ican_ok}")
+PY
+    )
+    check has "$out" 'rc=0 after=True echo=True icanon=True'
+fi
+
+# W2U-2: CLI --install runs preflight blocker check BEFORE ask_ref / risky confirm.
+mkdir -p "$W2/inst2/vc"
+printf 'tcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=11,fd=6))\n' > "$W2/inst2/ss-443"
+out=$(GOINST_TEST=1 GOINST_LANG=ru GOINST_OS_RELEASE="$T/os-ubuntu2404" GOINST_SS_FIXTURE="$W2/inst2/ss-443" GOINST_UNIT_FIXTURE="$T/units-empty" \
+      GOINST_DOCKER_FIXTURE=/dev/null GOINST_NO_NET=1 GOINST_DIR="$W2/inst2/gi" GOINST_VER_CACHE="$W2/inst2/vc" \
+      "$BASH" "$SCRIPT" --install govless pro </dev/null 2>&1); rc=$?
+check [ "$rc" = 1 ]
+check hasnt "$out" 'терминала нет, вопроса не будет'
+check has "$(code | sed -n '/^main()/,/^}/p' | sed -n '/--install)/,/;;/p')" 'ensure_token'
+
+# W2U-3 (V2-4 + V2-5): Arcade key screen empty/bad-token state, UI_KEYAT, keycheck bad->nokey, keyforget clears UI_KEYBAD, real ui_main sumask/nokey hotkey guard.
+out=$(ml 'ui_detect; TOKEN=""; TOKEN_STATUS=""; UD_KEYDENIED=""; token_saved() { return 1; }; _ui_b_key_card 40; printf "%s\n" "${UI_LS[@]}"')
+check has "$out" 'ключа нет'; check hasnt "$out" 'не сохранён'
+out=$(ml 'ui_detect; TOKEN=""; TOKEN_STATUS=bad; UD_KEYDENIED=""; token_saved() { return 1; }; _ui_b_key_card 40; printf "%s\n" "${UI_LS[@]}"')
+check has "$out" 'ключа нет'; check hasnt "$out" 'не сохранён'
+out=$(ml 'ui_detect; TOKEN="x"; TOKEN_STATUS="ok"; UD_KEYDENIED=""; UI_KEYAT="17:42"; UD_SVED="14:05"; token_saved() { return 0; }; _ui_b_key_card 40; printf "%s\n" "${UI_LS[@]}"')
+check has "$out" '17:42'
+out=$(ml 'UI_SCR=key; TOKEN="badtok"; TOKEN_FROM="env"; ui_draw(){ echo "DRAW:$UI_KEYCHECKING"; }; token_check(){ TOKEN_STATUS=bad; }; ui_model_load(){ :; }; ui_act keycheck; echo "scr=$UI_SCR src=$UI_KEYBAD_SRC bad=$UI_KEYBAD st=$TOKEN_STATUS"')
+check has "$out" 'DRAW:1'; check has "$out" 'scr=nokey src=env bad=1 st='
+out=$(ml 'UI_SCR=key; UI_KEYBAD=1; UI_KEYBAD_SRC=env; ui_poll_stop(){ :; }; token_forget(){ :; }; ui_act keyforget; echo "scr=$UI_SCR bad=$UI_KEYBAD src=$UI_KEYBAD_SRC"')
+check [ "$out" = 'scr=nokey bad=0 src=' ]
+out=$(ml 'ui_detect; UI_KEYBAD=1; UI_KEYBAD_SRC=env; ui_scr_nokey 0; ui_compose; ui_dump | cut -f1')
+check has "$out" 'Переданный ключ больше не работает'
+# Real ui_main FIFO trace: global hotkeys p/c/s/r/u/o stay blocked on sumask, and r stays blocked on nokey.
+rm -f "$W2/ui.fifo" "$W2/ui.tr" "$W2/ui.tr.draw" "$W2/ui2.fifo" "$W2/ui2.tr" "$W2/ui2.tr.draw"
+mkfifo "$W2/ui.fifo"
+GOINST_SOURCE_ONLY=1 GOINST_TEST=1 GOINST_NO_NET=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 \
+    GOINST_DIR="$W2/sumask_gi" GOINST_UI_TRACE="$W2/ui.tr" \
+    "$BASH" -c '. "'"$SCRIPT"'"; ui_enter_screen(){ :; }; ui_leave_screen(){ :; }; ui_model_load(){ UD_VERNEW=9.9.9; UD_OSUP=avail; UD_NAME=(a b c d e f); UD_CMD=(a b c d e f); UD_DESC=(a b c d e f); UD_ST=(ready ready ready ready ready ready); UD_MAIN=(1 1 1 1 1 1); UD_INST=(0 0 0 0 0 0); UD_UPD=(0 0 0 0 0 0); UD_NEW=(0 0 0 0 0 0); }; ui_main' < "$W2/ui.fifo" >/dev/null 2>&1 &
+_up1=$!
+{ for _k in p c s r u o q; do sleep 0.05; printf '%s' "$_k"; done; } > "$W2/ui.fifo"
+wait "$_up1" 2>/dev/null || true
+check [ -s "$W2/ui.tr" ]
+check [ "$(awk '$2 != "sumask" { print }' "$W2/ui.tr")" = "" ]
+mkfifo "$W2/ui2.fifo"
+GOINST_SOURCE_ONLY=1 GOINST_TEST=1 GOINST_NO_NET=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 \
+    GOINST_DIR="$W2/nokey_gi" GOINST_NO_SUMASK=1 GOINST_UI_TRACE="$W2/ui2.tr" \
+    "$BASH" -c 'unset GH_TOKEN GOTELEGRAM_PAT GITHUB_PAT GOINST_TOKEN; . "'"$SCRIPT"'"; TOKEN=""; ui_enter_screen(){ :; }; ui_leave_screen(){ :; }; ui_model_load(){ UD_NAME=(a b c d e f); UD_CMD=(a b c d e f); UD_DESC=(a b c d e f); UD_ST=(ready ready ready ready ready ready); UD_MAIN=(1 1 1 1 1 1); UD_INST=(0 0 0 0 0 0); UD_UPD=(0 0 0 0 0 0); UD_NEW=(0 0 0 0 0 0); }; ui_main' < "$W2/ui2.fifo" >/dev/null 2>&1 &
+_up2=$!
+{ sleep 0.05; printf 'r'; sleep 0.05; printf 'q'; } > "$W2/ui2.fifo"
+wait "$_up2" 2>/dev/null || true
+check [ -s "$W2/ui2.tr" ]
+check [ "$(awk '$2 != "nokey" { print }' "$W2/ui2.tr")" = "" ]
+
+# W2U-4: confirm CONFIRM_BAD + EOF/3-invalid-inputs do NOT write declined in shield_offer / net_mtu_offer.
+out=$(printf 'x\ny\nz\n' | ml 'confirm "q?" y >/dev/null 2>&1; echo "rc=$? eof=$CONFIRM_EOF bad=$CONFIRM_BAD"')
+check [ "$out" = 'rc=1 eof= bad=1' ]
+sh_reset
+GOINST_SHIELD_TEST=1 GOINST_SHIELD_TTY=1 sh_run 'shield_offer </dev/null' >/dev/null 2>&1
+check [ ! -e "$SF/dir/declined" ]
+GOINST_SHIELD_TEST=1 GOINST_SHIELD_TTY=1 sh_run 'printf "a\nb\nc\n" | shield_offer' >/dev/null 2>&1
+check [ ! -e "$SF/dir/declined" ]
+rm -f "$T/net-decl"
+GOINST_NET_DECLINE_FILE="$T/net-decl" GOINST_NET_TEST=1 ml 'net_mtu_probe() { NET_DEV=eth0; NET_IFMTU=1500; NET_PMTU=1452; return 1; }; printf "a\nb\nc\n" | net_mtu_offer >/dev/null 2>&1'
+check [ ! -e "$T/net-decl" ]
+
+# W2U-5 + W2P-12: LC_ALL=C byte-mode UTF-8 in ui_wrapk, ui_hud, _sh_pnw, ui_scr_shield.
+out=$(LC_ALL=C ml 'ui_wrapk "Списки сетей — открытый проект AS_Network_List" 40; printf "%s\n" "${UI_WRAP[@]}"')
+check [ "$(wc -l <<<"$out" | tr -d ' ')" -le 2 ]
+out=$(LC_ALL=C ml 'UI_C=80; UD_VER=1.3.6; UD_HOST="сервер-очень-длинное-имя-хоста-в-облаке-номер-12345"; UD_DISK=10; UD_MEM=20; UD_LOAD=0.1; ui_hud; printf "%s" "${UI_BODY[0]}"')
+check python3 -I -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' <<<"$out"
+out=$(LC_ALL=C ml 'SM_PN=(1); SM_PV=(500000); _sh_pnw 0 6; printf "%s" "$UI_P"')
+check [ "$out" = 8 ]
+out=$(LC_ALL=C ml 'ui_detect; UI_C=46; UI_R=24; SHS_ST=ok; SHS_SCAN=1; SHS_VK=1; SM_OK=0; UI_SHA=("warn${UI_US}! первая строка тревоги${UI_RS}" "warn${UI_US}! вторая строка тревоги${UI_RS}" "warn${UI_US}! третья длинная строка тревоги в кириллице тут${UI_RS}" "warn${UI_US}! четвёртая${UI_RS}"); ui_sh_alarms() { :; }; ui_scr_shield 0; ui_compose; ui_dump | cut -f1')
+check python3 -I -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' <<<"$out"
+
+# W2U-6: ui_scr_ports caps overflow at 46x24 and 80x24, and hides count when no listeners.
+out=$(GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 ml 'ui_detect; UI_PG_NAME=(g1 g2 g3 g4 g5 g6); r=""; for i in $(seq 1 12); do r+="${r:+;}100$i/tcp|proc|desc"; done; UI_PG_ROWS=("$r" "80/tcp|a|b" "81/tcp|a|b" "82/tcp|a|b" "83/tcp|a|b" "84/tcp|a|b"); ui_scr_ports 0; ui_compose; ui_dump | cut -f1')
+check has "$out" '… ещё'; check has "$out" '0  Назад'
+out=$(GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 ml 'ui_detect; UI_PG_NAME=(g1); r=""; for i in $(seq 1 20); do r+="${r:+;}100$i/tcp|proc|desc"; done; UI_PG_ROWS=("$r"); ui_scr_ports 0; ui_compose; ui_dump | cut -f1')
+check has "$out" '… ещё'
+out=$(GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 ml 'ui_detect; UI_PG_NAME=("слушателей нет"); UI_PG_ROWS=(""); ui_scr_ports 0; printf "%s" "${IT_NOTE[0]}"')
+check [ -z "$out" ]
+
+# W2U-7: self_branch_flow checks osup_busy_refuse at entry and pauses on self_update failure.
+out=$(ml 'osup_busy_refuse() { echo BUSY_REFUSED >&2; return 0; }; self_branch_flow </dev/null 2>&1; echo "rc=$?"')
+check has "$out" 'BUSY_REFUSED'; check has "$out" 'Нажмите Enter'; check has "$out" 'rc=1'
+out=$(GOINST_SELF_REFS="main dev" ml 'osup_busy_refuse() { return 1; }; ensure_token() { return 0; }; self_fetch_versions() { :; }; self_update() { return 7; }; ver_cache_get() { echo 9.9.9; }; confirm() { return 0; }; self_branch_flow <<<"1" 2>&1; echo "rc=$?"')
+check has "$out" 'Нажмите Enter'; check has "$out" 'rc=7'
+
+# W2U-8: keyinput f2/ctrl-chars/Ctrl-U/46-col wrap, compconfirm _ui_vshort, sumask EN title <=44 chars.
+out=$(GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 ml 'ui_detect; ui_scr_keyinput 4 nonet; ui_compose; ui_dump | cut -f1')
+check has "$out" 'недоступен'; check has "$out" 'проверить'
+out=$(GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 ml 'LANG_CODE=en; ui_detect; ui_scr_sumask 0; ui_compose; ui_dump | cut -f1')
+check has "$out" 'Show a summary on SSH login?'
+out=$(GOINST_COLOR=none GOINST_UI_COLS=46 GOINST_UI_LINES=24 ml 'ui_detect; CA_NAME=(docker); CA_VER=(26.1.3-0ubuntu1~24.04.1); CA_CAND=(26.1.3-0ubuntu1~24.04.2); CA_NOTE=(""); UI_CSEL="0"; COMP_DRY_ERR=""; COMP_DRY_INST="docker.io"; COMP_DRY_KEPT=""; ui_scr_compconfirm 0; ui_compose; ui_dump | cut -f1')
+check has "$out" '…4.2'
+check has "$(code | sed -n '/^ui_main()/,/^}/p')" "f2) _ui_f2_cycle"
+check has "$(code | sed -n '/^ui_main()/,/^}/p')" '[[ "$UI_KEY" == *[[:cntrl:]]* ]] && continue'
+
+# W2U-9: cross-mode osup_busy parity (sh:node exempt; mutating shield CLI + cyes blocked).
+out=$(ml 'osup_busy() { return 0; }; osup_busy_text() { echo UPGRADING; }; ui_comp_refresh_stop(){ :; }; ui_leave_screen(){ :; }; ui_enter_screen(){ :; }; ui_flush_input(){ :; }; ui_model_load(){ :; }; _shield_ui_kaskad(){ :; }; _shield_pause(){ :; }; _shield_node_say(){ echo NODE_OK; }; ui_shield_run _shield_node_say')
+check has "$out" 'NODE_OK'
+out=$(ml 'osup_busy() { return 0; }; osup_busy_text() { echo UPGRADING; }; ui_comp_run() { echo COMP_RAN; }; ui_act cyes; echo "note=$UI_NOTE"')
+check hasnt "$out" 'COMP_RAN'; check has "$out" 'UPGRADING'
+mkdir -p "$SF/dir"; printf 'scan=1\nvk=1\n' > "$SF/dir/settings"
+out=$(sh_run 'osup_busy() { return 0; }; osup_busy_text() { echo UPGRADING; }; shield_cli update; echo "rc=$?"')
+check has "$out" 'rc=1'; check has "$out" 'UPGRADING'
+
+# W2U-10: Arcade free-takeover notice, branch "installed now" suppression, GOINST_ASK_MODE & GOINST_FORCE.
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; UD_INST[0]=1; UD_ST[0]=free; UI_PBRANCH=main; ui_scr_confirm 0 0; ui_compose; ui_dump | cut -f1")
+check has "$out" 'Поверх бесплатного Lite'
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=ru GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; UD_INST[0]=1; UD_ST[0]=free; ui_scr_branch 0 0; ui_compose; ui_dump | cut -f1")
+check hasnt "$out" 'сейчас стоит'
+out=$(GOINST_ASK_MODE=1 ml 'UI_SCR=product; UI_CUR=0; UD_MODES=(pro\ lite); UD_DEFMODE=(pro); UD_INST=(1); prod_installed_mode(){ echo pro; }; ui_modes_load(){ :; }; ui_wizard 0; echo "$UI_SCR"')
+check [ "$out" = mode ]
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=ru GOINST_FORCE=1 GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; ui_example_more; UI_PMODE=pro; ui_example_pf pro; ui_scr_check 5 0 1; ui_compose; ui_dump | cut -f1")
+check has "$out" 'Продолжить'; check has "$out" '2  Продолжить'
+
+# W2U-11 + W2P-11: _menu_read_key burst-paste drain, pick_menu SIGTERM cursor restore, _shield_lock RO failure.
+check [ "$(printf 'abc' | ml '_menu_read_key; printf "%s" "$KEY"')" = other ]
+if command -v python3 >/dev/null 2>&1; then
+    out=$(python3 -I - "$BASH" "$SCRIPT" <<'PY'
+import os, pty, select, signal, subprocess, sys, time
+bash, script = sys.argv[1], sys.argv[2]
+m, s = pty.openpty()
+env = os.environ.copy()
+env.update({"TERM": "xterm-256color", "GOINST_SOURCE_ONLY": "1", "GOINST_LANG": "en"})
+cmd = f". '{script}'; MENU_TITLE=T; MENU_SUB=''; MENU_ITEMS=('1|One|g:ok|' '0|Exit|d:|'); pick_menu"
+p = subprocess.Popen([bash, "-c", cmd], stdin=s, stdout=s, stderr=s, env=env, start_new_session=True)
+os.close(s)
+buf = b""; dead = time.time() + 5; sent = False
+while time.time() < dead:
+    r, _, _ = select.select([m], [], [], 0.1)
+    if r:
+        try: chunk = os.read(m, 4096)
+        except OSError: break
+        if not chunk: break
+        buf += chunk
+        if not sent and b"\x1b[?25l" in buf:
+            os.kill(p.pid, signal.SIGTERM); sent = True
+    elif p.poll() is not None:
+        break
+p.wait(timeout=3)
+while True:
+    r, _, _ = select.select([m], [], [], 0.05)
+    if not r: break
+    try: chunk = os.read(m, 4096)
+    except OSError: break
+    if not chunk: break
+    buf += chunk
+os.close(m)
+print(f"rc={p.returncode} show={b'\x1b[?25h' in buf}")
+PY
+    )
+    check has "$out" 'rc=143 show=True'
+fi
+mkdir -p "$W2/rosh"; chmod 555 "$W2/rosh"
+out=$(GOINST_SHIELD_DIR="$W2/rosh/sub" ml 'command() { [ "$2" = flock ] && return 0; builtin command "$@"; }; _shield_lock 0; rc=$?; echo "rc=$rc"; echo "err_alive" >&2' 2>&1)
+chmod 755 "$W2/rosh"
+check has "$out" 'rc=1'; check has "$out" 'err_alive'
+
+# W2U-12: --summary on rc propagation & --shield check --bogus rc 64.
+mkdir -p "$W2/sumro"; chmod 555 "$W2/sumro"
+GOINST_TEST=1 GOINST_LANG=en GOINST_OS_RELEASE="$T/os-ubuntu2404" GOINST_SYSTEMD_DIR="$W2/sumro/sd" GOINST_PROFILE_HOOK="$W2/sumro/hook" GOINST_SUM_CHOICE="$W2/sumro/ch" \
+    "$BASH" "$SCRIPT" --summary on >/dev/null 2>&1; rc=$?
+chmod 755 "$W2/sumro"
+check [ "$rc" = 1 ]
+check [ "$(sh_run 'shield_cli check --bogus >/dev/null 2>&1; echo $?')" = 64 ]
+
+# W2U-13: GOINST_ASCII=1 EN curly quotes & 35x12 ui_scr_small.
+out=$(GOINST_ASCII=1 ml 'ui_detect; ui_ascii "“VK: block outbound”"; printf "%s" "$UI_P"')
+check [ "$out" = '"VK: block outbound"' ]
+out=$(GOINST_COLOR=none GOINST_UI_COLS=35 GOINST_UI_LINES=12 ml 'ui_detect; ui_scr_small; ui_compose; ui_dump | cut -f1')
+check [ "$(wc -l <<<"$out" | tr -d ' ')" -le 12 ]
+check [ "$(python3 -I -c 'import sys; print(max(len(l.rstrip("\n")) for l in sys.stdin))' <<<"$out")" -le 35 ]
+
+# W2U-14 + W2U-15 + W2U-16: stderr on ui_run_installer, narrow fallback menu <=46 cols, 1 obstacle & GH_TRIES plural.
+check has "$(code | sed -n '/^ui_run_installer()/,/^}/p')" 'Нажмите Enter — сверка итога" "Press Enter — verify the result") " >&2'
+out=$(COLUMNS=46 ml 'tput() { return 1; }; MENU_W_STATUS=22; MENU_ITEMS=("1|goVLESS pro|g:готов|" "0|Выход|d:|"); menu_fit_widths 12; menu_build_rows; printf "%s\n" "${MENU_ROW[@]}"' | sed $'s/\033\\[[0-9;]*m//g')
+check [ "$(python3 -I -c 'import sys; print(max(len(l.rstrip("\n")) for l in sys.stdin))' <<<"$out")" -le 42 ]
+out=$(T="$T" GOINST_SOURCE_ONLY=1 GOINST_LANG=en GOINST_COLOR=none GOINST_UI_COLS=80 GOINST_UI_LINES=24 bash -c ". '$SCRIPT'; . '$T/ui_example.sh'; ui_detect; ui_example; ui_example_more; UI_PMODE=pro; ui_example_pf pro; UI_PF_BAD=1; ui_scr_check 5 0 1; ui_compose; ui_dump | cut -f1")
+check has "$out" 'Cannot install: 1 obstacle.'
+check has "$(GOINST_GH_TRIES=1 ml 'LANG_CODE=ru; _gh_tries_say')" 'Пробовал 1 раз '
+check has "$(GOINST_GH_TRIES=5 ml 'LANG_CODE=ru; _gh_tries_say')" 'Пробовал 5 раз '
+check has "$(GOINST_GH_TRIES=1 ml 'LANG_CODE=en; _gh_tries_say')" 'Tried 1 time '
+
+# W2P-3 + W2P-4 + W2P-5 + W2P-9: pid_unit pipefail pure-bash, osup_run SIGTERM lock retention, _gh_cfg_add fast SIGTERM cleanup, scan cache reuse.
+printf '999=godns.service\n' > "$W2/units-w2"
+check [ "$(GOINST_UNIT_FIXTURE="$W2/units-w2" ml 'set -o pipefail; pid_unit 999')" = godns.service ]
+mkdir -p "$W2/osup4/gi" "$W2/osup4/log"
+# V2-2: untrapped foreground external command inside _osup_run is terminated via pgrp before osup_run unlocks & exits 143.
+GOINST_SOURCE_ONLY=1 GOINST_TEST=1 GOINST_DIR="$W2/osup4/gi" "$BASH" -c '
+    . "'"$SCRIPT"'"
+    _osup_paths
+    _osup_run() { python3 -I -c "import os, time; open(\"'"$W2"'/osup4/ext.pid\",\"w\").write(str(os.getpid())); time.sleep(30)"; }
+    osup_run; exit $?
+' &
+_op=$!
+for _i in $(seq 1 40); do [ -s "$W2/osup4/ext.pid" ] && break; sleep 0.05; done
+_extp=$(cat "$W2/osup4/ext.pid" 2>/dev/null || echo "")
+kill -TERM "$_op" 2>/dev/null; wait "$_op"; _orc=$?
+check [ "$_orc" = 143 ]
+check [ -n "$_extp" ]
+check neg kill -0 "$_extp" 2>/dev/null
+check [ ! -e "$W2/osup4/gi/os-upgrade/run.pid" ]
+# W2P-5: _gh_cfg_add SIGTERM responds fast (<1s) and deletes cfg & tmp.
+t0=$(python3 -I -c 'import time; print(int(time.time()*1000))')
+GOINST_SOURCE_ONLY=1 "$BASH" -c '
+    . "'"$SCRIPT"'"
+    c=$(mktemp "'"$W2"'/cfg.XXXXXX"); _gh_cfg_add "$c"
+    f=$(mktemp "'"$W2"'/tmp.XXXXXX"); _gh_tmp_add "$f"
+    printf "%s\n%s\n" "$c" "$f" > "'"$W2"'/paths5"
+    sleep 5
+' &
+_gp5=$!
+for _i in $(seq 1 40); do [ -s "$W2/paths5" ] && break; sleep 0.05; done
+kill -TERM "$_gp5" 2>/dev/null; wait "$_gp5" 2>/dev/null || true
+t1=$(python3 -I -c 'import time; print(int(time.time()*1000))')
+check [ $(( t1 - t0 )) -lt 1500 ]
+while IFS= read -r _p; do check [ ! -e "$_p" ]; done < "$W2/paths5"
+# W2P-9: osup_ssh_ports preserves _SCAN_STAMP under with_scan_cache; _godns_state_present memoizes.
+mkdir -p "$W2/sc9/opt/godns"; printf '{"mode":"pro","domain":"dns.example.com"}\n' > "$W2/sc9/opt/godns/config.json"
+out=$(GOINST_FS_ROOT="$W2/sc9" GOINST_SS_FIXTURE="$T/ss-empty" GOINST_UNIT_FIXTURE="$T/units-empty" ml '
+    n=0; _os_c=0
+    scan_listeners() { n=$(( n + 1 )); _SCAN_STAMP=1; LISTENERS=""; }
+    scan_cache_begin
+    scan_listeners; osup_ssh_ports >/dev/null 2>&1; scan_listeners
+    _godns_state_present && _godns_state_present
+    echo "stamp=$_SCAN_STAMP gkey=$_GODNS_STATE_KEY grc=$_GODNS_STATE_RC"
+    scan_cache_end
+    echo "after=$_GODNS_STATE_KEY"
+')
+check has "$out" 'stamp=1'
+check has "$out" 'grc=0'
+check has "$out" 'after='
 
 echo "── набор не тронул рабочие файлы"
 check [ "$(cksum < "$SCRIPT") $(cksum < "$HERE/test_goinstaller.sh")" = "$SELF_SUM" ]

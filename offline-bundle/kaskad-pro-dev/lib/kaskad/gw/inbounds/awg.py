@@ -61,8 +61,9 @@ CORE = ("amneziawg-go", "awg")
 MARKERS = {"amneziawg-go": b"disable_cookies", "awg": b"DisableCookies"}
 # Download of the core when nothing is on disk (the panel, the bot, the CLI and the menu alike): bin/ of the
 # repository, main then test, with the GitHub key — the same files and the same key as install.sh egress_awg_fetch.
-CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else anten-ka/kaskad-pro
+CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else r00t-man/srv (public mirror)
 CORE_REFS = ghkey.REFS
+CORE_PATH = getattr(ghkey, "CORE_PATH", "bin")
 CORE_MAX = 64 * 1024 * 1024                  # bytes per file: a bigger answer is not the core
 UAPI_DIR = "/var/run/amneziawg"
 PORT_RANGE = (30000, 60999)
@@ -160,7 +161,7 @@ def core_on_disk():
 def needs_key():
     """AmneziaWG cannot be installed for want of a GitHub key: no key to download the core, and no core on disk.
     The panel shows «Ввести ключ GitHub» right on the card by it (``needs_key`` of GET /api/gw/inbounds)."""
-    return not gh_token() and not core_on_disk()
+    return CORE_REPO != "r00t-man/srv" and not gh_token() and not core_on_disk()
 
 
 def _wanted(arch):
@@ -170,12 +171,17 @@ def _wanted(arch):
 def fetch_core(runner, arch):
     """Download ``bin/{amneziawg-go,awg}-linux-<arch>`` (main, then test) with the GitHub key into the egress core
     directory /etc/kaskad/egress/awg — where the menu's egress_ensure_awg puts it too. -> the directory."""
+    if os.environ.get("KASKAD_OFFLINE") == "1":
+        raise InboundError(tr("gw_in_awg.err.no_key", arch=arch, files=_wanted(arch)),
+                           data={"needs_key": False, "key": "offline-bundle"})
     first = gh_token()
     tokens = [first] if first else []
     if gh_token is _ORIG_GH_TOKEN:
         for cand, _src in ghkey.ordered_candidates():
             if cand and cand not in tokens:
                 tokens.append(cand)
+    if not tokens and CORE_REPO == "r00t-man/srv":
+        tokens = [""]                     # the public mirror needs no key
     if not tokens:
         raise InboundError(tr("gw_in_awg.err.no_key", arch=arch, files=_wanted(arch)),
                            data={"needs_key": True, "key": "none"})
@@ -191,8 +197,11 @@ def fetch_core(runner, arch):
             for ref in CORE_REFS:
                 got = {}
                 for name in CORE:
-                    url = "https://raw.githubusercontent.com/%s/%s/bin/%s-linux-%s" % (CORE_REPO, ref, name, arch)
-                    req = urllib.request.Request(url, headers={"Authorization": "token " + tok, "User-Agent": "kaskad"})
+                    url = "https://raw.githubusercontent.com/%s/%s/%s/%s-linux-%s" % (CORE_REPO, ref, CORE_PATH, name, arch)
+                    headers = {"User-Agent": "kaskad"}
+                    if tok:
+                        headers["Authorization"] = "token " + tok
+                    req = urllib.request.Request(url, headers=headers)
                     try:
                         with ghkey.open_github(req, 90) as r:            # the key stays with GitHub
                             data = r.read(CORE_MAX + 1)
@@ -227,6 +236,8 @@ def fetch_core(runner, arch):
                 for name in CORE:
                     os.rename(got[name], os.path.join(dst, name))
                 for bad_tok in tried_404:
+                    if not bad_tok:
+                        continue
                     try:
                         ghkey.remember(bad_tok, {"ok": False, "reason": "bad",
                                                  "error": tr("ghkey.no_repo", repo=ghkey.REPO)})
@@ -253,7 +264,8 @@ def fetch_core(runner, arch):
             break
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    raise InboundError(tr("gw_in_awg.err.fetch", why=last), data={"needs_key": True, "key": "bad"} if refused else None)
+    raise InboundError(tr("gw_in_awg.err.fetch", why=last),
+                       data={"needs_key": CORE_REPO != "r00t-man/srv", "key": "bad"} if refused else None)
 
 
 def install_core(runner):

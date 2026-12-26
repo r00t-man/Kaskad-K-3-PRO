@@ -73,7 +73,7 @@ ga_capture() {
     if type ga_mktemp_secret >/dev/null 2>&1; then
         __tmp=$(ga_mktemp_secret gacap) || return 1
     else
-        __tmp=$(mktemp) || return 1
+        __tmp=$(mktemp "${TMPDIR:-/tmp}/goamnezia-cap.$$.XXXXXX") || return 1
     fi
     "$@" >"$__tmp" || __rc=$?
     printf -v "$__var" '%s' "$(<"$__tmp")"
@@ -682,19 +682,30 @@ docker_ensure_installed() {
             return 1
         fi
     fi
-    if [ "$(systemctl is-active docker 2>/dev/null)" != "active" ]; then
-        systemctl enable --now docker >/dev/null 2>&1
-        sleep 3
-        if [ "$(systemctl is-active docker 2>/dev/null)" != "active" ]; then
-            ga_err docker_not_running "$(t docker_err_not_running)"
-            return 1
-        fi
-    fi
-    if ! ga_docker info >/dev/null 2>&1; then
+    # A freshly installed daemon can be activating or have an unready socket.
+    # Earlier inventory probes can also have cached an absent/older daemon.
+    local state attempt
+    local -a info=(docker info)
+    command -v timeout >/dev/null 2>&1 && info=(timeout -k 1 4 docker info)
+    state=$(systemctl is-active docker 2>/dev/null) || :
+    case "$state" in
+        active|activating) ;;
+        *) systemctl enable --now docker >/dev/null 2>&1 || : ;;
+    esac
+    for ((attempt=0; attempt<10; attempt++)); do
+        [ "$attempt" = 0 ] || sleep 1
+        state=$(systemctl is-active docker 2>/dev/null) || :
+        [ "$state" = active ] || continue
+        docker_stale_reset
+        docker_api_pin
+        if "${info[@]}" >/dev/null 2>&1; then return 0; fi
+    done
+    if [ "$state" = active ]; then
+        ga_err docker_api_unavailable "$(t docker_err_api)"
+    else
         ga_err docker_not_running "$(t docker_err_not_running)"
-        return 1
     fi
-    return 0
+    return 1
 }
 
 docker_ensure_network() {
@@ -710,8 +721,15 @@ docker_ensure_network() {
     # Массив зовём напрямую (в нём флаги приложения Amnezia дословно), поэтому
     # версию API закрепляем отдельным вызовом — обёртки ga_docker тут нет.
     docker_api_pin
-    if ! "${cmd[@]}" >/dev/null 2>&1; then
-        ga_err docker_network_failed "$(tf docker_err_network "$GA_DOCKER_NET")"
+    local failure
+    if ! failure=$("${cmd[@]}" 2>&1 >/dev/null); then
+        # Never forward raw daemon errors. The product requires its fixed subnet.
+        case "${failure,,}" in
+            *"pool overlaps"*|*"overlaps with other"*) ga_err docker_network_overlap "$(t docker_err_overlap)" ;;
+            *"no space left on device"*) ga_err docker_network_space "$(t docker_err_space)" ;;
+            *iptables*|*nftables*|*ip6tables*) ga_err docker_network_firewall "$(t docker_err_firewall)" ;;
+            *) ga_err docker_network_failed "$(tf docker_err_network "$GA_DOCKER_NET")" ;;
+        esac
         return 1
     fi
     return 0
@@ -818,7 +836,7 @@ docker_build() {
     fi
     [ -f "$dir/Dockerfile" ] || { ga_err build_failed "$(tf docker_err_dockerfile "$dir")" 3; return 3; }
     local out
-    out=$(mktemp) || return 1
+    out=$(ga_mktemp build) || return 1
     if ! ga_docker build -t "$image" "$dir" >"$out" 2>&1; then
         # Сначала строки с причиной: шаг мастера показывает только первые три
         # строки ошибки, и хвост сборки из «Running in …» и пустых строк ничего
@@ -831,6 +849,14 @@ docker_build() {
     fi
     rm -f "$out"
     return 0
+}
+
+# docker_prune_build_layers — висячие слои сборок профилей продукта (<none>:<none> с меткой goamnezia.build=1,
+# ga_amn_build_context): их оставляет прерванная сборка (kill -9). Образы с именем prune не трогает, слои без
+# метки (чужие сборки) — тоже (Н-21).
+docker_prune_build_layers() {
+    if ga_dry; then ga_dry_echo "docker image prune -f --filter label=goamnezia.build=1"; return 0; fi
+    ga_docker image prune -f --filter label=goamnezia.build=1 >/dev/null 2>&1
 }
 
 docker_image_exists() {
@@ -894,7 +920,7 @@ docker_container_state() {
         return 0
     fi
     docker_api_pin
-    errf=$(mktemp 2>/dev/null) || errf=""
+    errf=$(ga_mktemp dkst 2>/dev/null) || errf=""
     if st=$(command docker inspect -f '{{.State.Status}}' "$name" 2>"${errf:-/dev/null}"); then
         [ -n "$errf" ] && rm -f "$errf"
         case "$st" in
@@ -1575,7 +1601,7 @@ docker_api() {
     local method="$1" path="$2" body="${3:-}" sock code resp
     sock=$(ga_docker_socket) && [ -S "$sock" ] || return 2
     command -v curl >/dev/null 2>&1 || return 2
-    resp=$(mktemp 2>/dev/null) || return 1
+    resp=$(ga_mktemp dkapi 2>/dev/null) || return 1
     if [ -n "$body" ]; then
         code=$(printf '%s' "$body" | curl -s --max-time 60 --unix-socket "$sock" -X "$method" \
             -H 'Content-Type: application/json' --data-binary @- -o "$resp" -w '%{http_code}' "http://localhost$path" 2>/dev/null)

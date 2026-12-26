@@ -91,12 +91,57 @@ def new_iid():
 REC_PLACES = ("panel", "cli")
 
 
+_DOCKER_CAUSES = ("podman", "package", "lock", "space", "dns", "service", "api", "network", "overlap", "firewall")
+_INSTALL_CAUSES = ("lock", "space")
+_REASON_CAUSES = {
+    "lock": "lock",
+    "apt_lock": "lock",
+    "dpkg_lock": "lock",
+    "space": "space",
+    "disk_full": "space",
+    "no_space": "space",
+}
+
+
+def docker_code(code, detail):
+    """Keep the installer contract code. Only our known substeps can become support codes."""
+    if code != "E_INSTALL_FAILED" or not isinstance(detail, dict) or detail.get("product") != "goamnezia":
+        return None
+    step = detail.get("step")
+    if not isinstance(step, str) or step.partition(":")[0] != "docker":
+        return None
+    cause = step.partition(":")[2]
+    return "E_DOCKER_" + cause.upper() if cause in _DOCKER_CAUSES else "E_DOCKER"
+
+
+def install_code(code, detail):
+    """Classify non-docker E_INSTALL_FAILED substeps (<step>:lock or <step>:space) into fixed support codes."""
+    if code != "E_INSTALL_FAILED" or not isinstance(detail, dict):
+        return None
+    step = detail.get("step")
+    if not isinstance(step, str) or ":" not in step:
+        return None
+    base, _, cause = step.partition(":")
+    if not base or (detail.get("product") == "goamnezia" and base == "docker") \
+            or not result._TOKEN.match(base) or cause not in _INSTALL_CAUSES:
+        return None
+    return "E_INSTALL_" + cause.upper()
+
+
 def text(code, detail=None, message=None, rec=None):
     """The words of a code for a person, in the language of the moment (раздел 7.2 п. 8): our own text by ``code``;
     the node's ``message`` — only a cleaned detail after it; a step of the product for E_INSTALL_FAILED (К0 п. 11).
     ``rec`` — the refusal is by Kaskad's own record of the address (_same_host: NodeError.record; never a key of the
     detail — a node's answer may carry any) and where it is said: "panel" (the window offers «Удалить ноду»), "cli"
     (the command); True — the words name neither (the wizard)."""
+    diagnostic = docker_code(code, detail)
+    if diagnostic:
+        return tr("gw_nodes.code." + diagnostic)
+    ic = install_code(code, detail)
+    if ic:
+        base_step = detail["step"].partition(":")[0]
+        prod = _title(detail["product"]) if detail.get("product") in kik.PRODUCTS else "goAmnezia Pro / goVLESS"
+        return tr("gw_nodes.code." + ic, product=prod, step=result.clean(base_step, 32))
     d = dict((k, result.clean(v, 80) if isinstance(v, str) else v) for k, v in (detail or {}).items()
              if not isinstance(v, (dict, list)))
     if isinstance(d.get("product"), str):
@@ -150,6 +195,8 @@ def _variant(code, d):
         v = d["reason"]
     elif code == "E_CAPS_OLD" and str(d.get("product") or "").lower() == "goinstaller":
         v = "goinstaller"                           # Н-75: goInstaller itself cannot (or is not there) — not «{product}»
+    elif code == "E_ROLLBACK_PENDING" and isinstance(d.get("iid"), str) and kik.IID(d["iid"]):
+        v = "rolled_back" if d.get("rolled_back") is True else "iid"
     elif code == "E_NODE_PRESENT" and d.get("why") == "same":
         v = "same"                                  # NODE-RETAKE: this very node, in the list under another address
     elif code == "E_PRODUCT_PRESENT" and d.get("take") == "no":
@@ -381,8 +428,14 @@ def pilot_tls_ok(outbound, host, domain):
         return False
     stream = outbound.get("streamSettings") or {}
     tls = stream.get("tlsSettings") or {}
-    servers = (outbound.get("settings") or {}).get("vnext") or []
-    return (len(servers) == 1 and servers[0].get("address") in (host, domain) and servers[0].get("port") == 443
+    settings = outbound.get("settings") if isinstance(outbound.get("settings"), dict) else {}
+    if "vnext" in settings:
+        servers = settings.get("vnext") or []
+        ep_ok = len(servers) == 1 and isinstance(servers[0], dict) \
+            and servers[0].get("address") in (host, domain) and servers[0].get("port") == 443
+    else:
+        ep_ok = settings.get("address") in (host, domain) and settings.get("port") == 443
+    return (ep_ok
             and stream.get("network") in ("tcp", "raw") and stream.get("security") == "tls"
             and tls.get("serverName") == domain and tls.get("allowInsecure", False) is False
             and tls.get("verifyPeerCertByName", domain) == domain and not tls.get("pinnedPeerCertSha256"))
@@ -785,9 +838,40 @@ def fetch_result(sess, task):
         raise _agent_fail(doc)
     res = doc.get("result")
     try:
-        return result.parse(res)
+        parsed = result.parse(res)
     except result.ResultError as e:
         raise NodeError(e.code)
+    # A legacy product can only say "docker". Never replace a specific product
+    # step, or take any journal text from the agent into the task.
+    reason = doc.get("docker_failure")
+    if (reason in _DOCKER_CAUSES and parsed["detail"].get("step") == "docker"
+            and docker_code(parsed["code"], parsed["detail"]) and parsed["status"] == "failed"):
+        return dict(parsed, detail=dict(parsed["detail"], step="docker:" + reason))
+    if parsed["status"] == "failed" and parsed["code"] == "E_INSTALL_FAILED":
+        cause = doc.get("install_failure")
+        d = dict(parsed["detail"])
+        step_of = d.get("step")
+        prod_of = d.get("product")
+        fp = next((p for p in parsed["products"]
+                   if isinstance(p, dict) and p.get("status") == "failed"
+                   and isinstance(p.get("detail"), dict)
+                   and (not prod_of or p.get("id") == prod_of)), None)
+        if fp:
+            step_of = step_of or fp["detail"].get("step")
+            prod_of = prod_of or fp.get("id")
+        if cause not in _INSTALL_CAUSES:
+            for src in (d, fp["detail"] if fp else {}):
+                raw_reason = src.get("reason")
+                if isinstance(raw_reason, str) and raw_reason.lower() in _REASON_CAUSES:
+                    cause = _REASON_CAUSES[raw_reason.lower()]
+                    break
+        if (cause in _INSTALL_CAUSES and isinstance(step_of, str) and ":" not in step_of
+                and not (prod_of == "goamnezia" and step_of == "docker") and result._TOKEN.match(step_of)):
+            d["step"] = step_of + ":" + cause
+            if prod_of in kik.PRODUCTS:
+                d.setdefault("product", prod_of)
+            return dict(parsed, detail=d)
+    return parsed
 
 
 def _verify_result(res, task):
@@ -888,6 +972,8 @@ def cleanup(sess, task):
             return left
         # a full rollback: its W_LEFT, an empty one too (Н-44); the images the mediator took off are not in it
         _keep(task, r, images=result.images(doc.get("images")))
+        if isinstance(r, dict) and r.get("status") == "ok":
+            store.update_task(task["iid"], rollback_ok=True)
     if not task.get("enrolled_before"):
         try:
             doc = agent_call(sess, "unenroll", [], b'{"confirm":"unenroll"}')
@@ -975,10 +1061,18 @@ def _drive(sess, iid, stop=None):
                                     if isinstance(p.get("detail"), dict) and p["detail"].get("step")), None)
                     if res["code"] == "E_INSTALL_FAILED" and step_of and "step" not in d:
                         d["step"] = step_of
-                    msg = result.clean(res["message"], 200)
-                    log("refused" if res["status"] == "refused" else "failed", iid=iid, node=nid, code=res["code"])
+                    diagnostic = docker_code(res["code"], d) or install_code(res["code"], d)
+                    msg = "" if diagnostic else result.clean(res["message"], 200)
+                    log("refused" if res["status"] == "refused" else "failed", iid=iid, node=nid,
+                        code=res["code"], diagnostic=diagnostic)
+                    # An involuntary unit restart (e.g. needrestart) can make the second run refuse with
+                    # E_ROLLBACK_PENDING pointing at our own iid — that run already touched the node, so roll it back.
+                    self_pending = (res["code"] == "E_ROLLBACK_PENDING" and d.get("iid") == iid
+                                    and not res["rolled_back"])
+                    if res["code"] == "E_ROLLBACK_PENDING" and d.get("iid") == iid and res["rolled_back"]:
+                        d["rolled_back"] = True
                     _step(iid, "cleanup", code=res["code"], detail=d, message=msg,
-                          started=res["status"] == "failed" and not res["rolled_back"])
+                          started=self_pending or (res["status"] == "failed" and not res["rolled_back"]))
                     continue
                 if task.get("pilot") and not pilot_product_ok(res["products"], task["pilot"]):
                     raise NodeError("E_RESULT_INVALID")
@@ -1090,7 +1184,11 @@ def _drive(sess, iid, stop=None):
                     store.drop_node(nid)
                     return None
                 code = task.get("code") or "E_INTERNAL"
-                _node_state(nid, "failed", code=code, detail=task.get("detail") or {}, message=task.get("message"),
+                detail = dict(task.get("detail") or {})
+                if code == "E_ROLLBACK_PENDING" and detail.get("iid") == iid \
+                        and (store.load_task(iid) or {}).get("rollback_ok") is True:
+                    detail["rolled_back"] = True
+                _node_state(nid, "failed", code=code, detail=detail, message=task.get("message"),
                             enrolled=bool(task.get("enrolled_before")), left=left)
                 _step(iid, "failed")
                 log("cleaned", iid=iid, node=nid, code=code)
@@ -1276,7 +1374,12 @@ def _gh_candidates():
     return [k for k, _src in ghkey.ordered_candidates()]
 
 
-def default_ref():
+def _update_branch():
+    from ...bot import config as bconf
+    return (bconf.parse(util.read_text(paths.config()) or "").get("KASKAD_BRANCH") or "").strip()
+
+
+def default_ref(branch=None):
     """The branch of goInstaller and the products when ``add`` has no ``--ref`` (the owner 11.11: the series is
     published to the branches test; Kaskad takes the products from test). By the update branch of this node —
     KASKAD_BRANCH of /etc/kaskad/config, as the self-update and the site templates read it: «main» written → main,
@@ -1284,17 +1387,28 @@ def default_ref():
     install.sh wrote the branch (k3_remember_branch, k3_branch_heal) took goInstaller of main (2.x: no gopack.sha256)
     and was refused E_PKG_CHECKSUM; Kaskad 3 is never on main without that line (main has 2.13), so a node of this
     code is never built from main unless main is written."""
-    from ...bot import config as bconf
-    branch = (bconf.parse(util.read_text(paths.config()) or "").get("KASKAD_BRANCH") or "").strip()
-    return "main" if branch == "main" else "test"
+    return "main" if (_update_branch() if branch is None else branch) == "main" else "test"
 
 
-def wanted_products(opts, info, iid, families):
+def _package_refs(opts):
+    """One snapshot for the install key, fetched commits and package manifest.
+    Only an explicit K3 dev channel opts into goAmnezia dev. CLI --ref always wins."""
+    explicit = opts.get("ref")
+    branch = None if explicit else _update_branch()
+    base = explicit or default_ref(branch)
+    refs = dict.fromkeys(["goinstaller"] + opts["products"], base)
+    if branch == "dev" and "goamnezia" in refs:
+        refs["goamnezia"] = "dev"
+    return refs
+
+
+def wanted_products(opts, info, iid, families, refs=None):
     """The objects of К3.4 of the person's choice (``opts`` — the parsed options of ``add``)."""
+    refs = refs or _package_refs(opts)
     out = []
     taken = set()
     for pid in opts["products"]:
-        common = {"id": pid, "ref": opts.get("ref") or default_ref(), "version": "0.0",
+        common = {"id": pid, "ref": refs[pid], "version": "0.0",
                   "terms": {"accepted": False, "at": 0}}
         if pid == "goamnezia":
             mode = opts.get("ga_mode") or "lite"
@@ -1336,7 +1450,7 @@ def add(opts, ui, runner=None, net=None, follow=True):
     if not host_ok(host) or not 0 < port < 65536:
         raise KaskadError(tr("gw_nodes.err.bad_host"), code=USAGE)
     check_choice(opts)                               # Н-39: what the person typed — before any ssh and the password
-    opts["ref"] = opts.get("ref") or default_ref()   # one branch for goInstaller and every product of this node
+    refs = _package_refs(opts)
     if opts.get("auth") != "key" and not sshc.askpass_ok():
         raise NodeError("E_ASKPASS")                 # the password could not reach ssh: said before it is asked
     new_only = opts.get("new_only") is True
@@ -1388,12 +1502,19 @@ def add(opts, ui, runner=None, net=None, follow=True):
         check_facts(info, _now(), host=host)
         store.update_node(nid, facts=dict(info["node"]), state="check")
         _holder(opts, info, ui, nid, iid, host)      # NODE-RETAKE: the node of another Kaskad — taken only by consent
+        if info.get("pending_rollback"):
+            raise NodeError("E_ROLLBACK_PENDING", {"iid": info["pending_rollback"]})
         if ui.what(opts, info):                      # the window of the panel: the choice after the probe (NODE-W1)
             check_choice(opts)
+        partial = [p for p in opts["products"] if p in (info.get("partial_products") or ())]
+        if partial and not opts.get("take"):
+            raise NodeError("E_PARTIAL_INSTALL", {"product": partial[0]})
         present = [p for p in opts["products"] if info["products"].get(p)]
         if present and not opts.get("take"):         # U2, Н-65: a product there — its exits may be taken instead
             why = take_why(info, present)
             if why is not None:                      # Н-75: they cannot be — the reason, not a question
+                if why[0] in ("E_ROLLBACK_PENDING", "E_PARTIAL_INSTALL"):
+                    raise NodeError(*why)
                 ui.say(text(*why))
             if why is not None or ui.choose(
                     tr("gw_nodes.ui.take_q", product=_title(present[0]), version=info["products"][present[0]]),
@@ -1414,7 +1535,7 @@ def add(opts, ui, runner=None, net=None, follow=True):
         # [q18] Keep node.addr6 for dual-stack VPS (future IPv6 exits), but omit addr6 from the install key & DNS AAAA
         # check whenever IPv6 is absent or not selected in families (IPv4-only onboarding never requires AAAA).
         key_addr6 = addr6 if (6 in fams and addr6) else None
-        prods = wanted_products(opts, info, iid, fams)
+        prods = wanted_products(opts, info, iid, fams, refs)
         store.update_node(nid, addr4=addr4, addr6=addr6)
         shield = {"scan": opts.get("shield", {}).get("scan", True), "vk": opts.get("shield", {}).get("vk", True),
                   "allow": []}
@@ -1448,9 +1569,11 @@ def add(opts, ui, runner=None, net=None, follow=True):
             if dns_res.get("aaaa_foreign"):
                 ui.say(tr("gw_nodes.ui.dns_aaaa_foreign", domain=dom))
         # Ш2: the package — the GitHub key checked for every repository first (with 401/403 candidate fallback)
-        refs = dict((n, opts["ref"]) for n in ["goinstaller"] + opts["products"])
-        ui.say(tr("gw_nodes.ui.pkg", ref=opts["ref"]))
-        log("pkg", node=nid, iid=iid, ref=opts["ref"])
+        base_ref = refs["goinstaller"]
+        ga_ref = refs.get("goamnezia", base_ref)
+        ui.say(tr("gw_nodes.ui.pkg_mixed", ref=base_ref, ga=ga_ref) if ga_ref != base_ref
+               else tr("gw_nodes.ui.pkg", ref=base_ref))
+        log("pkg", node=nid, iid=iid, ref=base_ref, goamnezia_ref=ga_ref if ga_ref != base_ref else None)
         cands = _gh_candidates()
         if not cands:
             raise NodeError("E_GH_KEY", {})
@@ -1467,7 +1590,7 @@ def add(opts, ui, runner=None, net=None, follow=True):
                         pass
                 if idx > 0 or (gh_key is _ORIG_GH_KEY and ghkey.valid(tok) and ghkey._bad_fps()):
                     try:
-                        ghkey.remember(tok, {"ok": True, "ref": opts["ref"]})
+                        ghkey.remember(tok, {"ok": True, "ref": base_ref})
                     except OSError:
                         pass
                 break
@@ -1707,6 +1830,13 @@ def take_why(info, prods):
     """Н-75: can the exits of ``prods`` (on the node already) be taken — by what the probe asked of goInstaller
     (result.info ``caps``) before Kaskad changes anything. -> None (they can, or the probe could not tell: the refusal
     of ``caps`` comes after Ш5, as before) or (code, detail) of the reason, for the choice and for the refusal."""
+    pend = info.get("pending_rollback")
+    if isinstance(pend, str) and kik.IID(pend):
+        return "E_ROLLBACK_PENDING", {"iid": pend}
+    partial = info.get("partial_products") or ()
+    for p in prods:
+        if p in partial:
+            return "E_PARTIAL_INSTALL", {"product": p}
     c = info.get("caps")
     if not isinstance(c, dict):
         return None

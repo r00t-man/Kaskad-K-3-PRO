@@ -452,7 +452,9 @@ def probe_plan(st, pol, pool_exits, mono):
       failed one in RECHECK s, 3.3.5);
       «Лениво» — only while the group had traffic for the last 10 min, its exits not good — always (every 15 s), a good
       one of an idle group — once in LAZY_WAKE_S and its recheck (``_lazy_wake``);
-      the response probe — ``max(3P, 30)`` s with traffic through the exit for the last minute, else ``max(12P, 120)``;
+      the response probe — ``max(3 * base_P, 30)`` s with traffic through the exit for the last minute, else
+      ``max(12 * base_P, 120)``, floored by the effective ``p`` so stretched idle/standby checks measure RTT on each
+      scheduled wakeup without multiplying ``p`` by 12×;
     * an exit off by its quota with ``action = remove`` — nothing at all."""
     from . import policy as P
     if MEM.start_mono is None:
@@ -501,8 +503,10 @@ def probe_plan(st, pol, pool_exits, mono):
         if not tg.get("http"):                          # T15 Q3 (SPEC-groups §6.1, Б3): the Russian targets — no HTTP
             out.setdefault("conn", set()).add(eid)      # to Yandex; the response is the time of the TCP connection
             continue
-        hp = P.awg_rtt_period(p, traffic=_busy([eid], mono, RTT_TRAFFIC_S))
-        out.setdefault("http_period", {})[eid] = hp
+        hp = max(P.awg_rtt_period(base_p, traffic=_busy([eid], mono, RTT_TRAFFIC_S)), p)
+        cad = max(p, LAZY_WAKE_S) if eid in out["idle"] else p
+        hp_i, cad_i = int(hp), int(cad)
+        out.setdefault("http_period", {})[eid] = ((hp_i + cad_i - 1) // cad_i) * cad_i if cad_i > 0 else hp
         hl = MEM.http_at.get(eid)
         if e.get("mark") and (hl is None or mono - hl >= hp - exits.CHECK_SLACK):
             out["http"].append((eid, e["mark"], tg["http"]))
@@ -1170,6 +1174,15 @@ def _results():
             x["speed_mbps"] = r.get("mbps")
         elif r.get("kind") == "svc" and r.get("svc"):
             x.setdefault("services", {})[r["svc"]] = bool(r.get("ok"))
+        elif r.get("kind") == "filter" and isinstance(r.get("filtered"), bool):
+            doms = r.get("domains") if isinstance(r.get("domains"), dict) else {}
+            cs = r.get("control_status")
+            x["filtered"] = {
+                "on": r["filtered"],
+                "at": r.get("at"),
+                "control_status": cs if isinstance(cs, int) and not isinstance(cs, bool) else None,
+                "domains": {str(k)[:64]: str(v)[:32] for k, v in list(doms.items())[:8]},
+            }
         elif r.get("kind") == "geo_pass":
             gpass = {"direct_loc": r.get("direct_loc"), "locs": dict(r.get("locs") or {})}
     return out, new, gpass
@@ -2073,17 +2086,19 @@ def _forget_connections(st, runner, log):
 
 def inbound_statuses(st, runner):
     """{kind: adapter.status() or None (it failed)} of every enabled inbound with an adapter — one call each;
-    ``sessions`` and the live snapshot share it."""
+    ``sessions`` and the live snapshot share it (and Xray-backed adapters share one ``statsquery`` per round)."""
     from . import registry
+    from .inbounds import vless
     out = {}
-    for kind in model.enabled_kinds(st):
-        ad = registry.get(kind)
-        if ad is None:
-            continue
-        try:
-            out[kind] = ad.status(runner) or {}
-        except KaskadError:
-            out[kind] = None
+    with vless.stats_round():
+        for kind in model.enabled_kinds(st):
+            ad = registry.get(kind)
+            if ad is None:
+                continue
+            try:
+                out[kind] = ad.status(runner) or {}
+            except KaskadError:
+                out[kind] = None
     return out
 
 
@@ -2092,6 +2107,8 @@ def sessions(st, runner, stats=None, collect_ips=True):
     hook records the adapter did not report; ``last`` — VLESS/Hysteria2 only). ``stats`` — ``inbound_statuses`` already
     taken this round."""
     from . import hooks, limits, registry
+    if stats is None:
+        stats = inbound_statuses(st, runner)
     limited = limits.ip_limited_devices(st) if collect_ips else set()
     deadline = time.monotonic() + 2.0
     out = []
@@ -2100,13 +2117,7 @@ def sessions(st, runner, stats=None, collect_ips=True):
         ad = registry.get(kind)
         if ad is None:
             continue
-        if stats is not None:
-            got = (stats.get(kind) or {}).get("sessions") or []
-        else:
-            try:
-                got = (ad.status(runner) or {}).get("sessions") or []
-            except KaskadError:
-                got = []
+        got = (stats.get(kind) or {}).get("sessions") or []
         targets = {s.get("device") for s in got if s.get("device") in limited}
         peers = {}
         if targets:
@@ -3728,7 +3739,7 @@ def _exits_open(counters, now):
         if got is None or last is None or len(cur) >= EXA_MAX:
             continue
         cur[eid] = [delta(got[0], last[0]), delta(got[1], last[1])]
-    return {"at": int(now), "cur": cur}
+    return {"at": round(float(now), 3), "cur": cur}
 
 
 def loop(runner, interval=INTERVAL, rounds=None):

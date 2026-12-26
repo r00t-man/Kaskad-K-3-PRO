@@ -226,6 +226,7 @@ window.KASKAD_I18N_ADD.nodes = {
   "nw.dropping": "Удаляю ноду…",
   "nw.failed": "Не получилось.",
   "nw.back": "Назад",
+  "nw.gb": "ГБ",
   "nw.mib": "МиБ",
   "nw.v6yes": "IPv6 есть",
   "nw.v6no": "без IPv6",
@@ -328,6 +329,8 @@ window.KASKAD_I18N_ADD.nodes = {
   "nw.accessOnce": "Доступ в панель продукта показывается один раз.",
   "nw.accessPanel": "Доступ в панель продукта покажет панель goKaskad K-3: «Выходы» → «Ключи и подписки» → нода → «Показать доступ».",
   "nw.retry": "Проверить снова",
+  "nw.copySupport": "Скопировать для поддержки",
+  "nw.stopped": "Установка остановлена",
   "nw.closeWin": "Закрыть окно",
   "nw.take": "Взять выходы с установленного",
   "nw.takeNote": "стоит {v} — goKaskad K-3 ничего не ставит",
@@ -364,5 +367,6 @@ window.KASKAD_I18N_ADD.nodes = {
   "nw.cf.hostguard": "Обнаружен HostGuard",
   "nw.cf.whitevpn_hostguard": "Обнаружены WhiteVPN и HostGuard",
   "nw.cf.docker_user_drop": "Блокировка пакетов в цепочке DOCKER-USER",
-  "nw.cf.ipv6_forwarding": "Отключён net.ipv6.conf.all.forwarding"
+  "nw.cf.ipv6_forwarding": "Отключён net.ipv6.conf.all.forwarding",
+  "nw.partial": "незавершённая установка"
 };
