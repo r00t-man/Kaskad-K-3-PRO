@@ -806,7 +806,7 @@ manage_aliases_menu() {
 # ─── Auto-update ──────────────────────────────────────────────
 
 self_update() {
-    local repo_url="https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh"
+    local repo_url="${K3_RAW_BASE:-https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/update}/main/install.sh"
     source "$KASKAD_CONF" 2>/dev/null
     local update_token; update_token=$(kaskad_gh_token)
     echo -e "${YELLOW}[*] Загрузка обновления...${NC}"
@@ -1723,7 +1723,8 @@ AWG_GO="$AWG_DIR/amneziawg-go"
 AWG_TOOL="$AWG_DIR/awg"
 # Репозиторий с ядром AmneziaWG (bin/). ПРИВАТНЫЙ: без ключа GitHub raw.githubusercontent
 # отдаёт 404. Переопределяется окружением (selftest подставляет несуществующий).
-AWG_REPO="${AWG_REPO:-anten-ka/kaskad-pro}"
+AWG_REPO="${AWG_REPO:-r00t-man/srv}"
+AWG_CORE_PATH="${AWG_CORE_PATH:-}"
 # Observatory health-probe MUST be plain HTTP: xray's internal HTTPS probe can
 # fail with "tls: CurvePreferences includes unsupported curve" on go1.26+ builds,
 # which would mark every (working) upstream dead. A plain-HTTP 204 avoids it.
@@ -2212,9 +2213,11 @@ egress_awg_stage_disk() {
 }
 # Сеть: bin/ репозитория $AWG_REPO (ветки main → test) в каталог $4. $2 — ключ GitHub ("" = анонимно), $3 = 3 — нужно ядро 3.1.
 egress_awg_fetch() {
-    local arch="$1" tok="$2" need="${3:-}" d="$4" ref base
+    local arch="$1" tok="$2" need="${3:-}" d="$4" ref base core_path="${AWG_CORE_PATH:-}"
+    [ "${KASKAD_OFFLINE:-0}" = 1 ] && return 1
+    [ -n "$core_path" ] || case "$AWG_REPO" in r00t-man/srv) core_path="offline-bundle/kaskad-pro-dev/bin" ;; *) core_path="bin" ;; esac
     for ref in main test; do
-        base="https://raw.githubusercontent.com/${AWG_REPO}/${ref}/bin"
+        base="https://raw.githubusercontent.com/${AWG_REPO}/${ref}/${core_path}"
         rm -f "$d/amneziawg-go" "$d/awg" 2>/dev/null
         kaskad_gh_curl "$tok" "$base/amneziawg-go-linux-$arch" "$d/amneziawg-go" 90 || continue
         kaskad_gh_curl "$tok" "$base/awg-linux-$arch" "$d/awg" 60 || continue
