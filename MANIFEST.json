@@ -19,8 +19,8 @@
     "old archives",
     "secret-like files"
   ],
-  "file_count": 4149,
-  "generated_at": "2026-12-27T13:14:28Z",
+  "file_count": 4151,
+  "generated_at": "2026-12-27T13:56:21Z",
   "source_repository": "https://github.com/r00t-man/srv.git",
   "source_mode": "Kaskad K-3 PRO local fork; public r00t-man/srv update mirror and AWG cores; no GitHub token required; local bundle preferred",
   "tested_on": [
@@ -34,5 +34,8 @@
   "web_awg_core_install": true,
   "site_templates_catalog": "offline-bundle/kaskad-pro-dev/assets/templates_catalog.json.gz",
   "site_templates_catalog_sha256": "ca31e8d0d6a58687a73cef43fc3c13efe0b2d9f9afa1d257dbe85951a03028e1",
-  "site_templates_catalog_public": true
+  "site_templates_catalog_public": true,
+  "cleanup_script": "cleanup-kaskad.sh",
+  "cleanup_guide": "CLEANUP.md",
+  "noninteractive_uninstall": true
 }

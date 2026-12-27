@@ -30,6 +30,20 @@ GitHub-ключа: ядро `amneziawg-go` + `awg` при установке с�
 После установки: `gokaskad` (меню), `sudo /opt/kaskad/bin/kaskadctl update check`,
 `sudo /opt/kaskad/bin/kaskadctl version`.
 
+## Полная очистка и переустановка
+
+Если нужно снести Kaskad K-3 PRO полностью и поставить заново **без переустановки ОС**:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
+sudo bash /tmp/cleanup-kaskad.sh
+```
+
+Подробности и флаги (`--yes`, `--remove-packages`, `--remove-sources`) — в
+[CLEANUP.md](CLEANUP.md). ОС, SSH, сеть и другие службы остаются; сертификаты
+Let's Encrypt по умолчанию сохраняются. После очистки — установка заново по
+[INSTALL.md](INSTALL.md).
+
 ## Подробная инструкция
 
 Вся пошаговая инструкция — установка, проверка портов, режимы, обновление,
@@ -54,5 +68,6 @@ GitHub-ключа: ядро `amneziawg-go` + `awg` при установке с�
 - [INSTALL.md](INSTALL.md) — подробная инструкция по установке;
 - [INSTALL-KASKAD.md](INSTALL-KASKAD.md) — краткая памятка по Kaskad;
 - [INSTALL-BUNDLE.md](INSTALL-BUNDLE.md) — краткая памятка по комплекту;
+- [CLEANUP.md](CLEANUP.md) — полная очистка без переустановки ОС и установка заново;
 - [UPDATE-2026-12-27.md](UPDATE-2026-12-27.md) — что обновлено и проверено;
 - `branding/README-BRANDING.md` — брендинг, ссылки и ограничения.

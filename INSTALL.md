@@ -265,6 +265,20 @@ sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
 Не используйте старые команды вида `curl -H "Authorization: token ..." 
 raw.githubusercontent.com/r00t-man/srv/...` — для этой сборки они не нужны.
 
+## Полная очистка без переустановки ОС
+
+Чтобы удалить Kaskad K-3 PRO полностью и поставить заново, не переустанавливая ОС,
+используйте [cleanup-kaskad.sh](cleanup-kaskad.sh):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
+sudo bash /tmp/cleanup-kaskad.sh
+```
+
+Или меню `gokaskad` → **15**. Подробно — в [CLEANUP.md](CLEANUP.md): что удаляется,
+что остаётся (ОС, SSH, сеть, сертификаты), флаги `--remove-packages` и `--remove-sources`,
+и команды установки заново.
+
 ## 7. Остальные продукты
 
 Все команды используют локальный wrapper. Перед установкой удобно выполнить
