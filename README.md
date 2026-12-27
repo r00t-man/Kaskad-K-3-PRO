@@ -23,6 +23,10 @@ sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
 Ветка `dev` — это Kaskad PRO 3.5.6. Ветка `main` — старый Kaskad PRO 2.13.2,
 для 3.5.6 её не указывайте.
 
+В веб-мастере (быстрый старт) протоколы AmneziaWG 1.5 / 2.0 / 3.1 доступны без
+GitHub-ключа: ядро `amneziawg-go` + `awg` при установке скачивается из этого
+репозитория. Если ядро уже лежит в `/opt/kaskad-pro/bin`, оно берётся с диска.
+
 После установки: `gokaskad` (меню), `sudo /opt/kaskad/bin/kaskadctl update check`,
 `sudo /opt/kaskad/bin/kaskadctl version`.
 

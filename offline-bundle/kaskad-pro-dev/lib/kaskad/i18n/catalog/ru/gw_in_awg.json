@@ -17,6 +17,7 @@
  "gw_in_awg.log.to_userspace": "на модуле ядра не поднялся — перевожу на amneziawg-go",
  "gw_in_awg.why.arch": "процессор не amd64 и не arm64",
  "gw_in_awg.warn.will_fetch": "ядро AmneziaWG скачается с GitHub при установке",
+ "gw_in_awg.warn.will_fetch_mirror": "ядро AmneziaWG скачается из публичного зеркала r00t-man/srv при установке (ключ GitHub не нужен)",
  "gw_in_awg.why.no_core": "нет ядра AmneziaWG и ключа GitHub, чтобы его скачать (меню 8 → 6)",
  "gw_in_awg.log.installed": "установлен, ядро {dir}",
  "gw_in_awg.conf_lost": "Приложение Amnezia теряет поля 3.x при импорте .conf — в нём только vpn:// или его QR.",

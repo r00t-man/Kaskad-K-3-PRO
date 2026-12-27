@@ -38,7 +38,7 @@ from .i18n import tr
 
 KEY_RE = re.compile(r"(?:ghp_|github_pat_)[A-Za-z0-9_]{20,240}")           # whole string (fullmatch): no "\n" at the end
 REPO = os.environ.get("AWG_REPO") or "r00t-man/srv"   # the public Honest VPN mirror of the core (awg.CORE_REPO)
-REFS = ("main",)                                     # its branches, in the order fetch_core tries them
+REFS = ("main", "test")                                     # its branches, in the order fetch_core tries them
 CORE_PATH = os.environ.get("AWG_CORE_PATH") or (
     "offline-bundle/kaskad-pro-dev/bin" if REPO == "r00t-man/srv" else "bin")
 OURS = ("bot", "config")                 # the sources save() and delete() write

@@ -32,5 +32,6 @@
   "tested_at": "2026-12-27",
   "tokenless_update_check": true,
   "local_awg_core_tool_test": true,
-  "install_guide": "INSTALL.md"
+  "install_guide": "INSTALL.md",
+  "web_awg_core_install": true
 }

@@ -124,7 +124,7 @@ class GithubKeyTest(KeyCase):
             self.assertEqual(stat.S_IMODE(os.stat(p).st_mode), 0o600, p)
         # the one request: the key only in the Authorization header, the core's own file, a short timeout
         ((url, authz, timeout),) = gh.seen
-        self.assertEqual(url, "https://raw.githubusercontent.com/%s/main/bin/awg-linux-amd64" % ghkey.REPO)
+        self.assertEqual(url, "https://raw.githubusercontent.com/%s/main/%s/awg-linux-amd64" % (ghkey.REPO, ghkey.CORE_PATH))
         self.assertEqual(authz, "token " + KEY)
         self.assertLessEqual(timeout, 15)
         self.assertEqual(awg.gh_token(), KEY)                               # the AmneziaWG core takes it from here
@@ -213,6 +213,9 @@ class AwgNeedsKeyTest(KeyCase):
 
     def setUp(self):
         super().setUp()
+        self._awg_repo = mock.patch.object(awg, "CORE_REPO", "anten-ka/kaskad-pro")
+        self._awg_repo.start()
+        self.addCleanup(self._awg_repo.stop)
         self.gateway()                                   # awg2 is a dummy adapter here, awg1 and awg3 — the real ones
         self.w.runner.on(["uname"], lambda argv, inp: (0, "x86_64\n", ""))
 

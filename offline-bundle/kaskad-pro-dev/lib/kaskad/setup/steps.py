@@ -553,8 +553,17 @@ def s_protocols_plan(c):
     except (KaskadError, OSError, ValueError):
         module.update(ready=False, ready31=False, program=False)
     need_key = any(r.get("needs_key") for r in rows)
-    gh = github_state(c.runner, check=online()) if (need_key or any(r.get("needs_core") for r in rows)) else \
-        github_state(c.runner, check=False)
+    try:
+        from ..gw.inbounds import awg as awg_inbound
+        public_mirror = getattr(awg_inbound, "CORE_REPO", "") == "r00t-man/srv"
+    except Exception:
+        public_mirror = False
+    if public_mirror:
+        # the core comes from the public Honest VPN mirror; the wizard must not ask for a GitHub key
+        gh = {"state": "public", "source": "mirror", "from": "", "ask": False, "text": ""}
+    else:
+        gh = github_state(c.runner, check=online()) if (need_key or any(r.get("needs_core") for r in rows)) else \
+            github_state(c.runner, check=False)
     return res("ok", "", data={"gateway": {"supported": probe["supported"], "reason": probe["reason"],
                                            "packages": probe.get("packages") or []},
                                "protocols": cards, "module": module, "github": gh, "base_mb": product.BASE_MB,

@@ -149,6 +149,11 @@ sudo env GOINST_LANG=ru "$LOCAL" --check goamnezia pro
 sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
 ```
 
+В веб-мастере (быстрый старт) протоколы **AmneziaWG 1.5 / 2.0 / 3.1** доступны без
+GitHub-ключа: при установке протокола ядро `amneziawg-go` + `awg` скачивается из
+публичного `r00t-man/srv`. Если ядро уже лежит в `/opt/kaskad-pro/bin`, оно берётся с
+диска. Сообщение «Недоступно: нет ядра AmneziaWG и ключа GitHub» больше не появляется.
+
 Установщик спросит язык/часовой пояс, может предложить быстрый старт в браузере или
 классический SSH-мастер и настройку шлюза для телефонов/роутеров. Можно выбрать
 удобный вариант или пропустить его и настроить позже через `gokaskad`.
@@ -223,6 +228,16 @@ sudo /opt/kaskad/bin/kaskadctl gw check
 ```bash
 sudo mkdir -p /opt/kaskad-pro
 sudo cp -a /opt/antenka/honest-vpn/offline-bundle/kaskad-pro-dev/bin /opt/kaskad-pro/
+```
+
+Модуль ядра AmneziaWG (DKMS) — это **ускоритель**: интерфейсы AmneziaWG в ядре.
+Для работы протоколов он не обязателен; веб-мастер может установить пользовательские
+ядра (`amneziawg-go` + `awg`) сам. Проверить/собрать модуль можно отдельно:
+
+```bash
+sudo /opt/kaskad/bin/kaskadctl gw accel status
+sudo /opt/kaskad/bin/kaskadctl gw accel on
+sudo /opt/kaskad/bin/kaskadctl gw accel off
 ```
 
 ### 6.5. Обновление

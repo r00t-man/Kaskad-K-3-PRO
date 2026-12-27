@@ -520,7 +520,10 @@ class AwgFamily(WgFamily):
         elif find_core(runner) is None and find_source(runner, arch) is None:
             # install() downloads it (fetch_core); the SSH menu fetches it before the plan (egress_ensure_awg)
             needs_core = True
-            if gh_token():
+            if CORE_REPO == "r00t-man/srv":
+                # public Honest VPN mirror: no GitHub token is needed
+                warning = tr("gw_in_awg.warn.will_fetch_mirror")
+            elif gh_token():
                 warning = tr("gw_in_awg.warn.will_fetch")
             else:
                 why, no_key = tr("gw_in_awg.why.no_core"), True

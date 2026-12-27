@@ -168,8 +168,9 @@ class CoreTest(AwgCase):
     def test_arm64_takes_its_own_binaries(self):
         self.node.arch = "aarch64"
         self.source("amd64")
-        with self.assertRaises(self.gw.base.InboundError) as cm:
-            self.adapter("awg2").install(self.runner)
+        with mock.patch.object(self.gw.awg, "CORE_REPO", "anten-ka/kaskad-pro"):
+            with self.assertRaises(self.gw.base.InboundError) as cm:
+                self.adapter("awg2").install(self.runner)
         self.assertIn("bin/amneziawg-go-linux-arm64", str(cm.exception))
         self.source("arm64")
         self.adapter("awg2").install(self.runner)
@@ -191,12 +192,11 @@ class CoreTest(AwgCase):
 
     def test_requirements(self):
         req = self.adapter("awg3").requirements(self.runner)
-        self.assertFalse(req["supported"])
-        self.assertIn("нет ядра AmneziaWG", req["why"])
-        self.assertIn("ключа GitHub", req["why"])
-        self.assertTrue(req["needs_core"])                   # the menu downloads the core and plans again
-        self.assertTrue(req["needs_key"])                    # ...and cannot: the menu says so before «Установить»
-        self.github_key()                                    # with the key: installable, the core comes at install
+        self.assertTrue(req["supported"])                    # the public r00t-man/srv mirror needs no key
+        self.assertTrue(req["needs_core"])                   # the core comes at install
+        self.assertFalse(req["needs_key"])
+        self.assertIn("r00t-man/srv", req["warning"])
+        self.github_key()                                    # a key is optional, the result is the same
         req = self.adapter("awg3").requirements(self.runner)
         self.assertTrue(req["supported"])
         self.assertTrue(req["needs_core"])
@@ -320,7 +320,7 @@ class CoreDownloadTest(AwgCase):
 
         def urlopen(req, timeout=None):                     # ghkey.open_github(req, timeout)
             seen.append((req.full_url, req.get_header("Authorization")))
-            ans = answers.get(req.full_url.rsplit("/", 3)[-3] + "/" + req.full_url.rsplit("/", 1)[-1])
+            ans = answers.get(req.full_url.split("/")[5] + "/" + req.full_url.rsplit("/", 1)[-1])
             if isinstance(ans, int):
                 raise urllib.error.HTTPError(req.full_url, ans, "error", {}, io.BytesIO(b""))
             return io.BytesIO(ans)
@@ -340,7 +340,7 @@ class CoreDownloadTest(AwgCase):
             self.assertEqual(stat.S_IMODE(os.stat(os.path.join(d, name)).st_mode), 0o755)
         self.assertEqual([f for f in os.listdir(d) if f.startswith(".")], [])
         self.assertTrue(all(auth == "token ghp_SECRET1" for _, auth in seen))
-        self.assertEqual(seen[0][0], "https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/bin/amneziawg-go-linux-amd64")
+        self.assertEqual(seen[0][0], "https://raw.githubusercontent.com/%s/main/%s/amneziawg-go-linux-amd64" % (awg_mod.CORE_REPO, awg_mod.CORE_PATH))
         unit = slurp(os.path.join(paths.systemd_dir(), "kaskad-gw-awg2.service"))
         self.assertIn("ExecStart=%s/amneziawg-go -f kgw-awg2" % d, unit)
         self.assertNotIn("ghp_SECRET1", slurp(paths.log()) if os.path.exists(paths.log()) else "")
@@ -355,7 +355,8 @@ class CoreDownloadTest(AwgCase):
         self.assertFalse(os.path.exists(os.path.join(paths.egress_dir(), "awg", "awg")))
 
     def test_no_key_says_how_to_get_one(self):
-        with self.assertRaises(self.gw.base.InboundError) as cm:
-            self.adapter("awg2").install(self.runner)
+        with mock.patch.object(self.gw.awg, "CORE_REPO", "anten-ka/kaskad-pro"):
+            with self.assertRaises(self.gw.base.InboundError) as cm:
+                self.adapter("awg2").install(self.runner)
         self.assertIn("ключа GitHub", str(cm.exception))
         self.assertIn("bin/amneziawg-go-linux-amd64", str(cm.exception))
