@@ -21,7 +21,7 @@
     "old archives",
     "secret-like files"
   ],
-  "file_count": 4145,
+  "file_count": 4146,
   "generated_at": "2026-12-26T20:30:00Z",
   "source_repository": "https://github.com/r00t-man/srv.git",
   "source_mode": "Honest VPN local fork; public r00t-man/srv update mirror and AWG cores; no GitHub token required; local bundle preferred",
@@ -31,5 +31,6 @@
   ],
   "tested_at": "2026-12-27",
   "tokenless_update_check": true,
-  "local_awg_core_tool_test": true
+  "local_awg_core_tool_test": true,
+  "install_guide": "INSTALL.md"
 }

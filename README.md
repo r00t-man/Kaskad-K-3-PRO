@@ -1,20 +1,58 @@
-# Honest VPN local fork
+# Honest VPN / goKaskad Pro — комплект установки
 
-Локальная брендированная копия продуктов из локального комплекта Honest VPN для ручного тестирования.
+Публичное зеркало goInstaller и продуктов серии go. Актуально на 2026-12-27:
+**goKaskad Pro 3.5.6** (ветка `dev`), goInstaller 1.3.7 и свежие снимки остальных
+продуктов.
 
-Установщики и deploy-скрипты не запускались. Исходные репозитории не перезаписывались, системные настройки не менялись, локальная сборка проверена и загружена в собственный Git-репозиторий.
+**GitHub-токен не нужен.** Установка и обновление идут из этого публичного
+репозитория; ядра AmneziaWG для Kaskad лежат в `offline-bundle/kaskad-pro-dev/bin/`.
 
-Основные пользовательские ссылки и ограничения указаны в `branding/README-BRANDING.md`. Kaskad PRO 3 находится в `offline-bundle/kaskad-pro-dev/` и обновлён до ветки `dev`, версия 3.5.6.
+## Установить goKaskad Pro 3.5.6
 
-Обновление 2026-12-27 синхронизировало локальные снимки goInstaller и продуктов
-с доступными ветками `anten-ka`, включая все refs в рабочем архиве `/opt/antenka`.
-В бандле сохранены AWG-ядра для amd64/arm64 и `awg-quick`; контрольные суммы
-зафиксированы в `offline-bundle/manifests/amneziawg.tsv`.
+Выполняйте от `root` (или через `sudo`) на Ubuntu 24.04 / Debian 12–13:
 
-Полный список commit/ref и проверок находится в `UPDATE-2026-12-27.md`.
+```bash
+sudo git clone --depth 1 --branch main \
+  https://github.com/r00t-man/srv.git /opt/antenka/honest-vpn
 
-Копия goKaskad Pro 3.5.6 больше не требует GitHub-токен для обновлений и ядер
-AmneziaWG: обновления и `bin/` читаются из публичного зеркала `r00t-man/srv`
-(`offline-bundle/update/<branch>/install.sh` и `offline-bundle/kaskad-pro-dev/bin`),
-а при установке из локального комплекта сеть не нужна вовсе. Локальный клон с `bin/`
-в `/opt/kaskad-pro` остаётся приоритетным источником ядер.
+LOCAL=/opt/antenka/honest-vpn/offline-bundle/bin/goinstall
+sudo env GOINST_LANG=ru "$LOCAL" --check gokaskad
+sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
+```
+
+Ветка `dev` — это Kaskad PRO 3.5.6. Ветка `main` — старый Kaskad PRO 2.13.2,
+для 3.5.6 её не указывайте.
+
+После установки: `gokaskad` (меню), `sudo /opt/kaskad/bin/kaskadctl update check`,
+`sudo /opt/kaskad/bin/kaskadctl version`.
+
+## Подробная инструкция
+
+Вся пошаговая инструкция — установка, проверка портов, режимы, обновление,
+диагностика, удаление, безопасность и остальные продукты — в файле
+[INSTALL.md](INSTALL.md).
+
+## Что ещё есть
+
+- `offline-bundle/goInstaller/` — goInstaller 1.3.7;
+- `offline-bundle/kaskad-pro-dev/` — goKaskad Pro 3.5.6;
+- `offline-bundle/products/` — goVLESS pro, goTelegram pro, goDNS pro,
+  goWARP pro, goAmnezia pro и бесплатные совместимые версии;
+- `offline-bundle/update/` — raw-зеркало обновлений Kaskad;
+- `offline-bundle/bin/goinstall` — локальный wrapper без обращений к GitHub.
+
+Ядра AmneziaWG amd64/arm64 и `awg-quick` включены в комплект; их SHA-256 — в
+`offline-bundle/manifests/amneziawg.tsv`.
+
+## Документы
+
+- [INSTALL.md](INSTALL.md) — подробная инструкция по установке;
+- [INSTALL-KASKAD-HONEST-VPN.md](INSTALL-KASKAD-HONEST-VPN.md) — краткая памятка по Kaskad;
+- [INSTALL-HONEST-VPN.md](INSTALL-HONEST-VPN.md) — краткая памятка по комплекту;
+- [UPDATE-2026-12-27.md](UPDATE-2026-12-27.md) — что обновлено и проверено;
+- `branding/README-BRANDING.md` — брендинг, ссылки и ограничения.
+
+## Ссылки
+
+- Поддержка: [@Honest_vpn_8_bot](https://t.me/Honest_vpn_8_bot)
+- Статус и важные ссылки: <https://status.h0nest.men/>
