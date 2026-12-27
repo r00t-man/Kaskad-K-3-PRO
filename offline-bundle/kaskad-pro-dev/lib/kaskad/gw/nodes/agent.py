@@ -125,7 +125,7 @@ DOCKER_LOCK_STDIN_MAX = 4096
 DOCKER_LOCK_MAX = 32
 DOCKER_LOCK_UNIT_TEXT = (
     "[Unit]\n"
-    "Description=Restore goKaskad K-3 DOCKER-USER UDP port protection\n"
+    "Description=Restore Kaskad K-3 PRO DOCKER-USER UDP port protection\n"
     "After=docker.service network-online.target\n"
     "Wants=network-online.target\n"
     "\n"
@@ -1996,7 +1996,7 @@ COMPAT_SCRIPT_TEXT = (
 
 COMPAT_SERVICE_TEXT = (
     "[Unit]\n"
-    "Description=Restore goKaskad K-3 exit-node compatibility rules (WhiteVPN/HostGuard/Docker/IPv6)\n"
+    "Description=Restore Kaskad K-3 PRO exit-node compatibility rules (WhiteVPN/HostGuard/Docker/IPv6)\n"
     "After=network-online.target docker.service whitevpn-firewall.service whitevpn-update.service "
     "whitevpn.service hostguard.service ufw.service\n"
     "Wants=network-online.target\n"
@@ -2011,7 +2011,7 @@ COMPAT_SERVICE_TEXT = (
 
 COMPAT_TIMER_TEXT = (
     "[Unit]\n"
-    "Description=Periodic goKaskad K-3 exit-node compatibility guard (WhiteVPN/HostGuard)\n"
+    "Description=Periodic Kaskad K-3 PRO exit-node compatibility guard (WhiteVPN/HostGuard)\n"
     "\n"
     "[Timer]\n"
     "OnBootSec=30s\n"
@@ -2217,7 +2217,7 @@ def heal_compat(ru_addrs=None, ports=None, need_v6=True, ssh_port=None, ufw_enab
 
     # 1. Fix IPv4 & IPv6 forwarding (/etc/sysctl.d/99-zz-kaskad-compat.conf + immediate sysctl -w)
     sysctl_lines = [
-        "# Managed by goKaskad K-3 exit-node compatibility healer (q47)",
+        "# Managed by Kaskad K-3 PRO exit-node compatibility healer (q47)",
         "net.ipv4.ip_forward = 1",
     ]
     if need_v6:

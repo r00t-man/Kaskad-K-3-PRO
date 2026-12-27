@@ -628,7 +628,7 @@ def _restore_entry(runner, iface, entry):
 
 def _sysctl_conf_text(iface, entry):
     lines = [
-        "# Managed by goKaskad K-3 (unicast IPv6 NDP filter workaround); removed automatically when not needed.",
+        "# Managed by Kaskad K-3 PRO (unicast IPv6 NDP filter workaround); removed automatically when not needed.",
         "%s = %s" % (_sys_key(iface, "ucast_solicit"), entry["ours_ucast_solicit"]),
     ]
     if entry.get("ours_mcast_solicit") is not None:

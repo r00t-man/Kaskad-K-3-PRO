@@ -41,7 +41,9 @@ CHECK_TIMEOUT = 5 * 60
 RUN_TIMEOUT = 20 * 60
 WHATS_NEW_TIMEOUT = 5.0
 WHATS_NEW_MAX_BYTES = 262144        # 256 KiB: easily covers the top releases in README.md
-WHATS_NEW_REPO = "anten-ka/kaskad-pro"
+WHATS_NEW_REPO = "r00t-man/srv"
+WHATS_NEW_REF = "main"
+WHATS_NEW_PATH = "offline-bundle/kaskad-pro-dev/README.md"
 WHATS_NEW_HOSTS = ("raw.githubusercontent.com", "objects.githubusercontent.com", "github.com")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]{1,64}$")
 _WHATS_NEW_HDR = re.compile(r"^#{2,3}\s+(?:Что нового|What['’]s new)\s*$", re.I)  # i18n: skip — README heading
@@ -432,7 +434,7 @@ def _fetch_readme_http(branch, timeout=WHATS_NEW_TIMEOUT, max_bytes=WHATS_NEW_MA
     if not b:
         return None
     from . import ghkey
-    url = "https://raw.githubusercontent.com/%s/%s/README.md" % (WHATS_NEW_REPO, urllib.parse.quote(b, safe="/._-"))
+    url = "https://raw.githubusercontent.com/%s/%s/%s" % (WHATS_NEW_REPO, WHATS_NEW_REF, urllib.parse.quote(WHATS_NEW_PATH, safe="/._-"))
     cands = [tok for tok, _src in ghkey.ordered_candidates()]
     attempts = cands if cands else [None]
     tried_404 = []

@@ -35,8 +35,8 @@ const c = PART.app({ plan: PLAN, dev: "d-00000002" });                 // withou
 o.one = rows(c.el).length; o.osum = c.el.querySelector(".lv-app__sum").textContent;
 console.log(JSON.stringify(o));
 """)
-        body = ["goKaskad K-3 · VLESS · Телефон Мамы", "goKaskad K-3 · AmneziaWG 3.1 · Телефон Мамы",
-                "goKaskad K-3 · VLESS · Телефон Мамы · IPv6", "goKaskad K-3 · AmneziaWG 3.1 · Ноутбук"]
+        body = ["Kaskad K-3 PRO · VLESS · Телефон Мамы", "Kaskad K-3 PRO · AmneziaWG 3.1 · Телефон Мамы",
+                "Kaskad K-3 PRO · VLESS · Телефон Мамы · IPv6", "Kaskad K-3 PRO · AmneziaWG 3.1 · Ноутбук"]
         # the laptop: all 4 lines of the body in its order, only its own line marked
         self.assertEqual([r[0] for r in out["laptop"]], body)
         self.assertEqual(out["lsum"], "4 строки")

@@ -131,7 +131,7 @@
 "error":"",
 "ok":true,
 "ours":true,
-"repo":"anten-ka/kaskad-pro",
+"repo":"r00t-man/srv",
 "set":true,
 "source":"config",
 "state":"ok"

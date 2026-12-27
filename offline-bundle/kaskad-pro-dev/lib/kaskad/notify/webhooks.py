@@ -822,7 +822,7 @@ def test_webhook(wid, resolver=None, conn_factory=None, timeout=4.0):
     target = next((x for x in store["items"] if x["id"] == wid), None)
     if target is None:
         raise NotFoundError(tr("limits.err.webhook_not_found", id=str(wid)))
-    payload = {"webhook_id": wid, "kind": target["kind"], "message": "goKaskad K-3 test delivery"}
+    payload = {"webhook_id": wid, "kind": target["kind"], "message": "Kaskad K-3 PRO test delivery"}
     res = deliver_one(target, "webhook.test", payload, resolver=resolver, conn_factory=conn_factory,
                       timeout=timeout, record_status=True)
     res["webhook"] = get_webhook(wid)

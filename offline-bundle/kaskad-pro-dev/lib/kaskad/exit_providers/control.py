@@ -19,7 +19,7 @@ WRITE = ("order", "change_ip", "delete") + OPTIONS
 # Only reviewed in-process adapters may be registered here. No model-supplied endpoints.
 ADAPTERS = {"aeza": aeza_adapter}
 PROVIDERS = tuple(x["id"] for x in product.HOSTING if x["id"] in ("adminvps", "cloudvps", "aeza"))
-PROMOS = {"adminvps": ("OFF60", "antenka20", "antenka6", "antenka12"), "cloudvps": ("OFF60",), "aeza": ()}
+PROMOS = {"adminvps": ("OFF60",), "cloudvps": ("OFF60",), "aeza": ()}
 _TTL = 600
 _WAKE = threading.Event()
 

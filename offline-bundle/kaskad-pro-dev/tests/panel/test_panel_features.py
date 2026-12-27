@@ -213,7 +213,7 @@ class AwgNeedsKeyTest(KeyCase):
 
     def setUp(self):
         super().setUp()
-        self._awg_repo = mock.patch.object(awg, "CORE_REPO", "anten-ka/kaskad-pro")
+        self._awg_repo = mock.patch.object(awg, "CORE_REPO", "example/no-key")
         self._awg_repo.start()
         self.addCleanup(self._awg_repo.stop)
         self.gateway()                                   # awg2 is a dummy adapter here, awg1 and awg3 — the real ones

@@ -1,7 +1,7 @@
-"""goKaskad K-3 3.3.7.26 — one product name everywhere a person sees it (owner 15.11: «goKaskad K-3»).
+"""Kaskad K-3 PRO 3.3.7.26 — one product name everywhere a person sees it (owner 15.11: «Kaskad K-3 PRO»).
 
-Before: three names — «Kaskad» (panel title, sidebar), «Kaskad PRO» (wizard, SSH menu, bot), «goKaskad PRO» (the user
-page /p/, the names of keys inside the apps, the subscription title). Now the texts a person reads say «goKaskad K-3»:
+Before: three names — «Kaskad» (panel title, sidebar), «Kaskad PRO» (wizard, SSH menu, bot), «Kaskad K-3 PRO» (the user
+page /p/, the names of keys inside the apps, the subscription title). Now the texts a person reads say «Kaskad K-3 PRO»:
 the pages (<title>), the web dictionaries (panel, wizard, user page, parts), the catalogs of the core, the SSH texts,
 the names of issued keys. Only the values are checked — keys, comments and identifiers (kaskadctl, kaskad-*, /etc/kaskad,
 X-Kaskad-Admin, lk.accKaskad) stay. The old products keep their own names: «Kaskad PRO 2.x», «Kaskad PRO 2.13»,
@@ -17,7 +17,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NAME = "goKaskad K-3"
+NAME = "Kaskad K-3 PRO"
 # «Kaskad PRO %s» with the 2.x version of the way back (install.sh: tf MIG_RET_* "$ver", LOG_CMD_IPT of the 2.x command)
 OLD_PRO_KEYS = {"M_%s_%s" % (lang, k) for lang in ("ru", "en") for k in ("LOG_CMD_IPT", "MIG_RET_CMD", "MIG_RET_OK")}
 # the edition the migration found (kaskad.migrate: «Установлено: Kaskad PRO 2.13», «из Kaskad PRO») — the 2.x product
@@ -58,11 +58,11 @@ def texts(root):
 
 
 def problems(root):
-    """What still says an old name: «goKaskad PRO» anywhere, «Kaskad PRO» not of 2.x, a value that is just «Kaskad»,
-    a page title other than goKaskad K-3."""
+    """What still says an old name: «goKaskad K-3», «goKaskad PRO», «Kaskad PRO» not of 2.x, a value that is just «Kaskad»,
+    a page title other than Kaskad K-3 PRO."""
     bad = []
     for place, key, val in texts(root):
-        if "goKaskad PRO" in val or NAME + " Pro" in val:
+        if "goKaskad K-3" in val or "goKaskad PRO" in val or NAME + " Pro" in val:
             bad.append((place, key, val))
         elif PRO.search(val) and key not in OLD_PRO_KEYS:
             bad.append((place, key, val))
@@ -102,6 +102,9 @@ PROFILE = (                                               # what an OS or an app
 )
 # removed since 3.3.7.25 on purpose, not by the rename
 GONE_OK = {("web keys", "lib/kaskad/panel/static/%s issue.qrInfo" % f) for f in ("i18n-ru.js", "i18n-en.js")}  # fix-26-user 931849f0: unused
+GONE_OK |= {("sh names", "M_%s_I_PROMO_%s" % (lang, key)) for lang in ("ru", "en") for key in ("BY", "OFF60", "3M", "6M", "12M", "AEZA", "QR", "LINKS")}
+GONE_OK |= {("units", "lib/kaskad/panel/static/dev-mock-diag.js kaskad-bench-abcdef0123.service"),
+            ("labels", "lib/kaskad/panel/static/dev-mock-diag.js kaskad-bench-abcdef0123.service")}
 # 3.4 removed a redundant password prompt, moved the day filter into the monitoring
 # card, and made each day a History button on phones as well as on desktop.
 REPLACED_WEB = (
@@ -293,7 +296,7 @@ class Name(unittest.TestCase):
         # the page with «Войти» of a sign-in or quick-setup link (fix-26-sec, made after the rename started) names the
         # product in its <title> and heading; the scan above takes no sentence with «Kaskad» inside — so the whole
         # catalog of the panel's own pages is checked for the bare old word here
-        bare = re.compile(r"(?<![A-Za-z/_.-])Kaskad(?![A-Za-z_-])")
+        bare = re.compile(r"(?<![A-Za-z/_.-])Kaskad(?![A-Za-z_-])(?! K-3 PRO)")
         for lang in ("ru", "en"):
             cat = json.loads(read("lib/kaskad/i18n/catalog/%s/panel.json" % lang))
             for k in ("panel.linkpage.title", "panel.linkpage.setupTitle"):
@@ -312,7 +315,7 @@ class Name(unittest.TestCase):
                 body.append(ln)
         body = "\n".join(body)
         self.assertEqual(re.findall(r"(?i)kaskad pro v\$\{KASKAD_VERSION\}", body), [])
-        self.assertEqual(len(re.findall(r"goKaskad K-3 v\$\{KASKAD_VERSION\}", body)), 5)
+        self.assertEqual(len(re.findall(r"Kaskad K-3 PRO v\$\{KASKAD_VERSION\}", body)), 5)
 
     def test_the_cascade_is_a_concept_not_the_product(self):
         # REV-26-release 1: RU «классический Каскад» names the mode (port forwards), so EN says «cascade» — the rename
@@ -386,7 +389,7 @@ class Name(unittest.TestCase):
         # each guard above, on a tree where one identifier of its kind got the new name
         files = {
             "lib/kaskad/i18n/catalog/ru/bot.json": ('{"bot.menu.main": "x"}', '{"bot.menu.goKaskadK3": "x"}'),
-            "lib/kaskad/panel/static/i18n-ru.js": ('  "app.name": "Kaskad",\n', '  "app.goKaskadK3": "goKaskad K-3",\n'),
+            "lib/kaskad/panel/static/i18n-ru.js": ('  "app.name": "Kaskad",\n', '  "app.goKaskadK3": "Kaskad K-3 PRO",\n'),
             "lib/kaskad/i18n/sh/menu.ru.sh": ("M_ru_MM_I15='x'\n", "M_ru_MM_I15_K3='x'\n"),
             "install.sh": ("systemctl restart kaskad-panel.service; cat /etc/kaskad/gw.json\nexport KASKAD_LANG=ru\n"
                            "iptables -t nat -A POSTROUTING -m comment --comment kaskad:masq -j MASQUERADE\n"
@@ -445,7 +448,7 @@ class Name(unittest.TestCase):
             "labels": [js + "kaskad-tab3", rel + "kaskad-panel.service", rel + "kaskad:compat", rel + "kaskad_session"]})
 
     def test_no_version_glued_to_the_name(self):
-        # «goKaskad K-3 3.2.13», «Ядро goKaskad K-3 3...», «goKaskad K-3 v3…» written out: the rename put the new name
+        # «Kaskad K-3 PRO 3.2.13», «Ядро Kaskad K-3 PRO 3...», «Kaskad K-3 PRO v3…» written out: the rename put the new name
         # before an old number (an old version keeps the old name, «Kaskad 3.1.0»). Templates with the running
         # version (v${KASKAD_VERSION}, {version}) are not text and pass
         glued = re.compile(r"K-3 v?\d")
@@ -459,9 +462,9 @@ class Name(unittest.TestCase):
         self.assertEqual(bad, [])
 
     def test_the_version_of_a_backup_in_the_wizard(self):
-        # REV-26-last A1: the wizard's import of a backup read «… · goKaskad K-3 3.3.7.20» — the new name before the
+        # REV-26-last A1: the wizard's import of a backup read «… · Kaskad K-3 PRO 3.3.7.20» — the new name before the
         # version of a backup that may be old. The page names it as the panel does for the same backup: «версия {v}»
-        # (bk.version); no page script glues the name to a value («goKaskad K-3 " + x», `goKaskad K-3 ${x}`)
+        # (bk.version); no page script glues the name to a value («Kaskad K-3 PRO " + x», `Kaskad K-3 PRO ${x}`)
         glue = re.compile(r"""K-3 (?:["'`]\s*\+|\$\{)""")
         static = os.path.join(REPO, "lib/kaskad/panel/static")
         bad = [os.path.relpath(p, REPO) for p in glob.glob(os.path.join(static, "**/*.js"), recursive=True)

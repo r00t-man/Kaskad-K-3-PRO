@@ -36,7 +36,7 @@
   var KINDS = ['awg3', 'awg2', 'awg1', 'wg', 'vless', 'hy2', 'tt', 'openvpn', 'ocserv', 'ikev2', 'l2tp', 'sstp', 'pptp', 'socks5'];
   var TITLES = { awg3: 'AmneziaWG 3.1', awg2: 'AmneziaWG 2.0', awg1: 'AmneziaWG 1.5', wg: 'WireGuard', vless: 'VLESS', hy2: 'Hysteria2', tt: 'TrustTunnel',
     openvpn: 'OpenVPN', ocserv: 'OpenConnect', ikev2: 'IKEv2', l2tp: 'L2TP/IPsec', sstp: 'SSTP', pptp: 'PPTP', socks5: 'SOCKS5' };
-  var BRAND = 'goKaskad K-3';                                  // issue_os.app_label: имя ключа в приложении
+  var BRAND = 'Kaskad K-3 PRO';                                  // issue_os.app_label: имя ключа в приложении
   var AMNEZIA_LINK = { amneziavpn: 1, defaultvpn: 1, 'amneziavpn-site': 1 };   // эти берут ссылку vpn://
   var FILE_FMT = { conf: 1, ovpn: 1, mobileconfig: 1, ps1: 1 };
   var MIME = { mobileconfig: 'application/x-apple-aspen-config', ps1: 'text/plain;charset=utf-8', ovpn: 'application/x-openvpn-profile' };
@@ -44,7 +44,7 @@
   var ICON_SRC = /^(?:\/p\/)?(apps\/[a-z0-9-]{1,40}\.png)$/;   // из каталога: apps/<id>.png (у /p/ — /p/apps/<id>.png)
   // файл для скачивания на /p/ (userpage.py: /p/<токен>/file/<выдача>/<имя>, под префиксом сайта); иначе — blob из body
   var FILE_URL = /^(?:\/[A-Za-z0-9._~-]+)*\/p\/[A-Za-z0-9_-]{16,64}\/file\/[A-Za-z0-9_-]{8,64}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-  var OUR_GUIDE = /^https:\/\/(?:www\.)?anten-ka\.com(?:[\/?#]|$)/;   // «наша инструкция» — только наш сайт
+  var OUR_GUIDE = /^https:\/\/github\.com\/r00t-man\/srv(?:[\/?#]|$)/;   // «наша инструкция» — только наш сайт
   var PHONE_MQ = '(max-width: 767px)';
   // имя устройства в имени ключа — без платформы, которую добавляет мастер («Мой телефон · Android TV»): то же, что
   // issue_os.device_title (названия платформ мастера на обоих языках — tests/test_333q.py сверяет с setup.product)
@@ -359,7 +359,7 @@
       var fit = vm.key.qr && K() && K().fit ? K().fit(vm.key.qr, o.fit || null) : null;
       vm.key.fit = fit;
       vm.key.dense = !!(fit && !fit.ok);
-      // «Появится как …»: ссылку vpn:// / vless:// приложение называет по описанию в ней (goKaskad K-3 · …), файл .conf —
+      // «Появится как …»: ссылку vpn:// / vless:// приложение называет по описанию в ней (Kaskad K-3 PRO · …), файл .conf —
       // по имени файла без расширения; у прочего (https://, нет файла) имя не знаем — подсказки нет (T-67-332 №2)
       var keyFile = vm.key.file && vm.key.file.name ? vm.key.file.name.replace(/\.conf$/i, '') : '';
       vm.keyName = (bun.app === 'amnezia' || bun.app === 'vless' || bun.app === 'hy2' || bun.app === 'tt') ? keyName : (bun.app !== 'url' && keyFile && keyFile !== vm.key.file.name ? keyFile : '');

@@ -1,11 +1,11 @@
-/* Kaskad K-3 demo — the landing page and the replay page: links keep the language, the links to the repository and
+/* Kaskad K-3 PRO demo — the landing page and the replay page: links keep the language, the links to the repository and
    the guide (tools/build_demo.py --repo-url/--guide-url) or «soon», the version, the theme switched in place. */
 (function () {
   "use strict";
   var D = window.KaskadDemo, data = window.KASKAD_DEMO_DATA || {};
   if (!D) return;
-  document.title = document.getElementById("kd-scr") ? D.t("Установка — goKaskad K‑3 — демо", "Install — goKaskad K‑3 — demo")
-    : D.t("goKaskad K‑3 — демо", "goKaskad K‑3 — demo");
+  document.title = document.getElementById("kd-scr") ? D.t("Установка — Kaskad K-3 PRO — демо", "Install — Kaskad K-3 PRO — demo")
+    : D.t("Kaskad K-3 PRO — демо", "Kaskad K-3 PRO — demo");
   document.querySelectorAll("a[data-go]").forEach(function (a) { a.setAttribute("href", D.link(a.getAttribute("href"))); });
   document.querySelectorAll("[data-ver]").forEach(function (e) { e.textContent = data.ver || "—"; });
   var links = data.links || {};

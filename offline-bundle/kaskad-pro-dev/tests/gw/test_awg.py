@@ -168,7 +168,7 @@ class CoreTest(AwgCase):
     def test_arm64_takes_its_own_binaries(self):
         self.node.arch = "aarch64"
         self.source("amd64")
-        with mock.patch.object(self.gw.awg, "CORE_REPO", "anten-ka/kaskad-pro"):
+        with mock.patch.object(self.gw.awg, "CORE_REPO", "example/no-key"):
             with self.assertRaises(self.gw.base.InboundError) as cm:
                 self.adapter("awg2").install(self.runner)
         self.assertIn("bin/amneziawg-go-linux-arm64", str(cm.exception))
@@ -277,7 +277,7 @@ class IssueTest(AwgCase):
         self.assertEqual(back["server"]["pubkey"], self.gw.wg.pubkey(key("srv-awg3")))
         self.assertEqual((back["hostName"], back["port"], back["dns"]), ("203.0.113.10", 51911, ["10.77.0.1"]))
         self.assertEqual(back["params"]["HeaderProtectionKey"], PARAMS["3.1"]["HeaderProtectionKey"])
-        self.assertEqual(back["description"], "goKaskad K-3 · AmneziaWG 3.1 · Телефон Мамы")   # + device (T-M6-332c №9)
+        self.assertEqual(back["description"], "Kaskad K-3 PRO · AmneziaWG 3.1 · Телефон Мамы")   # + device (T-M6-332c №9)
         self.assertEqual(awgkeys.qr_chunks_join(res["items"][1]["body"]), res["body"])
         conf = res["items"][3]["body"]
         self.assertEqual(res["items"][2]["body"], [conf])
@@ -292,7 +292,7 @@ class IssueTest(AwgCase):
             self.assertEqual((back["line"], back["port"]), (line, INBOUNDS[kind]["port"]))
             self.assertEqual(back["client"]["privkey"], key("dev1-" + kind))
             self.assertEqual(back["container"], "amnezia-awg2")             # the only name the app knows
-            self.assertEqual(back["description"], "goKaskad K-3 · AmneziaWG %s · Телефон Мамы" % line)
+            self.assertEqual(back["description"], "Kaskad K-3 PRO · AmneziaWG %s · Телефон Мамы" % line)
             conf = [i for i in res["items"] if i["format"] == "conf"][0]["filename"]
             # Android ≤ 15, three .conf protocols; the cut name ends with the id's tail (FIX-332g №16)
             self.assertEqual(conf, "gKP-te-ne-awg%s.conf" % line.replace(".", ""))
@@ -355,7 +355,7 @@ class CoreDownloadTest(AwgCase):
         self.assertFalse(os.path.exists(os.path.join(paths.egress_dir(), "awg", "awg")))
 
     def test_no_key_says_how_to_get_one(self):
-        with mock.patch.object(self.gw.awg, "CORE_REPO", "anten-ka/kaskad-pro"):
+        with mock.patch.object(self.gw.awg, "CORE_REPO", "example/no-key"):
             with self.assertRaises(self.gw.base.InboundError) as cm:
                 self.adapter("awg2").install(self.runner)
         self.assertIn("ключа GitHub", str(cm.exception))

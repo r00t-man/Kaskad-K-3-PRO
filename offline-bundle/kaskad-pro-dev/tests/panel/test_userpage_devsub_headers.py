@@ -37,7 +37,7 @@ class DeviceSubscriptionAndHeadersTest(SubCase):
             self.assertEqual(r.headers["subscription-userinfo"], "upload=0; download=0; total=0; expire=0")
             self.assertTrue(r.headers["profile-title"].startswith("base64:"))
             self.assertEqual(base64.b64decode(r.headers["profile-title"][7:]).decode("utf-8"),
-                             "goKaskad K-3 · %s" % NAME1)
+                             "Kaskad K-3 PRO · %s" % NAME1)
             self.assertNotIn("Content-Disposition", r.headers)
             self.assertEqual(r.headers["X-Robots-Tag"], "noindex, nofollow")
             self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
@@ -66,7 +66,7 @@ class DeviceSubscriptionAndHeadersTest(SubCase):
         self.assertEqual(r.headers["subscription-userinfo"], "upload=0; download=0; total=0; expire=0")
         self.assertEqual(r.headers["Cache-Control"], "no-store")
         title = base64.b64decode(r.headers["profile-title"][7:]).decode("utf-8")
-        self.assertEqual(title, "goKaskad K-3 · Телефон")
+        self.assertEqual(title, "Kaskad K-3 PRO · Телефон")
 
     def test_q15_token_isolation_constant_time_and_security(self):
         dev_tok = self.dev_token("d-00000001")

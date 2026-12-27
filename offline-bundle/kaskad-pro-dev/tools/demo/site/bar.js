@@ -1,4 +1,4 @@
-/* Kaskad K-3 demo — the strip on top of every page: «Демо: данные выдуманы, подключиться нельзя», the pages of the
+/* Kaskad K-3 PRO demo — the strip on top of every page: «Демо: данные выдуманы, подключиться нельзя», the pages of the
    demo, RU/EN and the theme. Narrow screens: the pages and switches behind «Меню». No inline styles (CSP style-src
    'self'): classes of demo.css. Needs pre.js (window.KaskadDemo). */
 (function () {

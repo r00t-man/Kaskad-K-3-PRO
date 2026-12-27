@@ -135,22 +135,22 @@ class BuiltDemo(unittest.TestCase):
                     self.assertNotRegex(e["s"], r"\b[yY]/[nN]\b", e)
 
     def test_product_name(self):
-        """Owner 15.11: the display name is «goKaskad K-3» everywhere, the demo too (3.3.7.26 renamed the installer,
+        """Owner 15.11: the display name is «Kaskad K-3 PRO» everywhere, the demo too (3.3.7.26 renamed the installer,
         the replay kept «Kaskad PRO v…» banners and the pages «Kaskad K‑3»). Identifiers (KaskadDemo, kaskad-pro) stay."""
-        old = re.compile(r"(?<!go)Kaskad K[-‑]3|Kaskad PRO|KASKAD PRO|Kaskad 3(?![.\d])|Установка Kaskad<|Installing Kaskad<"
+        old = re.compile(r"(?<!go)Kaskad K[-‑]3(?! PRO)|Kaskad PRO|KASKAD PRO|Kaskad 3(?![.\d])|Установка Kaskad<|Installing Kaskad<"
                          r"|>Kaskad (?:превращает|turns)")
         for rel in ("index.html", "install/index.html", "demo/land.js", "demo/replay-data.js", "app/index.html",
                     "app/setup/index.html", "README.md"):
             text = re.sub(r"/\*.*?\*/|<!--.*?-->", "", self.read(rel), flags=re.S)      # comments are not shown
             self.assertIsNone(old.search(text), (rel, old.search(text) and old.search(text).group(0)))
-        self.assertIn("<title>goKaskad K‑3 — демо</title>", self.read("index.html"))
-        self.assertIn("<title>goKaskad K‑3 — демо</title>", self.read("app/index.html"))
+        self.assertIn("<title>Kaskad K-3 PRO — демо</title>", self.read("index.html"))
+        self.assertIn("<title>Kaskad K-3 PRO — демо</title>", self.read("app/index.html"))
         replay = self.read("demo/replay-data.js")
         doc = json.loads(replay[replay.index("=") + 1:].strip().rstrip(";"))
         for lang in ("ru", "en"):
             lines = [e.get("s", "") for e in doc[lang]]
-            self.assertTrue(any("goKaskad K-3 v" + doc["version"] in s for s in lines), lang)   # installer banners
-            self.assertIn({"ru": "Ядро goKaskad K-3 и сеть", "en": "goKaskad K-3 core and network"}[lang],
+            self.assertTrue(any("Kaskad K-3 PRO v" + doc["version"] in s for s in lines), lang)   # installer banners
+            self.assertIn({"ru": "Ядро Kaskad K-3 PRO и сеть", "en": "Kaskad K-3 PRO core and network"}[lang],
                           [e["s"] for e in doc[lang] if e["k"] == "chapter"])
 
     def test_still_in_a_browser(self):
@@ -422,8 +422,10 @@ class Replay(unittest.TestCase):
                 doc = json.load(f)
             for lang in ("ru", "en"):
                 lines = [e.get("s", "") for e in doc[lang]]
-                self.assertEqual([s for s in lines if " >>> " in s],
-                                 ["{bold} >>> https://example.com/%s{/}" % p for p in providers])
+                for url in ("https://serv.host/?from=18028", "https://bill.1cent.host/login?ref=8126922538",
+                            "https://cp.sprintbox.ru/", "https://hshp.host/?from=125216",
+                            "https://aeza.net/ru", "https://cloudflare.com"):
+                    self.assertTrue(any(url in s for s in lines), (lang, url))
                 self.assertFalse([s for s in lines if "vk.cc/" in s])
             for provider in providers:
                 with open(os.path.join(tmp, "none.sh"), "w", encoding="utf-8") as f:

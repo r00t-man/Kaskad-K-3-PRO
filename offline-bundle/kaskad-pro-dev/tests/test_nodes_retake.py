@@ -287,7 +287,7 @@ class Refused(RetakeCase):
         self.assertEqual(f.flags, ["--fingerprint"])
         self.assertEqual(self.mgmt(), before)
         with use_lang("ru"):
-            self.assertEqual(str(c.exception), "На ноде выхода уже есть пользователь kaskad, созданный не goKaskad K-3 — нода не "
+            self.assertEqual(str(c.exception), "На ноде выхода уже есть пользователь kaskad, созданный не Kaskad K-3 PRO — нода не "
                                                "тронута.")
         with use_lang("en"):
             self.assertTrue(flow.text("E_SETUP_FAILED", c.exception.detail).startswith(
@@ -309,10 +309,10 @@ class Refused(RetakeCase):
         self.assertEqual(json.loads(self.read("/etc/kaskad-node/node.json"))["nid"], res["node"])
         with use_lang("ru"):                                             # nit 4: its own words, not «второй продукт»
             # backlog 3.3.7.24: named as the panel names it (its name, else its address), not by its id
-            self.assertEqual(flow.text("E_NODE_PRESENT", c.exception.detail), "Эта нода выхода уже есть в этом goKaskad K-3 — «%s». Нода не "
+            self.assertEqual(flow.text("E_NODE_PRESENT", c.exception.detail), "Эта нода выхода уже есть в этом Kaskad K-3 PRO — «%s». Нода не "
                              "тронута; чтобы добавить её заново, сначала удалите ту ноду." % nw.HOST)
         with use_lang("en"):
-            self.assertIn("in this goKaskad K-3 — “%s”." % nw.HOST, flow.text("E_NODE_PRESENT", c.exception.detail))
+            self.assertIn("in this Kaskad K-3 PRO — “%s”." % nw.HOST, flow.text("E_NODE_PRESENT", c.exception.detail))
             self.assertNotIn(res["node"], flow.text("E_NODE_PRESENT", c.exception.detail))
         # review 3.3.7.24 (1): the CLI's words (the exception's) say which node to delete — by its id, the NODE of
         # «exit-node del»; the panel's (flow.text by the code and the detail) stay without the command
@@ -336,7 +336,7 @@ class Refused(RetakeCase):
         self.assertEqual(store.load()["nodes"][0]["state"], "refused")     # nit 5: not «failed» (no «Повторить»)
         with use_lang("en"):
             self.assertTrue(flow.text("E_SETUP_FAILED", c.exception.detail).startswith(
-                "This exit node is connected to another goKaskad K-3."))
+                "This exit node is connected to another Kaskad K-3 PRO."))
 
 
 class WhoLine(RetakeCase):
@@ -426,7 +426,7 @@ console.log(JSON.stringify({ body, foot: foot.map((b) => [b.btn, b.kind]), answe
         self.assertEqual(out["left"]["al"], ["warning", "nw.retakeLeftQ", "nw.retakeLeftText", "alert"])   # nit 2
         ru, en = i18n("pages/nodes-i18n-ru.js"), i18n("pages/nodes-i18n-en.js")
         self.assertEqual((ru["nw.retakeQ"] + " " + ru["nw.retakeText"], ru["nw.retakeYes"]),
-                         ("Эта нода выхода уже подключена к другому goKaskad K-3. Забрать её? Прежний goKaskad K-3 потеряет управление "
+                         ("Эта нода выхода уже подключена к другому Kaskad K-3 PRO. Забрать её? Прежний Kaskad K-3 PRO потеряет управление "
                           "нодой; установленные на ней продукты и их выходы останутся.", "Забрать ноду"))
         for k in ("nw.retakeQ", "nw.retakeText", "nw.retakeYes", "nw.retakeLeftQ", "nw.retakeLeftText"):
             self.assertTrue(en[k] and not re.search("[а-яё]", en[k], re.I), k)
@@ -435,7 +435,7 @@ console.log(JSON.stringify({ body, foot: foot.map((b) => [b.btn, b.kind]), answe
             self.assertEqual(tr("gw_nodes.ui.retake_q"), ru["nw.retakeQ"] + " " + ru["nw.retakeText"])
             self.assertEqual(tr("gw_nodes.ui.retake_yes"), ru["nw.retakeYes"])
             self.assertEqual(tr("gw_nodes.ui.retake_left_q"), ru["nw.retakeLeftQ"] + " " + ru["nw.retakeLeftText"])
-            self.assertEqual(ru["nw.retakeLeftQ"], "Эта нода выхода осталась от прежнего goKaskad K-3. Забрать её?")
+            self.assertEqual(ru["nw.retakeLeftQ"], "Эта нода выхода осталась от прежнего Kaskad K-3 PRO. Забрать её?")
         with use_lang("en"):
             self.assertEqual(tr("gw_nodes.ui.retake_q"), en["nw.retakeQ"] + " " + en["nw.retakeText"])
             self.assertEqual(tr("gw_nodes.ui.retake_yes"), en["nw.retakeYes"])

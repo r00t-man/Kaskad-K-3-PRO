@@ -110,23 +110,24 @@ def build(lang):
     L = lambda k: t(lang, k)            # noqa: E731
     ev = []
     ch = {
-        "ru": ["Скачивание", "Язык и часовой пояс", "Проверки и пакеты", "Ядро goKaskad K-3 и сеть",
+        "ru": ["Скачивание", "Язык и часовой пояс", "Проверки и пакеты", "Ядро Kaskad K-3 PRO и сеть",
                "Промо хостинга", "Квик-старт в браузере", "Главное меню"],
-        "en": ["Download", "Language and time zone", "Checks and packages", "goKaskad K-3 core and network",
+        "en": ["Download", "Language and time zone", "Checks and packages", "Kaskad K-3 PRO core and network",
                "Hosting promo", "Quick Start in the browser", "Main menu"],
     }[lang]
 
     # 1. Download: README one-liner; K3_G bootstrap copies the script to a temp file silently and re-runs it
     ev.append({"k": "chapter", "s": ch[0]})
-    ev.append({"k": "cmd", "s": "KASKAD_BRANCH=main bash \\\n  "
-                                 "<(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)"})
+    ev.append({"k": "cmd", "s": "curl -fsSL -o install.sh \\\n  "
+                                 "https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\n"
+                                 "KASKAD_BRANCH=main bash install.sh"})
     ev.append(wait(1200))
 
     # 2. Language (k3_lang_first) and time zone (k3_tz_first)
     ev.append({"k": "chapter", "s": ch[1]})
     ev.append({"k": "clear"})
     ev.append(out(""))
-    ev.append(out("{magenta}━━━ goKaskad K-3 v%s ━━━{/}" % VER))
+    ev.append(out("{magenta}━━━ Kaskad K-3 PRO v%s ━━━{/}" % VER))
     ev.append(out(""))
     ev.append(out("  Язык / Language"))
     ev.append(out("    1) Русский"))
@@ -144,7 +145,7 @@ def build(lang):
     ev.append({"k": "chapter", "s": ch[2]})
     ev.append({"k": "clear"})
     ev.append(out(""))
-    ttl = "goKaskad K-3 v%s — %s" % (VER, L("I_LOADING"))
+    ttl = "Kaskad K-3 PRO v%s — %s" % (VER, L("I_LOADING"))
     rpad = max(62 - 14 - len(ttl), 1)
     ev.append(out("{magenta}╔%s╗{/}" % BOX))
     ev.append(out("{magenta}║%s%s%s║{/}" % (" " * 14, ttl, " " * rpad)))
@@ -163,7 +164,7 @@ def build(lang):
 
     # 4. Kaskad 3 core and network (steps 6-8, nftables engine, ready)
     ev.append({"k": "chapter", "s": ch[3]})
-    ev.append({"k": "bar", "s": L("I_S6"), "ms": 2500})      # «⏳ Ядро goKaskad K-3...»: unpack to /opt/kaskad
+    ev.append({"k": "bar", "s": L("I_S6"), "ms": 2500})      # «⏳ Ядро Kaskad K-3 PRO...»: unpack to /opt/kaskad
     ev.append(step_ok(6, L("I_S6_OK")))
     ev.append(wait(300))
     ev.append(step_ok(7, tf(lang, "I_S7_OK", IFACE)))
@@ -183,40 +184,38 @@ def build(lang):
     ev.append({"k": "chapter", "s": ch[4]})
     ev.append({"k": "clear"})
     ev.append(out(""))
-    pt = L("I_PROMO_TITLE")
+    ttl = L("I_PROMO_TITLE")
+    pad = max(62 - len(ttl), 0)
     ev.append(out("{magenta}╔%s╗{/}" % BOX))
-    ev.append(out("{magenta}║ %s%s║{/}" % (pt, " " * max(61 - len(pt), 0))))
+    ev.append(out("{magenta}║{/}%s{cyan}%s{/}%s{magenta}║{/}" % (" " * (pad // 2), ttl, " " * (pad - pad // 2))))
     ev.append(out("{magenta}╚%s╝{/}" % BOX))
     ev.append(out(""))
-    ev.append(out("{cyan}🌍 %s{/}" % L("I_PROMO_RUEU")))
-    ev.append(out("{bold} >>> %s{/}" % HOST["ADMINVPS"]))
-    for code, key in (("OFF60", "I_PROMO_OFF60"), ("antenka20", "I_PROMO_3M"), ("antenka6", "I_PROMO_6M"),
-                      ("antenka12", "I_PROMO_12M")):
-        ev.append(out(" {yellow}%-12s{/} : {bold}%s{/}" % (code, L(key))))
+    ev.append(out("{cyan}🌍 %s{/}                  {bold}%s{/}" % (L("I_PROMO_RUEU"), "https://serv.host/?from=18028")))
+    ev.append(out("{cyan}🌍 %s{/}   {bold}%s{/}" % (L("I_PROMO_EU"), "https://bill.1cent.host/login?ref=8126922538")))
     ev.append(out(""))
-    ev.append(out("{cyan}🇧🇾 %s{/}" % L("I_PROMO_BY")))
-    ev.append(out("{bold} >>> %s{/}" % HOST["CLOUDVPS"]))
-    ev.append(out(" {yellow}%-12s{/} : {bold}%s{/}" % ("OFF60", L("I_PROMO_OFF60"))))
+    ev.append(out("          {yellow}=====   %s   ====={/}" % L("I_PROMO_ALT")))
     ev.append(out(""))
-    ev.append(out("{cyan}%s{/}" % L("I_PROMO_AEZA")))
-    ev.append(out("{bold} >>> %s{/}" % HOST["AEZA"]))
+    ev.append(out("{cyan}🌍 %s{/}            {bold}%s{/}" % (L("I_PROMO_RF"), "https://cp.sprintbox.ru/")))
+    ev.append(out("{cyan}🌍 %s{/}   {bold}%s{/}" % (L("I_PROMO_RUEU"), "https://hshp.host/?from=125216")))
     ev.append(out(""))
-    ev.append(out("{yellow}%s{/}" % L("I_PROMO_QR")))
-    ev.append(wait(900))
-    ev.append(out("3...2...1..."))
-    ev.append(wait(2100))
+    th = L("I_PROMO_THANKS")
+    pad = max(62 - len(th), 0)
+    ev.append(out("{magenta}╔%s╗{/}" % BOX))
+    ev.append(out("{magenta}║{/}%s{yellow}%s{/}%s{magenta}║{/}" % (" " * (pad // 2), th, " " * (pad - pad // 2))))
+    ev.append(out("{magenta}╚%s╝{/}" % BOX))
     ev.append(out(""))
+    ev.append(out(" {cyan}🌍 %s:{/}" % L("I_PROMO_DOMAIN_RU")))
+    ev.append(out("   {bold}https://aeza.net/ru{/}"))
+    ev.append(out(" {cyan}🌍 %s:{/}" % L("I_PROMO_DOMAIN_INT")))
+    ev.append(out("   {bold}https://cloudflare.com{/}"))
     ev.append(out(""))
-    for ln in qr(HOST["ADMINVPS"]):
-        ev.append(out(ln))
-    ev.append(out(""))
-    ev.append(wait(7000))  # the QR stays long enough to scan with a phone
+    ev.append(wait(1500))
     ev.append({"k": "ask", "s": L("C_ENTER"), "a": ""})
 
     # 6. Quick Start in the browser (k3_setup_offer_fresh + k3_setup_show start)
     ev.append({"k": "chapter", "s": ch[5]})
     ev.append({"k": "clear"})
-    ev.append(out("{cyan}━━━ goKaskad K-3 v%s ━━━{/}" % VER))
+    ev.append(out("{cyan}━━━ Kaskad K-3 PRO v%s ━━━{/}" % VER))
     ev.append(out(""))
     ev.append(out(L("I_QS_Q")))
     ev.append(out(" 1) " + L("I_QS_WEB")))
@@ -235,7 +234,7 @@ def build(lang):
     # 7. Main menu (show_menu -> k3_menu_draw)
     ev.append({"k": "chapter", "s": ch[6]})
     ev.append({"k": "clear"})
-    ev.append(out("{magenta}━━━ anten-ka · goKaskad K-3 v%s · youtube.com/@antenkaru ━━━{/}" % VER))
+    ev.append(out("{magenta}━━━ Kaskad K-3 PRO v%s ━━━{/}" % VER))
     ev.append(out("{bold}IP:{/} {green}%s{/} · %s (nftables)" % (IP4, L("MM_H_NOFWD"))))
     ev.append(out("{bold}%s{/} {cyan}%s{/} {dim}%s{/}" % (L("MM_H_PANEL"), PANEL_MASK, L("MM_H_REVEAL"))))
     ev.append(out("{bold}%s{/} %s {dim}%s{/}" % (L("MM_H_GW"), L("MM_ST_NOTSET"), L("MM_H_GW_HINT"))))
@@ -282,14 +281,14 @@ SOURCES = [
     {"chapter": "Checks and packages / Проверки и пакеты",
      "refs": ["install.sh run_startup (banner, steps 1-5)", "I_LOADING", "I_S1_OK", "I_S2_OK",
               "I_S3_OK", "I_S4_OK", "I_S5", "I_S5_OK"]},
-    {"chapter": "goKaskad K-3 core and network / Ядро goKaskad K-3 и сеть",
+    {"chapter": "Kaskad K-3 PRO core and network / Ядро Kaskad K-3 PRO и сеть",
      "refs": ["install.sh run_startup (steps 6-8, 100% bar, ready)",
               "install.sh k3_startup_engine (fresh: silent switch to nftables)", "I_S6", "I_S6_OK",
               "I_S7_OK", "I_ENG_ON", "I_ENG_OK", "I_READY"]},
     {"chapter": "Hosting promo / Промо хостинга",
-     "refs": ["install.sh show_promo", "install.sh K3_HOST_URL_* (read from install.sh: the owner's public partner links)",
-              "I_PROMO_TITLE", "I_PROMO_RUEU", "I_PROMO_BY", "I_PROMO_OFF60", "I_PROMO_3M", "I_PROMO_6M",
-              "I_PROMO_12M", "I_PROMO_AEZA", "I_PROMO_QR", "C_ENTER"]},
+     "refs": ["install.sh show_promo", "install.sh K3_HOST_URL_* (read from install.sh)",
+              "I_PROMO_TITLE", "I_PROMO_RUEU", "I_PROMO_EU", "I_PROMO_ALT", "I_PROMO_RF",
+              "I_PROMO_THANKS", "I_PROMO_DOMAIN_RU", "I_PROMO_DOMAIN_INT", "C_ENTER"]},
     {"chapter": "Quick Start in the browser / Квик-старт в браузере",
      "refs": ["install.sh k3_setup_offer_fresh", "install.sh k3_setup_show start",
               "install.sh k3_gw_offer_fresh (silent after Quick Start)", "install.sh k3_gw_pause",

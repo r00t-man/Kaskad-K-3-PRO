@@ -244,9 +244,13 @@ class MenuStyleTest(BotCase):
         self.assertEqual(self.last_text(), "/start или /menu")
 
     def test_promo_text_is_the_bash_one(self):
-        self.assertIn("👉 https://vk.cc/ct29NQ", menus.promo())
-        self.assertIn("<code>antenka12</code> — 5% + 10% за 12 месяцев", menus.promo())
-        self.assertIn("<b>Cloud VPS · IPv4</b>\n👉 https://vk.cc/cUxAhj\n<code>OFF60</code> — 60% на первый месяц", menus.promo())
+        promo = menus.promo()
+        self.assertIn("<b>Проверенный хостинг - рекомендую</b>", promo)
+        self.assertIn("https://serv.host/?from=18028", promo)
+        self.assertIn("https://bill.1cent.host/login?ref=8126922538", promo)
+        self.assertIn("https://cp.sprintbox.ru/", promo)
+        self.assertIn("https://hshp.host/?from=125216", promo)
+        self.assertNotIn("antenka", promo)
 
 
 class CliTest(BotCase):

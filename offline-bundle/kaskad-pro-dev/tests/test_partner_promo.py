@@ -16,7 +16,7 @@ from kaskad.exit_providers import browser as b, promo
 class PolicyTest(unittest.TestCase):
     def test_unknown_provider_account_or_code_never_start(self):
         with mock.patch.object(b, "_stream") as stream:
-            for provider, account, coupon in (("aeza", "a", "OFF60"), ("cloudvps", "a", "antenka20"),
+            for provider, account, coupon in (("aeza", "a", "OFF60"), ("cloudvps", "a", "SAVE20"),
                                               ("adminvps", "a", "notacode"), ("adminvps", "../a", "OFF60"),
                                               ("adminvps", "a", "OFF60&checkout=1"), (None, "a", [])):
                 self.assertEqual(promo.run(provider, account, coupon), {"ok": False, "code": "blocked"})
@@ -26,7 +26,7 @@ class PolicyTest(unittest.TestCase):
         # Exercise exactly the production interpreter invocation, independent of
         # the loopback fixture bootstrap. Unsupported codes stop before profile I/O.
         events = []
-        command = [sys.executable, "-I", "-", "cloudvps", "test", "antenka20"]
+        command = [sys.executable, "-I", "-", "cloudvps", "test", "SAVE20"]
         raw = b._stream(command, promo._source(), events.append)
         self.assertEqual(json.loads(raw), "blocked")
         self.assertEqual(events, [])

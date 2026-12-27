@@ -431,7 +431,7 @@ class TitleHeaderTest(SubCase):
     def test_profile_title_from_the_recipe(self):
         tok = self.sub_token()
         title = lambda r: base64.b64decode(r.headers["profile-title"][7:]).decode("utf-8")    # noqa: E731
-        self.assertTrue(title(self.sub(tok)).startswith("goKaskad K-3 · "))
+        self.assertTrue(title(self.sub(tok)).startswith("Kaskad K-3 PRO · "))
         with state.locked():
             st = state.load()
             model.find_user(st, UID1)["cfg"] = {"sub": {"own": {"v": 1, "title": "Семья · дом", "rows": []}}}
@@ -441,7 +441,7 @@ class TitleHeaderTest(SubCase):
             st = state.load()
             model.find_user(st, UID1)["cfg"] = {"sub": {"own": {"v": 1, "title": "x‮y", "rows": []}}}
             state.save(st)
-        self.assertTrue(title(self.sub(tok)).startswith("goKaskad K-3 · "))      # a bad title is no title
+        self.assertTrue(title(self.sub(tok)).startswith("Kaskad K-3 PRO · "))      # a bad title is no title
 
 
 if __name__ == "__main__":

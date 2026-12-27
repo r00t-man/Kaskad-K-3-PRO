@@ -99,9 +99,9 @@ def names(links):
 
 
 def old_brand(links):
-    """3.3.7.26 renamed the brand of the names in the apps (goKaskad PRO → goKaskad K-3, owner 15.11): an old tree
+    """3.3.7.26 renamed the brand of the names in the apps (goKaskad K-3 → Kaskad K-3 PRO, owner 15.11): an old tree
     gives the same lines with the old brand."""
-    return [l.replace("goKaskad%20K-3", "goKaskad%20PRO") for l in links]
+    return [l.replace("Kaskad%20K-3%20PRO", "goKaskad%20PRO").replace("goKaskad%20K-3", "goKaskad%20PRO") for l in links]
 
 
 class RollbackTest(unittest.TestCase):
@@ -113,11 +113,11 @@ class RollbackTest(unittest.TestCase):
     def test_this_version_reads_the_recipe(self):
         got = self.new
         self.assertEqual((got["validate"], got["validate2"]), ([], []))
-        self.assertEqual(names(got["sub0"]), ["goKaskad K-3 · AmneziaWG 2.0 · Телефон", "goKaskad K-3 · WireGuard · Телефон",
-                                              "goKaskad K-3 · WireGuard · Ноутбук"])
+        self.assertEqual(names(got["sub0"]), ["Kaskad K-3 PRO · AmneziaWG 2.0 · Телефон", "Kaskad K-3 PRO · WireGuard · Телефон",
+                                              "Kaskad K-3 PRO · WireGuard · Ноутбук"])
         # Сн7 (V=2): device's own recipe [awg2] now acts for Телефон; Ноутбук inherits user's [wg, (a2 skipped), awg2]
-        self.assertEqual(names(got["sub1"]), ["goKaskad K-3 · AmneziaWG 2.0 · Телефон",
-                                              "goKaskad K-3 · WireGuard · Ноутбук"])
+        self.assertEqual(names(got["sub1"]), ["Kaskad K-3 PRO · AmneziaWG 2.0 · Телефон",
+                                              "Kaskad K-3 PRO · WireGuard · Ноутбук"])
         self.assertEqual(got["sub2"], got["sub1"])
         self.assertEqual(got["kept"], DOC)
 

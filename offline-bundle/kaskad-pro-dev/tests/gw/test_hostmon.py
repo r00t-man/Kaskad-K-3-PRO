@@ -1602,7 +1602,7 @@ class Round2Test(unittest.TestCase):
         self.assertEqual((rs["find"]["key"], rs["advice"]["key"]),
                          ("gw_host.find.oom_svc.warn_probe", "gw_host.advice.oom_svc"))
         self.assertEqual(H.light(node.st, "ru")["top"][0]["text"],
-                         "Проба goKaskad K-3, вероятно, упёрлась в свой лимит памяти (96 МБ) и была остановлена")
+                         "Проба Kaskad K-3 PRO, вероятно, упёрлась в свой лимит памяти (96 МБ) и была остановлена")
         node = self.probe_oom([every, every, every, lambda now: now - 1.0])    # the probe wrote: another service
         self.assertEqual((node.rs("oom_svc")["find"]["key"], node.rs("oom_svc")["advice"]["key"]),
                          ("gw_host.find.oom_svc.warn_any", "gw_host.advice.oom_svc_any"))

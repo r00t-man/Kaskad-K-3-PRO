@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""k3_live_smoke.py — a fast LIVE smoke check of a real goKaskad K-3 server (owner 16.11: «помимо тестов в коде,
+"""k3_live_smoke.py — a fast LIVE smoke check of a real Kaskad K-3 PRO server (owner 16.11: «помимо тестов в коде,
 смотри потом на реальном сервере главные экраны, выходы и проверка ключей»). Not shipped in the payload.
 
     python3 tools/k3_live_smoke.py --ssh <wrapper> [--role hub] [--access-file <file>] [--no-e2e] [--out <dir>]
@@ -278,7 +278,7 @@ def table(checks, width=118):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="goKaskad K-3 live smoke check (node, exits, keys, e2e, screens)")
+    ap = argparse.ArgumentParser(description="Kaskad K-3 PRO live smoke check (node, exits, keys, e2e, screens)")
     ap.add_argument("--ssh", required=True, help="wrapper: <wrapper> <role> '<cmd>' runs cmd on the server as root")
     ap.add_argument("--role", default="hub", help="the server's role for the wrapper (default: hub)")
     ap.add_argument("--access-file", default=None, help="panel access file (address, login, password) → screens")
@@ -339,7 +339,7 @@ def main(argv=None):
                                      for p in (ui or {}).get("pages") or []], known, keep)}
     with open(os.path.join(out, "report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)
-    head = "goKaskad K-3 live smoke · %s · %s · %.0f s" % (facts.get("version") or "version ?", started, secs)
+    head = "Kaskad K-3 PRO live smoke · %s · %s · %.0f s" % (facts.get("version") or "version ?", started, secs)
     sys.stdout.write(head + "\n" + table(checks) + "\nreport: %s\n" % os.path.join(out, "report.json"))
     return code
 

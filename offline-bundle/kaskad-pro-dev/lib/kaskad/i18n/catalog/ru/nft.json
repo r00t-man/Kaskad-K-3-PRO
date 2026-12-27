@@ -26,7 +26,7 @@
  "nft.no_table": "таблицы ip kaskad нет",
  "nft.no_table6": "таблицы ip6 kaskad_fwd6 нет",
  "nft.not_json": "nft -j выдал не JSON: {error}",
- "nft.not_kaskad": "{where} — не проброс goKaskad K-3",
+ "nft.not_kaskad": "{where} — не проброс Kaskad K-3 PRO",
  "nft.read_failed": "не удалось прочитать таблицу ip kaskad: {error}",
  "nft.read_failed6": "не удалось прочитать таблицу ip6 kaskad_fwd6: {error}",
  "nft.rule_where": "правило fwd_dnat (handle {handle})",

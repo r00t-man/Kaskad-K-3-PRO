@@ -4,8 +4,8 @@ window.KASKAD_I18N_ADD_EN = window.KASKAD_I18N_ADD_EN || {};
 window.KASKAD_I18N_ADD_EN["exits-groups"] = {
   "ep.title": "Exit groups",
   "ep.text": "Devices use the first level of a group that has a working exit. Changes add up until you press “Save”.",
-  "ep.k6T": "The goKaskad K-3 server has no IPv6",
-  "ep.k6B": "The exit nodes’ IPv6 exits don’t work, so the IPv6 level is skipped and devices go over IPv4. Enable IPv6 at the hoster of the goKaskad K-3 server — the exits will start working on their own. Or do nothing: IPv4 stays.",
+  "ep.k6T": "The Kaskad K-3 PRO server has no IPv6",
+  "ep.k6B": "The exit nodes’ IPv6 exits don’t work, so the IPv6 level is skipped and devices go over IPv4. Enable IPv6 at the hoster of the Kaskad K-3 PRO server — the exits will start working on their own. Or do nothing: IPv4 stays.",
   "ep.main": "Main",
   "ep.missingT": "Groups will appear after the server update",
   "ep.missing": "The server does not provide exit groups yet. Exits work as before.",

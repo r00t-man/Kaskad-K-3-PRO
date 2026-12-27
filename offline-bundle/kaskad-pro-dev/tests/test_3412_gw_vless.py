@@ -1,4 +1,4 @@
-"""Regression tests for goKaskad K-3 3.4.12 gateway fixes (Track 1):
+"""Regression tests for Kaskad K-3 PRO 3.4.12 gateway fixes (Track 1):
 
 1. Item 1 [BLOCKER]:
    - Plain DNS (port 53 TCP/UDP) interception on Xray client inbounds (gw-vless, gw-socks5, gw-hy2, gw-tt)

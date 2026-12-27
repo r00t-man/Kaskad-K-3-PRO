@@ -405,7 +405,7 @@ def _addresses_gone(adoc, st):
 
 
 def text_lines(doc):
-    lines = ["goKaskad K-3 %s" % doc["version"]]
+    lines = ["Kaskad K-3 PRO %s" % doc["version"]]
     if doc["engine"]:
         lines.append(tr("summary.text.forwards", n="—" if doc["forwards"] is None else doc["forwards"],
                         engine="nftables" if doc["engine"] == "nft" else "iptables"))

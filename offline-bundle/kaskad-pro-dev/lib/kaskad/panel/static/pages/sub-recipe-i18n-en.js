@@ -33,7 +33,7 @@ window.KASKAD_I18N_ADD_EN["sub-recipe"] = {
   "sr.a.none": "address “{tok}” — none",
   "sr.addHint": "A protocol can repeat with another address.",
   "sr.v2Clean": "Clean key names",
-  "sr.v2CleanD": "Omit the default “goKaskad K-3 · ” prefix from line names.",
+  "sr.v2CleanD": "Omit the default “Kaskad K-3 PRO · ” prefix from line names.",
   "sr.v2ExitChoice": "Allow user to choose exit / country",
   "sr.v2ExitChoiceD": "Lets the user switch between active exit groups on their /p/ page and see the active exit in the subscription title.",
   "sr.v2Prefix": "Custom name prefix",
@@ -86,5 +86,5 @@ window.KASKAD_I18N_ADD_EN["sub-recipe"] = {
   "sr.dirty": "Changes: {n}",
   "sr.stale": "The subscription was changed in another window. Refresh and make the edit again.",
   "sr.saveFail": "Could not save the subscription.",
-  "fmt.srDefTitle": "goKaskad K-3 · {name}"
+  "fmt.srDefTitle": "Kaskad K-3 PRO · {name}"
 };

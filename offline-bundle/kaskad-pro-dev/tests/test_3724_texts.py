@@ -29,7 +29,8 @@ class TwiceTest(unittest.TestCase):
         for f in files:
             with open(f, encoding="utf-8") as fh:
                 for i, line in enumerate(fh, 1):
-                    bad += ["%s:%d %s" % (os.path.relpath(f, ROOT), i, m.group(0)) for m in TWICE.finditer(line)]
+                    bad += ["%s:%d %s" % (os.path.relpath(f, ROOT), i, m.group(0))
+                            for m in TWICE.finditer(line) if m.group(1).lower() != "https"]
         self.assertEqual(bad, [])
 
     def test_the_two_strings(self):

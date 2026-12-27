@@ -54,7 +54,7 @@ window.KASKAD_USER_I18N = {
   router_of: 'Роутер {b}',
   devices: 'Устройства',
   personal: 'Ссылка личная — не пересылайте её.',
-  brand: 'goKaskad K-3',
+  brand: 'Kaskad K-3 PRO',
   quota_left: 'Остаток трафика',
   quota_of: '{left} из {total}',
   quota_until: 'Доступ до {date}',

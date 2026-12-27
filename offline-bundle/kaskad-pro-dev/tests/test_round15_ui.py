@@ -225,15 +225,15 @@ ndPurgedNotice({ host: "192.0.2.10", name: "" }, end);
 ndPurgedNotice({ host: "192.0.2.10", name: "192.0.2.77" }, end);           // a name that looks like an address
 console.log(JSON.stringify(said));
 """)
-        self.assertEqual(out, [["Установка goKaskad K-3 снята с ноды выхода «Хельсинки»", "192.0.2.10"],
-                               ["Установка goKaskad K-3 снята с ноды выхода «192.0.2.11»", None],
-                               ["Установка goKaskad K-3 снята с ноды выхода «192.0.2.12»", None],
-                               ["Установка goKaskad K-3 снята с ноды выхода «Хельсинки»", None],
-                               ["Установка goKaskad K-3 снята с ноды выхода", None],
-                               ["Установка goKaskad K-3 снята с ноды выхода", None],
-                               ["Установка goKaskad K-3 снята с ноды выхода", None]])
+        self.assertEqual(out, [["Установка Kaskad K-3 PRO снята с ноды выхода «Хельсинки»", "192.0.2.10"],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода «192.0.2.11»", None],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода «192.0.2.12»", None],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода «Хельсинки»", None],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода", None],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода", None],
+                               ["Установка Kaskad K-3 PRO снята с ноды выхода", None]])
         self.assertEqual((i18n("i18n-ru.js")["nd.purgedT0"], i18n("i18n-en.js")["nd.purgedT0"]),
-                         ("Установка goKaskad K-3 снята с ноды выхода", "goKaskad K-3’s installation removed from the exit node"))
+                         ("Установка Kaskad K-3 PRO снята с ноды выхода", "Kaskad K-3 PRO’s installation removed from the exit node"))
 
 
 @unittest.skipUnless(HAS_NODE, "no node")

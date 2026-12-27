@@ -695,7 +695,7 @@ console.log(JSON.stringify(out));
                 for kind in ("vless", "awg3"):
                     hints = install_apps.support(kind, "ios")["hints"]
                     self.assertFalse(any("Happ, Incy" in h or "incy —" in h for h in hints), (kind, lang, hints))
-                self.assertTrue(any("no37" in h for h in install_apps.support("awg3", "ios")["hints"]))
+                self.assertTrue(any("INSTALL.md" in h for h in install_apps.support("awg3", "ios")["hints"]))
 
     def test_pair_note_does_not_repeat_the_grey_incy_mark(self):
         """Android × AWG 3.1: «…; incy — не проверено» в пометке пары повторяла серую пометку у самого incy — снята,
@@ -729,7 +729,7 @@ console.log(JSON.stringify(out));
                          ["В магазинах есть подделки с похожими названиями — ставьте приложения только по ссылкам отсюда"])
         got = self.run_pair("awg3", "ios")
         self.assertEqual((got["tips"], got["tri"]), (0, 0), got)
-        self.assertEqual(got["pair"], [[[], [["https://anten-ka.com/guides/no37/", "_blank", "noopener noreferrer",
+        self.assertEqual(got["pair"], [[[], [["https://github.com/r00t-man/srv/blob/main/INSTALL.md", "_blank", "noopener noreferrer",
                                              "Наша инструкция ↗"]]]], got)
 
     def test_a_note_still_needed_is_grey_under_the_heading(self):

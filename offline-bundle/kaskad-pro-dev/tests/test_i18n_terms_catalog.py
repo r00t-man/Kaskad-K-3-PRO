@@ -145,8 +145,8 @@ class TermsTest(unittest.TestCase):
     def test_update_kaskad_and_engines(self):
         # critic2 №12, 13: «Update Kaskad», engine — только AmneziaWG engine или forwarding engine
         self.assertEqual(_hits(r"[Uu]pdate the program"), [])
-        self.assertIn("update goKaskad K-3", EN["summary.advice.command"])
-        self.assertIn("обновите goKaskad K-3", RU["summary.advice.command"])
+        self.assertIn("update Kaskad K-3 PRO", EN["summary.advice.command"])
+        self.assertIn("обновите Kaskad K-3 PRO", RU["summary.advice.command"])
         left = []
         for k, v in EN.items():
             for m in re.finditer(r"\b[Ee]ngines?\b", v):

@@ -2439,7 +2439,7 @@ def tick(runner):
             tampered_doc = integrity
             msg = tr("site.guard.tick_tampered", domain=model.unicode(d or "?"))
             util.log_action("SITE: " + msg)
-            _notify("⚠️ goKaskad K-3: " + msg)
+            _notify("⚠️ Kaskad K-3 PRO: " + msg)
             _store_check({
                 "ok": False,
                 "verdict": "http_error",
@@ -2469,7 +2469,7 @@ def tick(runner):
         except KaskadError as e:
             msg = tr("site.ops.tick_not_handed", domain=model.unicode(d), error=e)
             util.log_action("SITE: " + msg)
-            _notify("⚠️ goKaskad K-3: " + msg)
+            _notify("⚠️ Kaskad K-3 PRO: " + msg)
             return {"ok": True, "days_left": certinfo.days_left(live), "action": "failed", "text": msg}
     days = certinfo.days_left(live)
     if days < WARN_DAYS:
@@ -2487,7 +2487,7 @@ def tick(runner):
                 msg = tr("site.ops.tick_renewed_not_handed", domain=model.unicode(d), until=fmt_date(new["not_after"][:10]),
                          error=e)
                 util.log_action("SITE: " + msg)
-                _notify("⚠️ goKaskad K-3: " + msg)
+                _notify("⚠️ Kaskad K-3 PRO: " + msg)
                 return {"ok": True, "days_left": certinfo.days_left(new), "action": "failed", "text": msg}
             util.log_tr("site.ops.log_tick_renewed", domain=d, until=new["not_after"][:10])
             return {"ok": True, "days_left": certinfo.days_left(new), "action": "renewed"}
@@ -2495,7 +2495,7 @@ def tick(runner):
             else tr("site.ops.certbot_not_renewed" if reason is None else "site.ops.certbot_not_installed")
         msg = trn("site.ops.expiring", max(days, 0), domain=model.unicode(d), date=fmt_date(live["not_after"][:10]), why=why)
         util.log_action("SITE: " + msg)
-        _notify("⚠️ goKaskad K-3: " + msg)
+        _notify("⚠️ Kaskad K-3 PRO: " + msg)
         return {"ok": True, "days_left": days, "action": "failed", "text": msg}
     if tampered_doc is not None:
         return {"ok": True, "days_left": days, "action": "tampered" if action == "ok" else action,
@@ -2529,7 +2529,7 @@ def dns_refresh(runner):
             more = reissue_text(rows, "")
             msg = " ".join(x for x in (msg, more) if x)
             util.log_action("SITE: " + msg)
-            _notify("⚠️ goKaskad K-3: " + msg)
+            _notify("⚠️ Kaskad K-3 PRO: " + msg)
         return doc
     except Exception as e:                              # noqa: BLE001 — the watchdog of the certificate goes on
         util.log_tr("site.ops.log_dns_failed", error=util.redact(str(e)))

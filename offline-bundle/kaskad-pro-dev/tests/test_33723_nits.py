@@ -134,9 +134,9 @@ class RecordRefusalTest(unittest.TestCase):
         from kaskad import cli
         from kaskad.gw import cli_nodes
         q = {"ru": "«%s»", "en": "“%s”"}
-        want = {"ru": ("goKaskad K-3 уже знает этот адрес — это нода выхода «Стокгольм»", "по его записи на ней goAmnezia Pro 1.0.14",
+        want = {"ru": ("Kaskad K-3 PRO уже знает этот адрес — это нода выхода «Стокгольм»", "по его записи на ней goAmnezia Pro 1.0.14",
                        "иначе выберите другой сервер"),
-                "en": ("goKaskad K-3 already knows this address — it is the exit node “Стокгольм”",
+                "en": ("Kaskad K-3 PRO already knows this address — it is the exit node “Стокгольм”",
                        "its record says goAmnezia Pro 1.0.14 is there", "otherwise pick another server")}
         where = {"ru": "в панели («Выходы»)", "en": "in the panel (“Exits”)"}
         for lang, words in want.items():
@@ -183,7 +183,7 @@ class RecordRefusalTest(unittest.TestCase):
         self.assertNotIn("Удалить ноду", web.public(st)["text"])
         # no record: a refusal whose detail a node wrote (never NodeError.record), another step, not an id
         self.assertNotIn("record", web.public(dict(st, record=None, detail={"node": "n-c9a5bfac"})))
-        self.assertNotIn("goKaskad K-3 уже знает", web.public(dict(st, record=None), "panel")["text"])
+        self.assertNotIn("Kaskad K-3 PRO уже знает", web.public(dict(st, record=None), "panel")["text"])
         self.assertNotIn("record", web.public(dict(st, step="password")))
         self.assertNotIn("record", web.public(dict(st, record="../etc")))
         self.assertIsNone(getattr(self.flow.NodeError("E_PRODUCT_PRESENT", {"node": "n-c9a5bfac"}), "record", None))
@@ -307,7 +307,7 @@ class NodeAnswerWordsTest(nodes_flow.FlowCase):
         n = store.load()["nodes"][0]
         for words in (str(e), web.public(st, "panel")["text"], web.public(st)["text"], flow.public(n)["text"]):
             self.assertIn("На ноде уже стоит goAmnezia Pro 1.0.14", words)
-            self.assertNotIn("goKaskad K-3 уже знает", words)
+            self.assertNotIn("Kaskad K-3 PRO уже знает", words)
             self.assertNotIn("Удалить ноду", words)
         self.assertNotIn("record", web.public(st, "panel"))
 

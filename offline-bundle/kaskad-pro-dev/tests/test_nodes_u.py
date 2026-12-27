@@ -519,11 +519,11 @@ class DeleteNode(UCase):
         said = kept[:8] + ["image-used:amnezia-awg2"] + kept[9:]             # the image stayed — and why
         self.assertEqual((note["host"], note["products"], note["kept"]), (nw.HOST, ["goamnezia"], said))
         self.assertEqual(flow.purge_lines(note), [
-            "С ноды %s удалено: goAmnezia Pro со всеми пользователями, пользователь kaskad и посредник goKaskad K-3." % nw.HOST,
-            "На ноде осталось то, чем могут пользоваться и другие программы, — goKaskad K-3 это не трогает; удалите сами, "
+            "С ноды %s удалено: goAmnezia Pro со всеми пользователями, пользователь kaskad и посредник Kaskad K-3 PRO." % nw.HOST,
+            "На ноде осталось то, чем могут пользоваться и другие программы, — Kaskad K-3 PRO это не трогает; удалите сами, "
             "если не нужно: пакеты docker.io, containerd, runc, nginx, certbot, sqlite3 и ещё 2 пакета, а также папки "
             "/opt/go-installer/install-key/x; odd thing.",
-            "Образы Docker этой установки goKaskad K-3 удалить не смог — удалите сами, если не нужны: amnezia-awg2 (заняты "
+            "Образы Docker этой установки Kaskad K-3 PRO удалить не смог — удалите сами, если не нужны: amnezia-awg2 (заняты "
             "контейнером на ноде)."])
         self.assertEqual(store.purged("n-00000000"), None)
         self.assertTrue(flow.kept_short(["pkg:%d" % i for i in range(32)]).endswith("и ещё не меньше 26 пакетов"))
@@ -551,7 +551,7 @@ class DeleteNode(UCase):
         store.update_node(store_n["id"], installed_by_kaskad=False)
         with self.assertRaises(KaskadError) as cm:
             flow.delete(store_n["id"], purge=True)
-        self.assertIn("ставил goKaskad K-3", str(cm.exception))
+        self.assertIn("ставил Kaskad K-3 PRO", str(cm.exception))
 
     def test_changed_host_key_named(self):
         """Н-67: the OS of the node reinstalled — the deletion says the key changed, not «уберите вход руками»."""
@@ -575,7 +575,7 @@ class DeleteNode(UCase):
         open(self.w.R + "/home/kaskad/.ssh/authorized_keys", "w").close()
         with mock.patch("kaskad.gw.ops.exit_del"):
             out = flow.delete(n["id"])
-        self.assertIn("не приняла ключ goKaskad K-3", out["manual"])
+        self.assertIn("не приняла ключ Kaskad K-3 PRO", out["manual"])
         self.assertIn("userdel -r kaskad", out["manual"])
 
 

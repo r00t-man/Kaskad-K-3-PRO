@@ -1,6 +1,6 @@
-# goKaskad K-3 — гайд для агента (ресурс `kaskad://guide`)
+# Kaskad K-3 PRO — гайд для агента (ресурс `kaskad://guide`)
 
-Ты управляешь узлом goKaskad K-3 через MCP-сервер `kaskad-mcp`. Узел — сервер, через который пользователи и их
+Ты управляешь узлом Kaskad K-3 PRO через MCP-сервер `kaskad-mcp`. Узел — сервер, через который пользователи и их
 устройства (телефоны, ноутбуки, роутеры) выходят в интернет по протоколам (WireGuard, AmneziaWG, L2TP, IKEv2 и
 другие), а трафик уходит дальше через **выходы** — ключи VLESS и AmneziaWG других серверов. Этот гайд — всё, что
 нужно, чтобы делать это безопасно. Прочитай его до первого изменяющего вызова.
@@ -30,7 +30,7 @@
 пользователь → устройство → протокол (вход) → правила → маршрут → выход (VLESS / AmneziaWG) → интернет
 ```
 
-- **Сколько нужно серверов:** минимум **1 + 1** (1 RU-шлюз с goKaskad K-3 + 1 зарубежный выход), но лучше **1 + 2**
+- **Сколько нужно серверов:** минимум **1 + 1** (1 RU-шлюз с Kaskad K-3 PRO + 1 зарубежный выход), но лучше **1 + 2**
   (1 RU-шлюз + 2 зарубежных выхода) для автоматического резерва и умного балансировщика. Выходные ноды можно
   автоматически развернуть по SSH прямо из панели («Выходы → Добавить ноду выхода»).
 - **Пользователи** (`u-xxxxxxxx`) — владельцы устройств. У пользователя может быть свой маршрут и свой профиль правил.
@@ -507,7 +507,7 @@ target). Когда задача совпадает — следуй их шаг
 
 ## EN summary
 
-You manage a goKaskad K-3 node: users → devices → protocols (inbounds) → rules → routes → exits (VLESS/AmneziaWG
+You manage a Kaskad K-3 PRO node: users → devices → protocols (inbounds) → rules → routes → exits (VLESS/AmneziaWG
 keys). Server sizing: minimum **1 + 1** (1 RU gateway + 1 foreign exit), but **1 + 2** (1 RU gateway + 2 foreign exits)
 is recommended for automatic failover and smart balancing; exit nodes can be deployed over SSH directly from the panel.
 Users (`u-…`) own devices; "the person" and "the human" below are whoever you talk to (the

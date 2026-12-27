@@ -1588,8 +1588,8 @@
    "destructive": false,
    "params": {},
    "description": {
-    "ru": "Версия goKaskad K-3 на сервере",
-    "en": "goKaskad K-3 version on the server"
+    "ru": "Версия Kaskad K-3 PRO на сервере",
+    "en": "Kaskad K-3 PRO version on the server"
    }
   },
   "gateway_status": {
@@ -2281,7 +2281,7 @@
     }
    },
    "description": {
-    "ru": "Настройки устройства: инструкция (howto) и записи (.conf, vpn://, QR-коды картинками). ВНИМАНИЕ: в ответе ПРИВАТНЫЕ КЛЮЧИ и пароли — отдавай только тому, кто попросил, не сохраняй в заметки. Сервер не меняет; в журнал goKaskad K-3 — строка о выдаче (без ключей)",
+    "ru": "Настройки устройства: инструкция (howto) и записи (.conf, vpn://, QR-коды картинками). ВНИМАНИЕ: в ответе ПРИВАТНЫЕ КЛЮЧИ и пароли — отдавай только тому, кто попросил, не сохраняй в заметки. Сервер не меняет; в журнал Kaskad K-3 PRO — строка о выдаче (без ключей)",
     "en": "Device settings: how-to and records (.conf, vpn:// link, QR codes as images). WARNING: the answer holds PRIVATE KEYS and passwords — hand them only to whoever asked, never keep them in notes. Changes nothing on the server; logs a line about the issue (no keys)"
    }
   },
@@ -2873,8 +2873,8 @@
    "timeout": 360,
    "params": {},
    "description": {
-    "ru": "Есть ли новая версия goKaskad K-3 (по правилам меню 11): branch — ветка, auto — выбрана сама. Программу не меняет; найденную сама ветку dev запоминает",
-    "en": "Is there a newer goKaskad K-3 version (menu 11 rules): branch, auto — chosen by itself. Does not change the program; remembers the branch dev it found by itself"
+    "ru": "Есть ли новая версия Kaskad K-3 PRO (по правилам меню 11): branch — ветка, auto — выбрана сама. Программу не меняет; найденную сама ветку dev запоминает",
+    "en": "Is there a newer Kaskad K-3 PRO version (menu 11 rules): branch, auto — chosen by itself. Does not change the program; remembers the branch dev it found by itself"
    },
    "open_world": true
   },
@@ -4905,8 +4905,8 @@
    "timeout": 1500,
    "params": {},
    "description": {
-    "ru": "Обновить goKaskad K-3 сейчас — меню 11 без вопросов: проверки файла, копия gokaskad.bak, перезапуск бота с откатом. После обновления переподключите MCP-сервер",
-    "en": "Update goKaskad K-3 now — menu 11 without questions: file checks, gokaskad.bak backup, bot restart with rollback. Reconnect the MCP server afterwards"
+    "ru": "Обновить Kaskad K-3 PRO сейчас — меню 11 без вопросов: проверки файла, копия gokaskad.bak, перезапуск бота с откатом. После обновления переподключите MCP-сервер",
+    "en": "Update Kaskad K-3 PRO now — menu 11 without questions: file checks, gokaskad.bak backup, bot restart with rollback. Reconnect the MCP server afterwards"
    },
    "open_world": true,
    "confirm": "@tool"
@@ -5336,8 +5336,8 @@
    "timeout": 600,
    "params": {},
    "description": {
-    "ru": "Убрать домен и все файлы goKaskad K-3 для него (сайт, сертификат, таймеры)",
-    "en": "Remove the domain and all goKaskad K-3 files for it (site, certificate, timers)"
+    "ru": "Убрать домен и все файлы Kaskad K-3 PRO для него (сайт, сертификат, таймеры)",
+    "en": "Remove the domain and all Kaskad K-3 PRO files for it (site, certificate, timers)"
    }
   },
   "vless_show": {
@@ -6270,8 +6270,8 @@
    "destructive": false,
    "params": {},
    "description": {
-    "ru": "Часовой пояс goKaskad K-3 и системы",
-    "en": "The time zone of goKaskad K-3 and of the system"
+    "ru": "Часовой пояс Kaskad K-3 PRO и системы",
+    "en": "The time zone of Kaskad K-3 PRO and of the system"
    }
   },
   "tz_set": {
@@ -6289,8 +6289,8 @@
     }
    },
    "description": {
-    "ru": "Задать часовой пояс goKaskad K-3 (IANA)",
-    "en": "Set the goKaskad K-3 time zone (IANA)"
+    "ru": "Задать часовой пояс Kaskad K-3 PRO (IANA)",
+    "en": "Set the Kaskad K-3 PRO time zone (IANA)"
    }
   }
  },
@@ -6384,8 +6384,8 @@
    "en": "Internal: engine services"
   },
   "net teardown": {
-   "ru": "Снимает движок целиком — удаление goKaskad K-3, только человек",
-   "en": "Tears the engine down — removal of goKaskad K-3, humans only"
+   "ru": "Снимает движок целиком — удаление Kaskad K-3 PRO, только человек",
+   "en": "Tears the engine down — removal of Kaskad K-3 PRO, humans only"
   },
   "migrate scan": {
    "ru": "Переезд движка пробросов — решение человека (меню 16)",
@@ -6794,8 +6794,8 @@
    "tool": "version",
    "name": "Версия / Version",
    "description": {
-    "ru": "Версия goKaskad K-3.",
-    "en": "goKaskad K-3 version."
+    "ru": "Версия Kaskad K-3 PRO.",
+    "en": "Kaskad K-3 PRO version."
    }
   },
   {

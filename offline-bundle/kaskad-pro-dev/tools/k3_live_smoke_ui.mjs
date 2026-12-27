@@ -1,4 +1,4 @@
-// k3_live_smoke_ui.mjs — the main screens of a LIVE goKaskad K-3 panel in headless Chrome: check 5 of
+// k3_live_smoke_ui.mjs — the main screens of a LIVE Kaskad K-3 PRO panel in headless Chrome: check 5 of
 // tools/k3_live_smoke.py (owner 16.11). Not shipped in the payload.
 //
 //   node tools/k3_live_smoke_ui.mjs --access-file <file> --out <dir> [--chrome <path>] [--user <name>] [--keep <version>]
@@ -26,7 +26,7 @@ const ACCESS = arg("--access-file"), OUT = arg("--out"), EXPLORE = argv.includes
 const KEEP = arg("--keep").split(",").filter((x) => /^\d+(\.\d+){2,3}$/.test(x));       // versions: no IP to withhold
 const TIMEOUT = Math.max(5, Number(arg("--timeout", "150")) || 150);
 const CHROME = arg("--chrome") || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const BRAND = "goKaskad K-3";
+const BRAND = "Kaskad K-3 PRO";
 const WIDTHS = [1440, 390];
 const result = { ok: false, login: null, pages: [], version: null, errors: [], users_shown: null };
 

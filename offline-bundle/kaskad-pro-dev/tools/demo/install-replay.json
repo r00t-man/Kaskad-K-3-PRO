@@ -35,7 +35,7 @@
    ]
   },
   {
-   "chapter": "goKaskad K-3 core and network / Ядро goKaskad K-3 и сеть",
+   "chapter": "Kaskad K-3 PRO core and network / Ядро Kaskad K-3 PRO и сеть",
    "refs": [
     "install.sh run_startup (steps 6-8, 100% bar, ready)",
     "install.sh k3_startup_engine (fresh: silent switch to nftables)",
@@ -51,16 +51,15 @@
    "chapter": "Hosting promo / Промо хостинга",
    "refs": [
     "install.sh show_promo",
-    "install.sh K3_HOST_URL_* (read from install.sh: the owner's public partner links)",
+    "install.sh K3_HOST_URL_* (read from install.sh)",
     "I_PROMO_TITLE",
     "I_PROMO_RUEU",
-    "I_PROMO_BY",
-    "I_PROMO_OFF60",
-    "I_PROMO_3M",
-    "I_PROMO_6M",
-    "I_PROMO_12M",
-    "I_PROMO_AEZA",
-    "I_PROMO_QR",
+    "I_PROMO_EU",
+    "I_PROMO_ALT",
+    "I_PROMO_RF",
+    "I_PROMO_THANKS",
+    "I_PROMO_DOMAIN_RU",
+    "I_PROMO_DOMAIN_INT",
     "C_ENTER"
    ]
   },
@@ -111,7 +110,7 @@
   },
   {
    "k": "cmd",
-   "s": "KASKAD_BRANCH=main bash \\\n  <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)"
+   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
   },
   {
    "k": "wait",
@@ -130,7 +129,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}━━━ goKaskad K-3 v3.5.6 ━━━{/}"
+   "s": "{magenta}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -159,7 +158,7 @@
   },
   {
    "k": "out",
-   "s": "Часовой пояс goKaskad K-3 (по нему — сброс квот и время в уведомлениях; пояс"
+   "s": "Часовой пояс Kaskad K-3 PRO (по нему — сброс квот и время в уведомлениях; пояс"
   },
   {
    "k": "out",
@@ -199,7 +198,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}║              goKaskad K-3 v3.5.6 — Загрузка                  ║{/}"
+   "s": "{magenta}║              Kaskad K-3 PRO v3.5.6 — Загрузка                ║{/}"
   },
   {
    "k": "out",
@@ -252,16 +251,16 @@
   },
   {
    "k": "chapter",
-   "s": "Ядро goKaskad K-3 и сеть"
+   "s": "Ядро Kaskad K-3 PRO и сеть"
   },
   {
    "k": "bar",
-   "s": "Ядро goKaskad K-3...",
+   "s": "Ядро Kaskad K-3 PRO...",
    "ms": 2500
   },
   {
    "k": "out",
-   "s": "  {cyan}[6/8]{/}  {green}✓{/}   Ядро goKaskad K-3"
+   "s": "  {cyan}[6/8]{/}  {green}✓{/}   Ядро Kaskad K-3 PRO"
   },
   {
    "k": "wait",
@@ -305,7 +304,7 @@
   },
   {
    "k": "out",
-   "s": "  {green}✅  goKaskad K-3 v3.5.6 готов к работе!{/}"
+   "s": "  {green}✅  Kaskad K-3 PRO v3.5.6 готов к работе!{/}"
   },
   {
    "k": "out",
@@ -332,7 +331,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}║ ХОСТИНГ СО СКИДКОЙ ДО -60%                                   ║{/}"
+   "s": "{magenta}║{/}               {cyan}Проверенный хостинг - рекомендую{/}               {magenta}║{/}"
   },
   {
    "k": "out",
@@ -344,27 +343,11 @@
   },
   {
    "k": "out",
-   "s": "{cyan}🌍 РФ И ЕВРОПА{/}"
+   "s": "{cyan}🌍 РФ И ЕВРОПА{/}                  {bold}https://serv.host/?from=18028{/}"
   },
   {
    "k": "out",
-   "s": "{bold} >>> https://vk.cc/ct29NQ{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}OFF60       {/} : {bold}60% на первый месяц{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka20   {/} : {bold}20% + 3% за 3 месяца{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka6    {/} : {bold}15% + 5% за 6 месяцев{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka12   {/} : {bold}5% + 10% за 12 месяцев{/}"
+   "s": "{cyan}🌍 ЕВРОПА с удобной сменой ip{/}   {bold}https://bill.1cent.host/login?ref=8126922538{/}"
   },
   {
    "k": "out",
@@ -372,15 +355,7 @@
   },
   {
    "k": "out",
-   "s": "{cyan}🇧🇾 БЕЛАРУСЬ{/}"
-  },
-  {
-   "k": "out",
-   "s": "{bold} >>> https://vk.cc/cUxAhj{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}OFF60       {/} : {bold}60% на первый месяц{/}"
+   "s": "          {yellow}=====   Альтернативные провайдеры   ====={/}"
   },
   {
    "k": "out",
@@ -388,31 +363,11 @@
   },
   {
    "k": "out",
-   "s": "{cyan}Aeza · IPv4 и IPv6 · +15% к пополнению в первые 24 часа после регистрации по ссылке{/}"
+   "s": "{cyan}🌍 РФ{/}            {bold}https://cp.sprintbox.ru/{/}"
   },
   {
    "k": "out",
-   "s": "{bold} >>> https://vk.cc/cO0UaZ{/}"
-  },
-  {
-   "k": "out",
-   "s": ""
-  },
-  {
-   "k": "out",
-   "s": "{yellow}QR-код... (3с){/}"
-  },
-  {
-   "k": "wait",
-   "ms": 900
-  },
-  {
-   "k": "out",
-   "s": "3...2...1..."
-  },
-  {
-   "k": "wait",
-   "ms": 2100
+   "s": "{cyan}🌍 РФ И ЕВРОПА{/}   {bold}https://hshp.host/?from=125216{/}"
   },
   {
    "k": "out",
@@ -420,75 +375,35 @@
   },
   {
    "k": "out",
+   "s": "{magenta}╔══════════════════════════════════════════════════════════════╗{/}"
+  },
+  {
+   "k": "out",
+   "s": "{magenta}║{/}     {yellow}Буду благодарен если перейдёте по реф. ссылкам выше{/}      {magenta}║{/}"
+  },
+  {
+   "k": "out",
+   "s": "{magenta}╚══════════════════════════════════════════════════════════════╝{/}"
+  },
+  {
+   "k": "out",
    "s": ""
   },
   {
    "k": "out",
-   "s": "█████████████████████████████████"
+   "s": " {cyan}🌍 Для приобретения доменного имени с окончанием .ru рекомендую:{/}"
   },
   {
    "k": "out",
-   "s": "█████████████████████████████████"
+   "s": "   {bold}https://aeza.net/ru{/}"
   },
   {
    "k": "out",
-   "s": "████ ▄▄▄▄▄ █▀▀ ██▄█  █ ▄▄▄▄▄ ████"
+   "s": " {cyan}🌍 Для управления и регистрации зарубежных доменов:{/}"
   },
   {
    "k": "out",
-   "s": "████ █   █ █▄▀██▀▀   █ █   █ ████"
-  },
-  {
-   "k": "out",
-   "s": "████ █▄▄▄█ █ ▄ █ █▄ ██ █▄▄▄█ ████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄▄▄▄▄█ █ ▀▄█▄▀▄█▄▄▄▄▄▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ ▄▀ █▀▄▄▀▀█  ▀ █▀▀ ▄▄█▄▄▀████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄█▀▄ ▄█▄▀▀   ▄█▄▀▀▄▀██▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "█████▄▄▄▀ ▄▀█▀▄ █▀▄█▄▀  █ ▀▄ ████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▀▄▀▀ ▄  █▄ █▄▄█▀▀▀▄ █▄▀▄████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄█▄█▄█ ▄██  ▀  ▄▄▄  ▄█▀████"
-  },
-  {
-   "k": "out",
-   "s": "████ ▄▄▄▄▄ █▄▄▄▄ █   █▄█  ▀ ▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ █   █ █▀▀▄▀██▀█ ▄▄   ▀█▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ █▄▄▄█ █▀█████▀▀▀██▄▄▀▄█▄████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄▄▄▄▄█▄▄██▄██▄▄▄█▄███▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "█████████████████████████████████"
-  },
-  {
-   "k": "out",
-   "s": "█████████████████████████████████"
+   "s": "   {bold}https://cloudflare.com{/}"
   },
   {
    "k": "out",
@@ -496,7 +411,7 @@
   },
   {
    "k": "wait",
-   "ms": 7000
+   "ms": 1500
   },
   {
    "k": "ask",
@@ -512,7 +427,7 @@
   },
   {
    "k": "out",
-   "s": "{cyan}━━━ goKaskad K-3 v3.5.6 ━━━{/}"
+   "s": "{cyan}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -520,7 +435,7 @@
   },
   {
    "k": "out",
-   "s": "Как настроить goKaskad K-3?"
+   "s": "Как настроить Kaskad K-3 PRO?"
   },
   {
    "k": "out",
@@ -641,7 +556,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}━━━ anten-ka · goKaskad K-3 v3.5.6 · youtube.com/@antenkaru ━━━{/}"
+   "s": "{magenta}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -677,7 +592,7 @@
   },
   {
    "k": "out",
-   "s": " 4) Кастомное правило                 15) {red}Удалить goKaskad K-3{/}"
+   "s": " 4) Кастомное правило                 15) {red}Удалить Kaskad K-3 PRO{/}"
   },
   {
    "k": "out",
@@ -727,7 +642,7 @@
   },
   {
    "k": "cmd",
-   "s": "KASKAD_BRANCH=main bash \\\n  <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)"
+   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
   },
   {
    "k": "wait",
@@ -746,7 +661,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}━━━ goKaskad K-3 v3.5.6 ━━━{/}"
+   "s": "{magenta}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -775,11 +690,11 @@
   },
   {
    "k": "out",
-   "s": "goKaskad K-3 time zone (quotas reset and notifications use it; the system zone"
+   "s": "Kaskad K-3 PRO time zone (quotas reset and notifications use it; the system"
   },
   {
    "k": "out",
-   "s": "  stays):"
+   "s": "  zone stays):"
   },
   {
    "k": "out",
@@ -815,7 +730,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}║              goKaskad K-3 v3.5.6 — Loading                   ║{/}"
+   "s": "{magenta}║              Kaskad K-3 PRO v3.5.6 — Loading                 ║{/}"
   },
   {
    "k": "out",
@@ -868,16 +783,16 @@
   },
   {
    "k": "chapter",
-   "s": "goKaskad K-3 core and network"
+   "s": "Kaskad K-3 PRO core and network"
   },
   {
    "k": "bar",
-   "s": "goKaskad K-3 core…",
+   "s": "Kaskad K-3 PRO core…",
    "ms": 2500
   },
   {
    "k": "out",
-   "s": "  {cyan}[6/8]{/}  {green}✓{/}   goKaskad K-3 core"
+   "s": "  {cyan}[6/8]{/}  {green}✓{/}   Kaskad K-3 PRO core"
   },
   {
    "k": "wait",
@@ -921,7 +836,7 @@
   },
   {
    "k": "out",
-   "s": "  {green}✅  goKaskad K-3 v3.5.6 is ready.{/}"
+   "s": "  {green}✅  Kaskad K-3 PRO v3.5.6 is ready.{/}"
   },
   {
    "k": "out",
@@ -948,7 +863,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}║ HOSTING UP TO 60% OFF                                        ║{/}"
+   "s": "{magenta}║{/}                {cyan}Verified hosting — recommended{/}                {magenta}║{/}"
   },
   {
    "k": "out",
@@ -960,27 +875,11 @@
   },
   {
    "k": "out",
-   "s": "{cyan}🌍 RUSSIA AND EUROPE{/}"
+   "s": "{cyan}🌍 RUSSIA AND EUROPE{/}                  {bold}https://serv.host/?from=18028{/}"
   },
   {
    "k": "out",
-   "s": "{bold} >>> https://vk.cc/ct29NQ{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}OFF60       {/} : {bold}60% off the first month{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka20   {/} : {bold}20% + 3% for 3 months{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka6    {/} : {bold}15% + 5% for 6 months{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}antenka12   {/} : {bold}5% + 10% for 12 months{/}"
+   "s": "{cyan}🌍 EUROPE with easy IP change{/}   {bold}https://bill.1cent.host/login?ref=8126922538{/}"
   },
   {
    "k": "out",
@@ -988,15 +887,7 @@
   },
   {
    "k": "out",
-   "s": "{cyan}🇧🇾 BELARUS{/}"
-  },
-  {
-   "k": "out",
-   "s": "{bold} >>> https://vk.cc/cUxAhj{/}"
-  },
-  {
-   "k": "out",
-   "s": " {yellow}OFF60       {/} : {bold}60% off the first month{/}"
+   "s": "          {yellow}=====   Alternative providers   ====={/}"
   },
   {
    "k": "out",
@@ -1004,31 +895,11 @@
   },
   {
    "k": "out",
-   "s": "{cyan}Aeza · IPv4 and IPv6 · 15% bonus on top-ups within 24 hours of referral sign-up{/}"
+   "s": "{cyan}🌍 RUSSIA{/}            {bold}https://cp.sprintbox.ru/{/}"
   },
   {
    "k": "out",
-   "s": "{bold} >>> https://vk.cc/cO0UaZ{/}"
-  },
-  {
-   "k": "out",
-   "s": ""
-  },
-  {
-   "k": "out",
-   "s": "{yellow}QR code… (3 s){/}"
-  },
-  {
-   "k": "wait",
-   "ms": 900
-  },
-  {
-   "k": "out",
-   "s": "3...2...1..."
-  },
-  {
-   "k": "wait",
-   "ms": 2100
+   "s": "{cyan}🌍 RUSSIA AND EUROPE{/}   {bold}https://hshp.host/?from=125216{/}"
   },
   {
    "k": "out",
@@ -1036,75 +907,35 @@
   },
   {
    "k": "out",
+   "s": "{magenta}╔══════════════════════════════════════════════════════════════╗{/}"
+  },
+  {
+   "k": "out",
+   "s": "{magenta}║{/}     {yellow}I’d be grateful if you use the referral links above{/}      {magenta}║{/}"
+  },
+  {
+   "k": "out",
+   "s": "{magenta}╚══════════════════════════════════════════════════════════════╝{/}"
+  },
+  {
+   "k": "out",
    "s": ""
   },
   {
    "k": "out",
-   "s": "█████████████████████████████████"
+   "s": " {cyan}🌍 For .ru domain names I recommend:{/}"
   },
   {
    "k": "out",
-   "s": "█████████████████████████████████"
+   "s": "   {bold}https://aeza.net/ru{/}"
   },
   {
    "k": "out",
-   "s": "████ ▄▄▄▄▄ █▀▀ ██▄█  █ ▄▄▄▄▄ ████"
+   "s": " {cyan}🌍 For foreign domain registration and management:{/}"
   },
   {
    "k": "out",
-   "s": "████ █   █ █▄▀██▀▀   █ █   █ ████"
-  },
-  {
-   "k": "out",
-   "s": "████ █▄▄▄█ █ ▄ █ █▄ ██ █▄▄▄█ ████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄▄▄▄▄█ █ ▀▄█▄▀▄█▄▄▄▄▄▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ ▄▀ █▀▄▄▀▀█  ▀ █▀▀ ▄▄█▄▄▀████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄█▀▄ ▄█▄▀▀   ▄█▄▀▀▄▀██▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "█████▄▄▄▀ ▄▀█▀▄ █▀▄█▄▀  █ ▀▄ ████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▀▄▀▀ ▄  █▄ █▄▄█▀▀▀▄ █▄▀▄████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄█▄█▄█ ▄██  ▀  ▄▄▄  ▄█▀████"
-  },
-  {
-   "k": "out",
-   "s": "████ ▄▄▄▄▄ █▄▄▄▄ █   █▄█  ▀ ▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ █   █ █▀▀▄▀██▀█ ▄▄   ▀█▄████"
-  },
-  {
-   "k": "out",
-   "s": "████ █▄▄▄█ █▀█████▀▀▀██▄▄▀▄█▄████"
-  },
-  {
-   "k": "out",
-   "s": "████▄▄▄▄▄▄▄█▄▄██▄██▄▄▄█▄███▄▄████"
-  },
-  {
-   "k": "out",
-   "s": "█████████████████████████████████"
-  },
-  {
-   "k": "out",
-   "s": "█████████████████████████████████"
+   "s": "   {bold}https://cloudflare.com{/}"
   },
   {
    "k": "out",
@@ -1112,7 +943,7 @@
   },
   {
    "k": "wait",
-   "ms": 7000
+   "ms": 1500
   },
   {
    "k": "ask",
@@ -1128,7 +959,7 @@
   },
   {
    "k": "out",
-   "s": "{cyan}━━━ goKaskad K-3 v3.5.6 ━━━{/}"
+   "s": "{cyan}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -1136,7 +967,7 @@
   },
   {
    "k": "out",
-   "s": "How do you want to set up goKaskad K-3?"
+   "s": "How do you want to set up Kaskad K-3 PRO?"
   },
   {
    "k": "out",
@@ -1257,7 +1088,7 @@
   },
   {
    "k": "out",
-   "s": "{magenta}━━━ anten-ka · goKaskad K-3 v3.5.6 · youtube.com/@antenkaru ━━━{/}"
+   "s": "{magenta}━━━ Kaskad K-3 PRO v3.5.6 ━━━{/}"
   },
   {
    "k": "out",
@@ -1293,7 +1124,7 @@
   },
   {
    "k": "out",
-   "s": " 4) Custom forward                    15) {red}Uninstall goKaskad K-3{/}"
+   "s": " 4) Custom forward                    15) {red}Uninstall Kaskad K-3 PRO{/}"
   },
   {
    "k": "out",

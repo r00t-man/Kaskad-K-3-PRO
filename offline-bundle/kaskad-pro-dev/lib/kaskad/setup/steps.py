@@ -559,7 +559,7 @@ def s_protocols_plan(c):
     except Exception:
         public_mirror = False
     if public_mirror:
-        # the core comes from the public Honest VPN mirror; the wizard must not ask for a GitHub key
+        # the core comes from the public r00t-man/srv mirror; the wizard must not ask for a GitHub key
         gh = {"state": "public", "source": "mirror", "from": "", "ask": False, "text": ""}
     else:
         gh = github_state(c.runner, check=online()) if (need_key or any(r.get("needs_core") for r in rows)) else \

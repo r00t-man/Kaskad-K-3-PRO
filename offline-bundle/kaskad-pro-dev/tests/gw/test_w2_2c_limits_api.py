@@ -592,7 +592,7 @@ class OutboundWebhooksSSRFAndSigningTest(_SeededGatewayCase):
         decoded_title = "".join(
             p.decode(enc or "utf-8") if isinstance(p, bytes) else p for p, enc in decoded_parts
         )
-        self.assertIn("goKaskad K-3", decoded_title)
+        self.assertIn("Kaskad K-3 PRO", decoded_title)
 
         # Delete cleans up secrets.json
         self.assertEqual(_dispatch("DELETE", "/api/gw/webhooks/%s" % wid).status, 200)

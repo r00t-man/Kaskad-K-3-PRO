@@ -1,4 +1,4 @@
-/* Kaskad K-3 demo — the first script of every page of the demo (before boot.js of the panel).
+/* Kaskad K-3 PRO demo — the first script of every page of the demo (before boot.js of the panel).
 
    1. Language: ?lang=ru|en (the strip of the demo and the panel's own switch put it there) → remembered in this
       browser; otherwise the remembered one; otherwise the browser's. It is set on <html lang> before boot.js reads it,

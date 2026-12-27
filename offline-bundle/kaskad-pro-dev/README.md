@@ -1,8 +1,6 @@
-# goKaskad K-3
+# Kaskad K-3 PRO
 
 **Каскадный менеджер VPN / Proxy с Telegram-ботом, мониторингом, GeoIP и live ping.**
-
-> Канал: [YouTube @antenkaru](https://www.youtube.com/@antenkaru)
 
 **Не разбираетесь в серверах и терминале?** → [ИНСТРУКЦИЯ_ДЛЯ_ПОЛЬЗОВАТЕЛЯ.md](ИНСТРУКЦИЯ_ДЛЯ_ПОЛЬЗОВАТЕЛЯ.md) — пошагово простыми словами.
 
@@ -13,13 +11,13 @@
 С версии 3.1.0 к серверу можно подключить телефон, компьютер или роутер: они выйдут в интернет через ваш
 зарубежный VPN (или прямо с адреса сервера — тогда заблокированное в России не откроется).
 
-1. После первой установки goKaskad K-3 спросит: «Хотите подключить к этому серверу телефоны и роутеры? (Y/n)» —
+1. После первой установки Kaskad K-3 PRO спросит: «Хотите подключить к этому серверу телефоны и роутеры? (Y/n)» —
    нажмите Enter. Пропустили — `gokaskad` → **17**.
 2. Мастер проведёт по шагам: проверка сервера → протоколы (WireGuard, AmneziaWG, L2TP/IPsec уже отмечены — Enter)
    → порты (Enter) → выход в интернет → установка → первое устройство.
 3. Шаг «выход»: выберите «через зарубежный VPN» и вставьте ключ вашего VPN — `vless://…` или `vpn://…`.
-   goKaskad K-3 проверит его и скажет «✓ выход работает».
-4. Заведите пользователя (например, «Мама») и устройство (например, Android) — goKaskad K-3 сразу покажет настройки:
+   Kaskad K-3 PRO проверит его и скажет «✓ выход работает».
+4. Заведите пользователя (например, «Мама») и устройство (например, Android) — Kaskad K-3 PRO сразу покажет настройки:
    сначала четыре шага (откуда поставить приложение, что скопировать, как отправить себе, что нажать), затем
    ссылку `vpn://`. Окно маленькое — экран идёт частями, «Enter — дальше».
 5. Скопируйте ссылку, отправьте её себе — например, в «Избранное» Telegram, на телефоне в AmneziaVPN:
@@ -28,7 +26,7 @@
 Дальше:
 
 - ещё одно устройство — **17 → 2 → 2**; настройки снова — **17 → 2 → 1**;
-- файлы на компьютер — в выдаче «1) Сохранить в файлы»: goKaskad K-3 покажет готовую команду
+- файлы на компьютер — в выдаче «1) Сохранить в файлы»: Kaskad K-3 PRO покажет готовую команду
   `scp -r root@<IP сервера>:/root/kaskad-issue/<устройство> .` (или WinSCP / Termius);
 - всё ли работает — **17 → 5** «Состояние»: протоколы, выходы (ключи VPN) и проблемы; выход «не работает: сервер выхода
   не отвечает» — не работает ваш зарубежный VPN, добавьте другой ключ: **17 → 3** →
@@ -62,7 +60,7 @@
 `kaskad-mcp` даёт ИИ-агенту (Claude Code, Claude Desktop, Cursor) готовые инструменты: «добавь Маму с телефоном и
 пришли QR», «добавь этот ключ выхода и проверь», «куда пойдёт трафик роутера до youtube.com». Агент делает то же,
 что SSH-меню, бот и панель, теми же командами и с теми же проверками. Портов сервер не открывает: он работает через
-ваш SSH, пока агент подключён. Ставится вместе с goKaskad K-3; проверка на сервере — `kaskad-mcp --check`.
+ваш SSH, пока агент подключён. Ставится вместе с Kaskad K-3 PRO; проверка на сервере — `kaskad-mcp --check`.
 
 **Claude Code — одной командой** (на своём компьютере, где уже работает `ssh root@HOST`):
 
@@ -86,7 +84,7 @@ MCP-сервер — ни командной строки, ни туннелей
 
 1. На своём компьютере: `ssh-keygen -t ed25519 -f ~/.ssh/kaskad_agent -N ""`.
 2. На сервере: `gokaskad` → **18** (Веб-панель) → **«Ключи ИИ-агентов (MCP)»** → **1** и вставьте строку из файла
-   `~/.ssh/kaskad_agent.pub`. goKaskad K-3 проверит ключ и допишет его в `/root/.ssh/authorized_keys` с запретами; там же —
+   `~/.ssh/kaskad_agent.pub`. Kaskad K-3 PRO проверит ключ и допишет его в `/root/.ssh/authorized_keys` с запретами; там же —
    список ключей, удаление и готовые команды подключения (пункт 3). То же командой:
    `kaskadctl mcp key add < kaskad_agent.pub`.
 3. Подключить: `claude mcp add kaskad -- ssh -i ~/.ssh/kaskad_agent -o IdentitiesOnly=yes -o BatchMode=yes root@HOST kaskad-mcp`.
@@ -94,10 +92,10 @@ MCP-сервер — ни командной строки, ни туннелей
 Что важно знать:
 
 - всё необратимое (удалить, переустановить, сбросить ключи, сменить порт или адрес в выданных настройках,
-  обновить goKaskad K-3) агент делает только с параметром `confirm` — повтором того, что удаляет или меняет. Это защита от
+  обновить Kaskad K-3 PRO) агент делает только с параметром `confirm` — повтором того, что удаляет или меняет. Это защита от
   ошибки модели, а **не ваше согласие**: согласие даёте вы, когда Claude спрашивает разрешение на вызов инструмента.
   Не включайте для kaskad «разрешать всегда» на такие инструменты;
-- пароли и ссылки входа в панель, ключи агентов, переезд движка и удаление goKaskad K-3 агенту недоступны — это делаете вы;
+- пароли и ссылки входа в панель, ключи агентов, переезд движка и удаление Kaskad K-3 PRO агенту недоступны — это делаете вы;
 - каждый вызов записан в `/var/log/kaskad-mcp.log`, а каждое изменение — ещё и в `/var/log/kaskad.log`; если журнал
   не пишется, изменения через агента запрещены;
 - ключи устройств агент получает, только когда просит настройки устройства (инструмент `device_issue`);
@@ -113,11 +111,10 @@ MCP-сервер — ни командной строки, ни туннелей
 
 ---
 
-## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4, 3.5.5 и 3.5.6)
+## Kaskad K-3 PRO (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4, 3.5.5 и 3.5.6)
 
 Стабильные версии выходят в `main`, предварительные сборки — в `test`, разработка идёт в `dev`.
-Ветка `k3` заморожена на 3.3.3. До публикации 3.4 в `main` там остаётся Kaskad PRO 2.13.2.
-Версию доступной сборки проверьте в goInstaller перед установкой.
+Ветка `k3` заморожена на 3.3.3; до выхода 3.4 в `main` оставалась Kaskad PRO 2.13.2. Текущая сборка — Kaskad K-3 PRO 3.5.6 в публичном зеркале r00t-man/srv.
 
 ### Что нового
 
@@ -126,12 +123,14 @@ MCP-сервер — ни командной строки, ни туннелей
 - Сквозные дедлайны TCP/TLS/SOCKS5/HTTP (шлюз, бот, ИИ с `billing_slot`, Xray/GitHub/Aeza), завершение групп процессов (`killpg`), `AbortController` на `fetch` и неблокирующий бот/панель.
 - Ускорена смена маршрута (`route_only` без лишней пересборки входов + кэш выключенного UFW), а переключение VLESS/Hysteria2 на «Схеме» в одну секунду выбирает вход по приросту трафика (>= 512 Б).
 - Компактная жёлтая метка «Возможен WhiteVPN» в «Группах» и «Всех выходах» с кратким предупреждением в 1 строку, уплотнена ячейка «В сети» (`.kk-on2`), исправлены EN-термины и `egress_active_index`.
+- Новый цветной промо-баннер установщика и Telegram-бота: проверенные хостинги и домены, без QR и старых промокодов; отображаемое имя и заголовок быстрой настройки — «Kaskad K-3 PRO».
 
 *In English.* **3.5.6 — network and subprocess hang hardening, faster route switching, and compact WhiteVPN badge**
 
 - End-to-end monotonic deadlines for TCP/TLS/SOCKS5/HTTP (gateway, bot, AI `billing_slot`, Xray/GitHub/Aeza), process-group `killpg` on timeouts, `AbortController` fetch timeouts, and non-blocking bot/panel locks.
 - Faster user/device route switches (`route_only` fast path + cached inactive UFW), and sub-5 s Diagram switching between VLESS and Hysteria2 ignoring <512 B tails and tie-breaking by byte delta.
 - Compact yellow “Possible WhiteVPN” badge across Groups and All Exits with a 1-line warning, compact desktop “Online” cell (`.kk-on2`), fixed EN exit-node wording and multi-line `egress_active_index`.
+- New colored installer and Telegram-bot promo banner: verified hosting and domain providers, no QR or old promo codes; the display name and Quick Start title are “Kaskad K-3 PRO”.
 
 **3.5.5 — нормализация uTLS-отпечатка `safari`, диагностика фильтрации на зарубежных выходах и подсказка смены адреса после сертификата**
 
@@ -159,7 +158,7 @@ MCP-сервер — ни командной строки, ни туннелей
 
 - При настройке ноды выхода на Ubuntu/Debian с `needrestart` записывается собственный drop-in `/etc/needrestart/conf.d/99-kaskad-node.conf` (убирается при отключении и откате, чужие файлы и симлинки не трогаются), а юнит `kaskad-node-install-<iid>` защищён от повторного запуска (`ConditionPathExists` + `O_EXCL`), чтобы фоновые обновления ОС не обрывали и не перезапускали установку по кругу.
 - Если установка ноды всё же прервалась с собственным `E_ROLLBACK_PENDING`, K-3 автоматически откатывает её до отключения ноды, а проба заранее обнаруживает незавершённый откат (`goinstall --install-key rollback --iid <iid>`) и недоустановленные продукты (`E_PARTIAL_INSTALL`) вместо ложного `E_CAPS_OLD`.
-- Диагностика блокировок APT/dpkg (`E_INSTALL_LOCK`) и нехватки места на диске (`E_INSTALL_SPACE`) расширена с шага `docker` на остальные шаги установки (`cert`, `nginx`, `site` и др.) для goAmnezia Pro и goVLESS без утечки сырого журнала.
+- Проверка блокировок APT/dpkg (`E_INSTALL_LOCK`) и нехватки места на диске (`E_INSTALL_SPACE`) расширена с шага `docker` на остальные шаги установки (`cert`, `nginx`, `site` и др.) для goAmnezia Pro и goVLESS без утечки сырого журнала.
 
 *In English.* **3.5.3 — exit-node `needrestart` protection, self-rollback recovery, and APT/disk diagnostics**
 
@@ -344,7 +343,7 @@ MCP-сервер — ни командной строки, ни туннелей
   графиком потребления за 1, 7, 30 и 90 дней (с выгрузкой в CSV). Добавлены исходящие вебхуки с подписью HMAC-SHA256 и
   фоновой очередью повторов, а также ключи `ksk_v1_` с разграничением прав (`scopes`) для REST-маршрутов `/api/v1/*`.
 - Автопереезд сервера по SSH и ИИ-оператор с MCP: в «Настройки › Копия настроек» добавлен мастер «Автопереезд по SSH»
-  (`install.sh --migrate-target`), который проверяет новый сервер, ставит goKaskad K-3 3.4, переносит зашифрованный
+  (`install.sh --migrate-target`), который проверяет новый сервер, ставит Kaskad K-3 PRO 3.4, переносит зашифрованный
   снимок настроек и перепривязывает ноды выхода. Чтобы подключить ИИ, откройте
   «Настройки › Бот и ИИ-агент», выберите OpenAI и нажмите «Войти через ChatGPT». Введите код устройства
   на странице входа, подтвердите доступ и вернитесь в панель. Выберите модель, проверьте подключение и
@@ -385,7 +384,7 @@ MCP-сервер — ни командной строки, ни туннелей
   IP limits are enforced automatically every minute, paired with 1/7/30/90-day traffic charts and CSV export. Outbound
   HMAC-SHA256 webhooks with background retry delivery and scoped `ksk_v1_` Bearer tokens for `/api/v1/*` are built in.
 - SSH server auto-migration and AI Operator with MCP: «Settings › Settings backup» adds the «Auto-Migrate via SSH»
-  wizard (`install.sh --migrate-target`) for preflighting a target VPS, installing goKaskad K-3 3.4, transferring an
+  wizard (`install.sh --migrate-target`) for preflighting a target VPS, installing Kaskad K-3 PRO 3.4, transferring an
   encrypted snapshot and re-binding exit nodes. To connect the assistant, open
   Settings › Bot and AI agent, choose OpenAI and select “Sign in with ChatGPT”. Enter the device code on
   the sign-in page, approve access and return to the panel. Choose a model, test the connection and save.
@@ -488,13 +487,13 @@ MCP-сервер — ни командной строки, ни туннелей
 **3.3.7.27 — проверка IPv6 NDP и автоматический обход фильтра хостера; зарубежные выходы VLESS на домене только с AAAA; ноды выхода с goAmnezia Pro ставятся на AmneziaWG 3.1; поддержка ядер Linux 6.8.0-151 и 7.0.0-44+**
 
 - Проверка IPv6 NDP шлюза и автоматический обход фильтра хостера: если на внешнем интерфейсе сервера есть глобальный
-  адрес IPv6 и шлюз IPv6 по умолчанию, goKaskad K-3 проверяет обнаружение соседей IPv6 — сравнивает адресный (unicast)
+  адрес IPv6 и шлюз IPv6 по умолчанию, Kaskad K-3 PRO проверяет обнаружение соседей IPv6 — сравнивает адресный (unicast)
   запрос Neighbor Solicitation с локального адреса канала `fe80::…` к шлюзу IPv6 и групповой (multicast) Neighbor
   Solicitation с глобального адреса IPv6. Если адресный запрос с `fe80::` получает ответ (обычная исправная сеть —
   «IPv6 NDP шлюза (…): OK») или не отвечает ни один запрос (внешний IPv6 недоступен), обход остаётся полностью
   выключенным: ни служба `kaskad-gw-ndp.service`, ни правки `sysctl` не включаются. Только когда адресный запрос
   с `fe80::` остаётся без ответа, а групповой с глобального адреса IPv6 получает ответ (фильтр TAP гипервизора режет
-  unicast-NDP, например после подключения дополнительных адресов IPv4 `/32` у части KVM-хостеров), goKaskad K-3 сам
+  unicast-NDP, например после подключения дополнительных адресов IPv4 `/32` у части KVM-хостеров), Kaskad K-3 PRO сам
   включает `kaskad-gw-ndp.service` (групповой Neighbor Solicitation и ответный Neighbor Advertisement с флагами
   solicited/override каждые 2,5–3,8 с, а также `net.ipv6.neigh.<интерфейс>.ucast_solicit=0` в
   `/etc/sysctl.d/90-kaskad-gw-ndp.conf`). Повторная проверка идёт примерно каждые 12 минут и по `kaskadctl gw check`:
@@ -521,13 +520,13 @@ MCP-сервер — ни командной строки, ни туннелей
 *In English.* **3.3.7.27 — conditional IPv6 NDP check and automatic workaround; foreign VLESS exits on an AAAA-only domain; new exit nodes with goAmnezia Pro default to AmneziaWG 3.1; Linux kernels 6.8.0-151 and 7.0.0-44+ support**
 
 - Conditional gateway IPv6 NDP check and automatic workaround: when the server has an outer global IPv6 address and a
-  default IPv6 gateway on its external interface, goKaskad K-3 probes IPv6 neighbor discovery — unicast Neighbor
+  default IPv6 gateway on its external interface, Kaskad K-3 PRO probes IPv6 neighbor discovery — unicast Neighbor
   Solicitation from the link-local `fe80::…` address to the IPv6 gateway against multicast Neighbor Solicitation from
   the global IPv6 address. When unicast `fe80::` gets a reply (a healthy network — «Gateway IPv6 NDP (…): OK») or
   neither gets a reply (upstream IPv6 unreachable), the workaround stays completely off: neither
   `kaskad-gw-ndp.service` nor any `sysctl` override is enabled. Only when unicast `fe80::` gets no reply while
   multicast from the global IPv6 address gets a reply (a hypervisor TAP filter dropping unicast NDP, for example after
-  extra `/32` IPv4 addresses are attached on some KVM hosters) does goKaskad K-3 automatically turn on
+  extra `/32` IPv4 addresses are attached on some KVM hosters) does Kaskad K-3 PRO automatically turn on
   `kaskad-gw-ndp.service` (multicast Neighbor Solicitation plus solicited/override Neighbor Advertisement every
   2.5–3.8 s and `net.ipv6.neigh.<iface>.ucast_solicit=0` via `/etc/sysctl.d/90-kaskad-gw-ndp.conf`). It is re-checked
   every ~12 minutes and on `kaskadctl gw check`: once unicast `fe80::` works again, the service stops and
@@ -548,15 +547,15 @@ MCP-сервер — ни командной строки, ни туннелей
   ranges with scalar counter rules while keeping exact-port set counters, and `kaskad-net.service` preloads
   `nft_fib_ipv4`, `nft_fib_ipv6`, `nft_fib_inet`, `nft_tproxy`, `nf_tproxy_ipv4` and `nf_tproxy_ipv6` at boot.
 
-**3.3.7.26 — новое имя goKaskad K-3; ссылка входа срабатывает только по кнопке «Войти»; в «Подписке» первым incy; правки безопасности, «Выходов», шапки, страниц пользователей и журнала**
+**3.3.7.26 — новое имя Kaskad K-3 PRO; ссылка входа срабатывает только по кнопке «Войти»; в «Подписке» первым incy; правки безопасности, «Выходов», шапки, страниц пользователей и журнала**
 
-- Новое имя — goKaskad K-3: так продукт называется в панели, мастере, SSH-меню, боте, на странице пользователя и
-  в именах настроек в приложениях (раньше — «Kaskad», «Kaskad PRO» и «goKaskad PRO»). Приложения с подпиской
+- Новое имя — Kaskad K-3 PRO: так продукт называется в панели, мастере, SSH-меню, боте, на странице пользователя и
+  в именах настроек в приложениях (раньше — «Kaskad», «Kaskad PRO» и «Kaskad K-3 PRO»). Приложения с подпиской
   покажут новое имя после следующего обновления подписки; настройки, добавленные ссылкой, QR-кодом или файлом,
   сохраняют прежнее имя, пока их не выдать заново. Профиль IKEv2 для iPhone, установленный заново, заменяет
   прежний, а не встаёт вторым. Имена VPN-подключений Windows («Kaskad IKEv2» и другие), iPhone и Mac
   («Kaskad IKEv2») и файлов .conf прежние. В текстах копий и переезда старые версии сохраняют прежнее имя —
-  «Kaskad 3.2.13», а не «goKaskad K-3 3.2.13»; копия настроек называет свою версию «версия 3.3.2».
+  «Kaskad 3.2.13», а не «Kaskad K-3 PRO 3.2.13»; копия настроек называет свою версию «версия 3.3.2».
 - Ссылка входа в панель и ссылка быстрой настройки теперь открывают страницу с одной кнопкой «Войти»: ссылка
   тратится только нажатием. Раньше её тратило уже открытие — это мог сделать робот предпросмотра ссылок
   в мессенджере или почте и получить вход в панель. Странице нужен JavaScript: без него — «Для входа нужен
@@ -620,18 +619,18 @@ MCP-сервер — ни командной строки, ни туннелей
   и другие), принимают и её имя, не только id. Имя у нескольких групп или имя, совпавшее с id другой группы, —
   отказ с id групп; группы нет — «Группы выходов «…» нет. Список: kaskadctl gw groups».
 - Протоколу больше нельзя назначить порт служебных DNS шлюза — 5364, 5374, 5384, 5394 и 5395 (5354 — и раньше):
-  «это служебный порт goKaskad K-3: DNS шлюза (dnsmasq)». Раньше такой порт принимался, а служба DNS, запущенная
+  «это служебный порт Kaskad K-3 PRO: DNS шлюза (dnsmasq)». Раньше такой порт принимался, а служба DNS, запущенная
   позже, не могла его занять.
 
-*In English.* **3.3.7.26 — the new name goKaskad K-3; a sign-in link works only by the «Sign in» button; incy first in «Subscription»; fixes of security, «Exits», the header, the user pages and the journal**
+*In English.* **3.3.7.26 — the new name Kaskad K-3 PRO; a sign-in link works only by the «Sign in» button; incy first in «Subscription»; fixes of security, «Exits», the header, the user pages and the journal**
 
-- The new name is goKaskad K-3: so the product is called in the panel, the wizard, the SSH menu, the bot, on the
-  user's page and in the names of settings in the apps (before — «Kaskad», «Kaskad PRO» and «goKaskad PRO»). Apps
+- The new name is Kaskad K-3 PRO: so the product is called in the panel, the wizard, the SSH menu, the bot, on the
+  user's page and in the names of settings in the apps (before — «Kaskad», «Kaskad PRO» and «Kaskad K-3 PRO»). Apps
   with the subscription show the new name after the next refresh of the subscription; settings added by a link,
   a QR code or a file keep the old name until they are issued again. The IKEv2 profile for an iPhone, installed
   again, replaces the old one instead of standing next to it. The names of the VPN connections on Windows («Kaskad
   IKEv2» and the others), on an iPhone and a Mac («Kaskad IKEv2») and of the .conf files are as before. In the
-  texts of backups and of the migration the old versions keep the old name — «Kaskad 3.2.13», not «goKaskad K-3
+  texts of backups and of the migration the old versions keep the old name — «Kaskad 3.2.13», not «Kaskad K-3 PRO
   3.2.13»; a settings backup names its version «version 3.3.2».
 - A sign-in link of the panel and a quick setup link now open a page with one «Sign in» button: the link is spent
   only by pressing it. Before, opening it spent it already — a link-preview robot of a messenger or of mail could do
@@ -696,7 +695,7 @@ MCP-сервер — ни командной строки, ни туннелей
   and others) take its name too, not only its id. A name of several groups, or a name equal to the id of another
   group, is refused with the ids of the groups; no such group — «No group of exits “…”. List: kaskadctl gw groups».
 - An inbound can no longer get a port of the gateway's DNS services — 5364, 5374, 5384, 5394 and 5395 (5354 — before
-  too): «it is a service port of goKaskad K-3: the gateway DNS (dnsmasq)». Before, such a port was accepted, and the
+  too): «it is a service port of Kaskad K-3 PRO: the gateway DNS (dnsmasq)». Before, such a port was accepted, and the
   DNS service started later could not take it.
 
 **3.3.7.25 — «Россия напрямую» открывает российские сайты и без зарубежных выходов; имена сайтов не уходят мимо выхода AmneziaWG; мелкие правки «Выходов», пометок «выдать заново» и журнала**
@@ -939,7 +938,7 @@ MCP-сервер — ни командной строки, ни туннелей
   есть запись AAAA на чужой адрес — вместо бесконечного «Пока не видно» мастер называет эти адреса и что сделать:
   удалить лишнюю запись. Записи A ещё нет совсем — «Пока не видно», как раньше, и там же — о чужой AAAA. Проверка
   каждые 10 секунд идёт дальше.
-- Ключ GitHub — надёжнее. Ключ из клуба Kaskad отправляет только тому же адресу: если запрос перенаправят на другой
+- Ключ GitHub — надёжнее. Ключ GitHub Kaskad отправляет только тому же адресу: если запрос перенаправят на другой
   сайт, другой порт или с https на http, ключ туда не уйдёт, а на http Kaskad не пойдёт вовсе. Так же — установщик и
   меню 11 «Обновить скрипт».
 - Трафик проверок выходов — без двойного счёта. После отката на старую версию и нового обновления проверки, которые
@@ -973,7 +972,7 @@ MCP-сервер — ни командной строки, ни туннелей
   one, or the name has an AAAA record to another address — instead of an endless "Not visible yet" the wizard names
   these addresses and what to do: delete the leftover record. No A record at all yet — "Not visible yet" as before,
   with the foreign AAAA named in it. The check every 10 seconds goes on.
-- The GitHub key — safer. Kaskad sends the club key only to the same address: when a request is redirected to
+- The GitHub key — safer. Kaskad sends the GitHub key only to the same address: when a request is redirected to
   another site, another port or from https to http, the key does not go there, and Kaskad does not go to http at all.
   The same in the installer and in menu 11 "Update the script".
 - The probe traffic of the exits — counted once. After a rollback to an older version and a new update, the checks
@@ -2489,7 +2488,7 @@ MCP-сервер — ни командной строки, ни туннелей
   же — приложение получит новые ключи при следующем обновлении, добавлять подписку заново не нужно. VLESS и Hysteria2
   берут v2RayTun, Hiddify, v2rayN, Streisand и incy, AmneziaWG и WireGuard — incy на телефоне; приложение, которое
   какой-то протокол не знает, просто пропускает его строки.
-- В подписке — ключи всех устройств пользователя, в имени каждой записи есть устройство, например «goKaskad PRO ·
+- В подписке — ключи всех устройств пользователя, в имени каждой записи есть устройство, например «Kaskad K-3 PRO ·
   AmneziaWG 2.0 · Телефон». Ключ AmneziaWG или WireGuard работает на одном устройстве — на телефоне выбирайте запись
   своего телефона.
 - Кнопка QR у пользователя и у устройства открывает выбор: «Подписка (обновляется сама)» — сменятся ключи или
@@ -2538,7 +2537,7 @@ MCP-сервер — ни командной строки, ни туннелей
   and Hysteria2 are taken by v2RayTun, Hiddify, v2rayN, Streisand and incy, AmneziaWG and WireGuard by incy on a phone;
   an app that does not know a protocol just skips its lines.
 - The subscription holds the keys of all the user's devices, and the name of each entry has its device, for example
-  "goKaskad PRO · AmneziaWG 2.0 · Phone". An AmneziaWG or WireGuard key works on one device — on a phone pick the entry
+  "Kaskad K-3 PRO · AmneziaWG 2.0 · Phone". An AmneziaWG or WireGuard key works on one device — on a phone pick the entry
   of that phone.
 - The QR button of a user and of a device opens a choice: "Subscription (updates itself)" — if keys or settings change,
   the app picks up the new ones by itself; "Static key" — a QR code or a file, added once. If the subscription has
@@ -3314,7 +3313,7 @@ When the choice arrives:
   наездов и обрезок; тур по панели не уезжает за край экрана.
 - **QR ключа AmneziaWG 3.1 — не больше 2 частей** (как ждёт приложение Amnezia), рамка крупнее, части сменяются раз
   в 2 секунды. На ноутбуке код помещается на экран целиком. Где ключ в один QR не влезает (`.conf` 3.1), окно даёт
-  файл и QR страницы человека. Имя ключа — без платформы: «goKaskad PRO · AmneziaWG 3.1 · Мой телефон».
+  файл и QR страницы человека. Имя ключа — без платформы: «Kaskad K-3 PRO · AmneziaWG 3.1 · Мой телефон».
 - **English без русских строк:** ход установки протоколов в мастере, лента событий «Overview» и всплывающие
   уведомления панели (в том числе события, случившиеся до смены языка) — по-английски.
 
@@ -3342,7 +3341,7 @@ When the choice arrives:
   AmneziaWG через контейнер) или протоколы, которые подойдут, с кнопками «Добавить устройству» и «Включить на
   сервере»; человеку на его странице — «Попросите администратора…». Каталог приложений проверен по российским
   App Store и Google Play: прямые ссылки, предупреждение о подделках.
-- **Имена ключей:** в приложении — «goKaskad PRO · AmneziaWG 3.1 · Телефон мамы», у VLESS — после `#`; файлы —
+- **Имена ключей:** в приложении — «Kaskad K-3 PRO · AmneziaWG 3.1 · Телефон мамы», у VLESS — после `#`; файлы —
   `goKaskadPro-<имя>.conf`, на Android и Linux — `gKP-<имя>` (не длиннее 15 знаков). Выданные раньше ключи не меняются.
 - **Плашки протоколов у устройства** открывают выдачу сразу с этим протоколом; «Как у человека» показывает имя
   человека и действующий маршрут.
@@ -3454,19 +3453,12 @@ When the choice arrives:
 вас на 2.x. После выхода 3.4 обновите программу и заново откройте `gokaskad`. При переходе на nftables проверьте
 список пробросов, которые предложит перенести мастер, и подтвердите перенос. Вернуться к 2.13 можно через меню **16 → 4**.
 
-**Для первой установки K-3, перехода с бесплатного Kaskad или выбора другой ветки** используйте goInstaller.
-Репозиторий закрытый, нужен ключ GitHub из клуба. Пока в `main` версия 2.x, выберите `test` для установки K-3.
-После публикации 3.4 выберите `main`. При ручной установке скачайте файл из нужной ветки и укажите ту же ветку
-при запуске. Следующая команда для Bash устанавливает сборку из `test`.
+**Для первой установки K-3, перехода с бесплатного Kaskad или выбора другой ветки** используйте
+goInstaller или установите публичную сборку из репозитория r00t-man/srv. GitHub-ключ не нужен.
 
 ```bash
-(
-  read -rsp 'Ключ GitHub: ' GH_TOKEN || exit 1
-  printf '\n'
-  printf 'header = "Authorization: token %s"\n' "$GH_TOKEN" |
-    curl -fsSL --proto-redir =https --config - https://raw.githubusercontent.com/anten-ka/kaskad-pro/test/install.sh -o install.sh &&
-    GH_TOKEN="$GH_TOKEN" KASKAD_BRANCH=test bash install.sh
-)
+curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
+  KASKAD_BRANCH=dev bash install.sh
 ```
 
 **Как K-3 выбирает ветку**
@@ -3487,7 +3479,7 @@ When the choice arrives:
 **Откат с 3.5.6 на 3.5.5** — сохраните копию настроек. В 3.5.5 вернутся прежние полная пересборка при смене маршрута, прежние длинные формулировки предупреждений WhiteVPN без компактной метки в списке выходов, прежняя вёрстка ячейки «В сети» и прежние таймауты сетевых вызовов/подпроцессов. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
   echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
   bash installer-3.5.5.sh
 ```
@@ -3495,7 +3487,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5.5 на 3.5.4** — сохраните копию настроек. В 3.5.4 вернутся прежний парсер `PARSER_VER=30` без нормализации `fp=randomized`/`random`/пустого `fp` в `safari`, отключатся проверка фильтрации зарубежных сайтов (WhiteVPN/DNS-IP) на зарубежных выходах и подсказка смены адреса клиентов после выпуска сертификата Let's Encrypt. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
   echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
   bash installer-3.5.4.sh
 ```
@@ -3503,7 +3495,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5.4 на 3.5.3** — сохраните копию настроек. В 3.5.3 вернутся прежний выбор входа на «Схеме» по времени `since` и прежнее логарифмическое масштабирование каждого окна предпросмотра «Активность · сутки». Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
   echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
   bash installer-3.5.3.sh
 ```
@@ -3511,7 +3503,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5.3 на 3.5.2** — сохраните копию настроек. В 3.5.2 вернутся прежние настройки запуска установки нод выхода без исключения `needrestart`, без расширенной пробы незавершённого отката и без диагностики APT/диска вне шага `docker`. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
   echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
   bash installer-3.5.2.sh
 ```
@@ -3519,7 +3511,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5.2 на 3.5.1** — сохраните копию настроек. В 3.5.1 вернутся прежний интервал HTTP-замеров AmneziaWG в простое и прежняя отрисовка пропусков на графиках отклика выходов. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
   echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
   bash installer-3.5.1.sh
 ```
@@ -3527,7 +3519,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5.1 на 3.5** — сохраните копию настроек. Если ядро Xray обновлено до 26.12.22+, перед откатом К3 верните ядро Xray на 26.11.9 или 26.3.27 в разделе «Ядро Xray». Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
   echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
   bash installer-3.5.sh
 ```
@@ -3535,7 +3527,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.5 на 3.4.11** — сохраните копию настроек. В 3.4.11 вернутся прежние параметры буферов и маршрутизации DNS на входах Xray, обновление скоростей на схеме и прежнее отображение фильтра торрентов в правилах. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
   echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
   bash installer-3.4.11.sh
 ```
@@ -3543,7 +3535,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.11 на 3.4.10** — сохраните копию настроек. В 3.4.10 вернутся прежние сообщения об установке нод и проверке сервера. Откат К3 не меняет уже установленное ПО на нодах.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
   echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
   bash installer-3.4.10.sh
 ```
@@ -3551,7 +3543,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.10 на 3.4.9** — сохраните копию настроек. В 3.4.9 вернётся прежняя схема протоколов, а мониторинг может завысить время без сети после перезапуска.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
   echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
   bash installer-3.4.9.sh
 ```
@@ -3559,7 +3551,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.9 на 3.4.8** — сохраните копию настроек. В версии 3.4.8 при ошибке авторизации ИИ панель может снова попросить войти.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
   echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
   bash installer-3.4.8.sh
 ```
@@ -3567,7 +3559,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.8 на 3.4.7** — сохраните резервную копию. До отката переведите устройства и правила на поддерживаемые выходы и удалите выходы SOCKS5 и HTTP.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
   echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
   bash installer-3.4.7.sh
 ```
@@ -3575,7 +3567,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.7 на 3.4.6** — сохраните копию настроек. В смешанных группах вернётся прежний алгоритм выбора по TCP.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
   echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
   bash installer-3.4.6.sh
 ```
@@ -3583,7 +3575,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.6 на 3.4.5** — сохраните копию настроек. Переключите устройства на обычный DNS внутри VPN и выключите «Свой DoH / DoT» в «Правилах» до отката.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
   echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
   bash installer-3.4.5.sh
 ```
@@ -3591,7 +3583,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.5 на 3.4.4** — сохраните копию настроек. Установленный браузер останется на сервере. Вернётся прежнее правило предупреждений о потерях пакетов.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
   echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
   bash installer-3.4.4.sh
 ```
@@ -3599,7 +3591,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.4 на 3.4.3** — сначала сохраните копию настроек. Формат данных не изменился. Установленный браузер останется на сервере.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
   echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
   bash installer-3.4.3.sh
 ```
@@ -3607,7 +3599,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.3 на 3.4.2** — сохраните копию настроек. Формат данных не менялся. На iPhone может вернуться пустой экран в Telegram.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
   echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
   bash installer-3.4.2.sh
 ```
@@ -3615,15 +3607,15 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Откат с 3.4.2 на 3.4.1** — сохраните копию настроек. Формат данных не менялся. При большом числе выходов AmneziaWG в 3.4.1 ошибка применения правил может повториться.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
   echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
   bash installer-3.4.1.sh
 ```
 
-**Откат с 3.4.1 на 3.4** — формат данных не менялся. Сохраните копию настроек и используйте ключ GitHub в переменной окружения `GH_TOKEN`. Вернётся старое окно «Что нового». В 3.4 переключатель IP-сертификата у SSTP и OpenConnect сохраняет выбор, но не меняет сертификат службы.
+**Откат с 3.4.1 на 3.4** — формат данных не менялся. Сохраните копию настроек Вернётся старое окно «Что нового». В 3.4 переключатель IP-сертификата у SSTP и OpenConnect сохраняет выбор, но не меняет сертификат службы.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
   echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
   bash installer-3.4.sh
 ```
@@ -3636,11 +3628,11 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 останутся выключенными, пока вы не включите их в разделе «Пользователи». После установки 3.3.7.28 поверх правила
 `nftables` (`gw_prio` и `gw_prio6`) пересобираются автоматически при `kaskadctl gw apply`, а новые файлы 3.4
 (`limits.json`, `webhooks.json`, `api_tokens.json`, `ai.json`, `ai_memory.db` и `custom_lists`) игнорируются версией
-3.3.7.28. Сам откат — 3.3.7.28 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом
+3.3.7.28. Сам откат — 3.3.7.28 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11 потом
 снова предложит 3.4.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.28 на 3.3.7.27** — шагов нет: данные и настройки те же. После отката на Ubuntu 26.04 снова нет повтора
@@ -3648,11 +3640,11 @@ export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Author
 ожидания занятого `apt`, повторный запуск мастера быстрой настройки снова останавливается на текущем шаге и переключает
 «Напрямую» без окна подтверждения, набор `gw_dnsru` при включении «Россия напрямую» снова ждёт прохода сборщика, а
 правки защиты панели, подписок, журнала MCP и `kaskadctl` уходят (правила шлюза обновятся сами при `kaskadctl gw apply`
-во время установки). Сам откат — 3.3.7.27 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню
+во время установки). Сам откат — 3.3.7.27 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub); меню
 11 потом снова предложит 3.3.7.28.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.27 на 3.3.7.26** — на ядрах Linux `6.8.0-151` и `7.0.0-44` и новее откатываться на 3.3.7.26 нельзя:
@@ -3660,10 +3652,10 @@ export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Author
 ранних ядрах данные и настройки те же, после установки — один шаг (ниже). Ноды выхода, уже добавленные с AmneziaWG 3.1,
 продолжают работать и в 3.3.7.26, а новые ноды снова ставятся с AmneziaWG 2.0 по умолчанию; зарубежные выходы VLESS на
 домене только с `AAAA` возвращаются к `ForceIPv4` при следующем `kaskadctl gw apply`. Сам откат — 3.3.7.26 поверх: её
-`install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом снова предложит 3.3.7.27.
+`install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.27.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 После установки выполните шаг очистки (безопасен и тогда, когда ни одна из этих возможностей не включалась): очистите
@@ -3680,7 +3672,7 @@ systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "o
 ```
 
 **Откат с 3.3.7.26 на 3.3.7.25** — шагов нет: данные и настройки те же. После отката продукт снова называется
-по-прежнему («Kaskad», «Kaskad PRO», «goKaskad PRO»; приложения с подпиской вернут прежнее имя при следующем
+по-прежнему («Kaskad», «Kaskad PRO», «Kaskad K-3 PRO»; приложения с подпиской вернут прежнее имя при следующем
 обновлении подписки), ссылка входа снова тратится уже открытием — и роботом предпросмотра тоже, а во вкладке
 «Подписка» снова прежний порядок приложений. Ограда xray шлюза от сетей устройств, частных адресов и адресов самого
 сервера уходит при следующем `kaskadctl gw apply` (установка выполняет его сама). Таймер kaskad-ipcert.timer, если
@@ -3688,10 +3680,10 @@ systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "o
 сертификат. Браузеры, которые открывали панель на домене, ещё до 2 лет открывают этот домен только по https —
 с действующим сертификатом домена это ничего не меняет. Полоса «30 дней» снова считает дни по-старому. Правки
 «Выходов», шапки, страниц пользователей, журнала и `kaskadctl` уходят. Сам откат — 3.3.7.25 поверх: её `install.sh`
-по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом снова предложит 3.3.7.26.
+по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.26.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.25 на 3.3.7.24** — данные и настройки те же, после установки — один шаг (ниже). После отката
@@ -3701,11 +3693,11 @@ export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Author
 `kaskadctl gw apply` (установка выполняет его сама): если адрес сайта не нашёлся через DNS выходов, сервер снова
 спрашивает DNS хостера. Прежний порт или MTU в пометках «ждёт настроек» 3.3.7.24 не читает и при следующей записи
 убирает: возврат порта или MTU руками снова называет всех. Мелкие правки «Выходов», панели, мастера и журнала
-уходят. Сам откат — 3.3.7.24 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11
+уходят. Сам откат — 3.3.7.24 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11
 потом снова предложит 3.3.7.25.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 После установки уберите службу DNS «Россия напрямую»: 3.3.7.24 о ней не знает, сама её не остановит, а её порт
@@ -3718,11 +3710,11 @@ for u in kaskad-gw-dnsru kaskad-gw-dnsru6; do systemctl disable --now $u 2>/dev/
 
 **Откат с 3.3.7.24 на 3.3.7.23** — шагов нет: данные и настройки те же. После отката «Блок» снова не обрывает
 уже открытые соединения: они идут по старому пути, пока не закроются; мелкие правки «Схемы», «Выходов», шапки
-и мастера уходят. Сам откат — 3.3.7.23 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба);
+и мастера уходят. Сам откат — 3.3.7.23 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub);
 меню 11 потом снова предложит 3.3.7.24.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.23 на 3.3.7.22** — шагов нет: данные и настройки те же. Новое поле времени шага в файле закреплений
@@ -3730,10 +3722,10 @@ export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Author
 квоте; правила, которыми его считал узел, ничего не считают и уходят при перезагрузке.
 Файл меток `/var/lib/kaskad/gw/xmarks.json` остаётся, 3.3.7.22 его не читает. После отката «Схема», «Группы»,
 окно ноды и «Пользователи» — как в 3.3.7.22. Сам откат —
-3.3.7.22 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub из клуба); меню 11 потом снова предложит 3.3.7.23.
+3.3.7.22 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.23.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 Правила счёта узла можно снять и сразу после отката (ответ «No such file or directory» — такого объекта нет):
@@ -3751,11 +3743,11 @@ done
 **Откат с 3.3.7.22 на 3.3.7.21** — шагов нет: данные, записи нод и настройки у этих версий одни и те же. После
 отката всё как в 3.3.7.21: окно ноды выбирает один продукт — goAmnezia Pro, предупреждения «нет IPv6» и названий
 лишних записей DNS нет, перенаправления запросов с ключом GitHub проверяются по-старому (только имя сайта). Сам откат
-— 3.3.7.21 поверх: скачайте её `install.sh` по коммиту выпуска и запустите (нужен ключ GitHub из клуба). Ветку
+— 3.3.7.21 поверх: скачайте её `install.sh` по коммиту выпуска и запустите (нужен ключ GitHub). Ветку
 обновлений не меняйте: меню 11 потом снова предложит 3.3.7.22.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.21 на 3.3.7.19** — без нод выхода шагов нет; пороги тревог и тексты о сертификатах вернутся
@@ -3790,12 +3782,12 @@ xray шлюза перезапускается не больше одного р
 IPv4»), 3.3.7.19 снова ставит на уровни — как новые выходы, обычно в последний уровень группы. После нового
 обновления шаблон группы на месте; чтобы снова убрать эти выходы из уровней — «Применить» его в группе.
 
-Сам откат — 3.3.7.19 поверх: скачайте её `install.sh` по коммиту выпуска и запустите (нужен ключ GitHub из клуба).
+Сам откат — 3.3.7.19 поверх: скачайте её `install.sh` по коммиту выпуска и запустите (нужен ключ GitHub).
 Пользователи, устройства, выходы, записи нод и настройки остаются. Ветку обновлений не меняйте: без `KASKAD_BRANCH` в
 команде записанная ветка та же, и меню 11 потом снова предложит 3.3.7.21.
 
 ```bash
-export GH_TOKEN=ВАШ_КЛЮЧ_GITHUB; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.19 на 3.3.7.18** — без нод выхода шагов нет. Если ноды выхода добавлены:
@@ -3937,7 +3929,7 @@ nft flush chain ip6 kaskad6 gw_edge6; nft delete chain ip6 kaskad6 gw_edge6; nft
 *In English.* **Rolling back from 3.5.6 to 3.5.5** — back up your settings. Version 3.5.5 restores the previous full reconcile on route edits, the verbose WhiteVPN filtering notices without the compact exit-list badge, the previous “Online” cell spacing, and the previous network/subprocess timeout handling. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
   echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
   bash installer-3.5.5.sh
 ```
@@ -3945,7 +3937,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5.5 to 3.5.4** — back up your settings. Version 3.5.4 restores `PARSER_VER=30` without `fp=randomized`/`random`/empty normalization to `safari`, removes the foreign-website filtering check (WhiteVPN/DNS-IP) on `abroad` exits, and removes the post-certificate client host switch hint. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
   echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
   bash installer-3.5.4.sh
 ```
@@ -3953,7 +3945,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5.4 to 3.5.3** — back up your settings. Version 3.5.3 restores the previous `since`-based active inbound selection on the Diagram and the previous per-bucket logarithmic scaling of the “Activity · 24h” preview line. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
   echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
   bash installer-3.5.3.sh
 ```
@@ -3961,7 +3953,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5.3 to 3.5.2** — back up your settings. Version 3.5.2 restores the previous exit-node installation launch without the `needrestart` exclusion, pending-rollback probe detection, or non-docker APT/disk diagnostics. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
   echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
   bash installer-3.5.2.sh
 ```
@@ -3969,7 +3961,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5.2 to 3.5.1** — back up your settings. Version 3.5.1 restores the previous idle HTTP probe interval for AmneziaWG exits and the previous gap rendering on exit latency charts. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
   echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
   bash installer-3.5.1.sh
 ```
@@ -3977,7 +3969,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5.1 to 3.5** — back up your settings. If Xray core was updated to 26.12.22+, roll Xray core back to 26.11.9 or 26.3.27 in Xray Core before rolling back K3. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
   echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
   bash installer-3.5.sh
 ```
@@ -3985,7 +3977,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.5 to 3.4.11** — back up your settings. Version 3.4.11 restores the previous Xray inbound DNS and buffer settings, diagram speed updates and torrent filter display in routing rules. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
   echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
   bash installer-3.4.11.sh
 ```
@@ -3993,7 +3985,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.4.11 to 3.4.10** — back up your settings. Version 3.4.10 restores the previous node installation and server check messages. Rolling back K3 leaves existing node software in place.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
   echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
   bash installer-3.4.10.sh
 ```
@@ -4001,7 +3993,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.4.10 to 3.4.9** — back up your settings first. Version 3.4.9 restores the previous diagram and can overstate downtime after a restart.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
   echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
   bash installer-3.4.9.sh
 ```
@@ -4009,7 +4001,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 *In English.* **Rolling back from 3.4.9 to 3.4.8** — back up your settings first. In 3.4.8 an AI authentication error can bring up the panel login form again.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
   echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
   bash installer-3.4.8.sh
 ```
@@ -4017,7 +4009,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.8 to 3.4.7** — back up your settings. Move devices and rules to supported exits and remove SOCKS5 and HTTP exits before rolling back.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
   echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
   bash installer-3.4.7.sh
 ```
@@ -4025,7 +4017,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.7 to 3.4.6** — back up your settings first. Mixed groups will again use the previous TCP selection logic.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
   echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
   bash installer-3.4.6.sh
 ```
@@ -4033,7 +4025,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.6 to 3.4.5** — back up your settings. Switch devices to standard VPN DNS and disable VPN DoH / DoT in Rules before rolling back.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
   echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
   bash installer-3.4.5.sh
 ```
@@ -4041,7 +4033,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.5 to 3.4.4** — back up your settings first. The browser stays installed. The previous packet alert rule returns.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
   echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
   bash installer-3.4.4.sh
 ```
@@ -4049,7 +4041,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.4 to 3.4.3** — back up your settings first. The data format is unchanged. The installed browser stays on the server.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
   echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
   bash installer-3.4.3.sh
 ```
@@ -4057,7 +4049,7 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.3 to 3.4.2** — save a configuration backup first. The data format is unchanged. The blank screen in Telegram may return on iPhone.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
   echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
   bash installer-3.4.2.sh
 ```
@@ -4065,15 +4057,15 @@ curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.
 **Rolling back from 3.4.2 to 3.4.1** — save a configuration backup first. The data format is unchanged. The rule error can recur in 3.4.1 on gateways with many AmneziaWG exits.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
   echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
   bash installer-3.4.1.sh
 ```
 
-**Rolling back from 3.4.1 to 3.4** — the data format is unchanged. Save a backup and supply the GitHub key in the `GH_TOKEN` environment variable. The previous release notes return. In 3.4 the SSTP and OpenConnect IP certificate switch stores a preference without changing the service certificate.
+**Rolling back from 3.4.1 to 3.4** — the data format is unchanged. Save a backup The previous release notes return. In 3.4 the SSTP and OpenConnect IP certificate switch stores a preference without changing the service certificate.
 
 ```bash
-curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
   echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
   bash installer-3.4.sh
 ```
@@ -4086,10 +4078,10 @@ Users automatically paused by a 3.4 quota or expiry limit (`enabled: false`) rem
 re-enabled under `People`. During installation 3.3.7.28 refreshes `nftables` (`gw_prio` and `gw_prio6` disappear on
 `kaskadctl gw apply`), while 3.4-only files (`limits.json`, `webhooks.json`, `api_tokens.json`, `ai.json`,
 `ai_memory.db` and `custom_lists`) are ignored by 3.3.7.28. The rollback itself is 3.3.7.28 installed over it: its
-`install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.4 again later.
+`install.sh` by the commit of the release (a GitHub key is needed); menu 11 offers 3.4 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Rolling back from 3.3.7.28 to 3.3.7.27** — no steps: the data and the settings are the same. After the
@@ -4098,11 +4090,11 @@ lookup or 20-minute `apt` lock wait, re-running the Quick Start wizard stays on 
 «Direct» without the confirmation dialog again, `gw_dnsru` waits for the next collector pass when turning on «Russian
 sites direct», and the hardening fixes of the panel, subscriptions, the MCP audit log and `kaskadctl` are gone (the
 gateway rules are refreshed by `kaskadctl gw apply` during the installation). The rollback itself is 3.3.7.27 installed
-over it: its `install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.28
+over it: its `install.sh` by the commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.28
 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.27 to 3.3.7.26** — on Linux kernels `6.8.0-151` and `7.0.0-44`+, do not roll
@@ -4110,11 +4102,11 @@ back to 3.3.7.26: 3.3.7.26 uses `concat` + `flags interval` sets that those kern
 On earlier kernels the data and the settings are the same; after the installation, one step (below). Exit nodes already
 added with AmneziaWG 3.1 keep working in 3.3.7.26, while new exit nodes default to AmneziaWG 2.0 again; foreign VLESS
 exits on an `AAAA`-only domain return to `ForceIPv4` on `kaskadctl gw apply`. The rollback itself is 3.3.7.26 installed
-over it: its `install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.27
+over it: its `install.sh` by the commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.27
 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 After the installation run the cleanup step (safe even when none of these features were active): flush the chains and
@@ -4131,7 +4123,7 @@ systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "o
 ```
 
 *In English.* **Rolling back from 3.3.7.26 to 3.3.7.25** — no steps: the data and the settings are the same. After
-the rollback the product is called as before («Kaskad», «Kaskad PRO», «goKaskad PRO»; apps with the subscription
+the rollback the product is called as before («Kaskad», «Kaskad PRO», «Kaskad K-3 PRO»; apps with the subscription
 take the old name back at the next refresh of the subscription), a sign-in link is spent by opening it again — by a
 preview robot too, and the tab «Subscription» has the old order of apps again. The fence of the gateway's xray off
 the devices' networks, private addresses and the addresses of the server itself goes at the next `kaskadctl gw
@@ -4140,10 +4132,10 @@ stays: 3.3.7.25 knows it and tries to issue the certificate by it too. Browsers 
 keep opening that domain by https only for up to 2 years — with a valid certificate of the domain this changes
 nothing. The strip «30 days» counts the days the old way again. The fixes of «Exits», the header, the user pages,
 the journal and `kaskadctl` are gone. The rollback itself is 3.3.7.25 installed over it: its `install.sh` by the
-commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.26 again later.
+commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.26 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.25 to 3.3.7.24** — the data and the settings are the same; after the
@@ -4155,10 +4147,10 @@ site's address is not found through the DNS of the exits, the server asks the ho
 read the earlier port or MTU kept in the «waits for settings» marks and drops it at its next write: a port or MTU
 set back by hand names everyone again. The small fixes of «Exits», the panel, the wizard and the journal are gone.
 The rollback itself is 3.3.7.24 installed over it: its `install.sh` by the commit of the release (the GitHub key of
-the club is needed); menu 11 offers 3.3.7.25 again later.
+the service is needed); menu 11 offers 3.3.7.25 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 After the installation remove the DNS service of «Russian sites direct»: 3.3.7.24 does not know it, does not stop
@@ -4172,11 +4164,11 @@ for u in kaskad-gw-dnsru kaskad-gw-dnsru6; do systemctl disable --now $u 2>/dev/
 *In English.* **Rolling back from 3.3.7.24 to 3.3.7.23** — no steps: the data and the settings are the same. After
 the rollback «Block» no longer cuts the connections already open: they go on the old way until they close; the
 small fixes of the «Scheme», «Exits», the header and the wizard are gone. The rollback itself is 3.3.7.23 installed
-over it: its `install.sh` by the commit of the release (the GitHub key of the club is needed); menu 11 offers
+over it: its `install.sh` by the commit of the release (a GitHub key is needed); menu 11 offers
 3.3.7.24 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.23 to 3.3.7.22** — no steps: the data and the settings are the same. 3.3.7.22
@@ -4184,10 +4176,10 @@ simply does not read the new step-time field in the pins file. The traffic of a 
 xray again after the rollback — from zero, with no jump in the quota; the rules the node counted it with count nothing
 and go at a reboot. The file of the marks `/var/lib/kaskad/gw/xmarks.json` stays; 3.3.7.22 does not read it.
 After the rollback the «Scheme», «Groups», the node window and «Users» are as in 3.3.7.22. The rollback itself is 3.3.7.22 installed over it: its `install.sh` by the
-commit of the release (the GitHub key of the club is needed); menu 11 offers 3.3.7.23 again later.
+commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.23 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 The counting rules of the node may also be taken away right after the rollback («No such file or directory» — no such
@@ -4207,11 +4199,11 @@ done
 the settings of these versions are the same. After the rollback all is as in 3.3.7.21: the exit node window chooses
 one product — goAmnezia Pro, there is no "no IPv6" warning and no naming of leftover DNS records, redirects of
 requests with the GitHub key are checked the old way (the site name only). The rollback itself is 3.3.7.21 installed
-over it: download its `install.sh` by the commit of the release and run it (the GitHub key of the club is needed). Do
+over it: download its `install.sh` by the commit of the release and run it (a GitHub key is needed). Do
 not change the update branch: menu 11 offers 3.3.7.22 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.21 to 3.3.7.19** — no steps without exit nodes; the thresholds of the alarms
@@ -4251,12 +4243,12 @@ last level of the group. After the next update the template of the group is in p
 levels again — "Apply" it in the group.
 
 The rollback itself is 3.3.7.19 installed over it: download its `install.sh` by the commit of the release and run it
-(the GitHub key of the club is needed). The users, devices, exits, records of the exit nodes and settings stay. Do not
+(a GitHub key is needed). The users, devices, exits, records of the exit nodes and settings stay. Do not
 change the update branch: without `KASKAD_BRANCH` in the command the written branch stays, and menu 11 offers
 3.3.7.21 again later.
 
 ```bash
-export GH_TOKEN=YOUR_GITHUB_KEY; curl -sL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Rolling back from 3.3.7.19 to 3.3.7.18** — no steps without exit nodes. When exit nodes were added:
@@ -4431,39 +4423,30 @@ addresses the watchdog took out of the hand-out are handed out again.
 ## Установка
 
 Подключитесь к VPS (Ubuntu/Debian/CentOS/Fedora) под `root`.
-Команды ниже загружают `main`. До публикации 3.4 здесь устанавливается Kaskad PRO 2.13.2.
-Для установки K-3 из `test` см. [Как обновиться](#как-обновиться).
+Команды ниже загружают актуальную сборку из публичного зеркала `r00t-man/srv`; GitHub-ключ не нужен.
+Ветки обновлений и ручной выбор описаны в разделе [Как обновиться](#как-обновиться).
 
 ### Вариант A: репозиторий публичный
 
 ```bash
-KASKAD_BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
+KASKAD_BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
-Или файлом: `curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh && KASKAD_BRANCH=main bash install.sh`.
+Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && KASKAD_BRANCH=main bash install.sh`.
 Однострочник сам сохраняет программу во временный файл, проверяет, что она скачана целиком, и продолжает с него —
 результат тот же, что при запуске файлом. `curl … | bash` тоже работает, если открыт терминал (вопросы читаются с него).
 
-### Вариант B: репозиторий приватный (с GitHub PAT)
+### Вариант B: без GitHub-ключа
 
 ```bash
-(
-  read -rsp 'Ключ GitHub: ' GH_TOKEN || exit 1
-  printf '\n'
-  printf 'header = "Authorization: token %s"\n' "$GH_TOKEN" |
-    curl -fsSL --proto-redir =https --config - https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh &&
-    GH_TOKEN="$GH_TOKEN" KASKAD_BRANCH=main bash install.sh
-)
+curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
+  KASKAD_BRANCH=dev bash install.sh
 ```
 
 Далее скрипт установит зависимости, включит IP forwarding/BBR и создаст глобальную команду `gokaskad`.
 
-> Тот же PAT нужен пункту «Прокси для API Telegram» для ядра AmneziaWG (`bin/` репозитория приватный).
-> Ключам AmneziaWG 3.x (их по умолчанию выдаёт goAmnezia pro) нужно ядро 3.1 — Kaskad 2.13 сам меняет
-> на него прежнее ядро; пока нового нет, ключи 1.x/2.0 работают на старом, а меню говорит, чего не хватает.
-> Скрипт ищет ключ сам: меню 8 → 6, `GITHUB_PAT` в `/etc/kaskad/config`, переменная `GH_TOKEN`,
-> ключ goInstaller (`/opt/go-installer/token`); если нигде нет — спросит при первом добавлении AWG-ключа.
-> Клон репозитория с `bin/` в `/opt/kaskad-pro` (или рядом со скриптом) избавляет от сети вовсе.
+> GitHub-ключ не нужен: ядра AmneziaWG и обновления Kaskad K-3 PRO берутся из публичного
+> `r00t-man/srv`. Локальный клон с `bin/` в `/opt/kaskad-pro` избавляет от сети вовсе.
 
 ```bash
 gokaskad
@@ -4488,7 +4471,7 @@ IP адрес зарубежного сервера: 192.0.2.4   (0 или Enter
 Применить? y                                 (Enter или n — отменено, правило не создано)
 ```
 
-goKaskad K-3 напишет: «В приложении на телефоне укажите адрес <IP этого сервера> и порт 51820» — замените в клиенте
+Kaskad K-3 PRO напишет: «В приложении на телефоне укажите адрес <IP этого сервера> и порт 51820» — замените в клиенте
 Endpoint (адрес сервера) на IP этого сервера, порт тот же.
 
 ### 2. Настроить Telegram-бота
@@ -4522,7 +4505,7 @@ Endpoint (адрес сервера) на IP этого сервера, порт
  1) AmneziaWG / WireGuard (UDP)       12) PROMO
  2) VLESS / XRay (TCP)                13) Инструкция
  3) TProxy / MTProto (TCP)            14) Имена серверов
- 4) Кастомное правило                 15) Удалить goKaskad K-3
+ 4) Кастомное правило                 15) Удалить Kaskad K-3 PRO
  5) Правила                           16) Движок и перенос
  6) Ping (live)                       17) Шлюз: телефоны и роутеры
  7) Мониторинг                        18) Веб-панель
@@ -4559,9 +4542,9 @@ Endpoint (адрес сервера) на IP этого сервера, порт
 |---|---|
 | `/usr/local/bin/gokaskad` | Глобальная команда запуска |
 | `/opt/kaskad/bin/gokaskad` | Копия программы, которую запускают службы |
-| `/opt/kaskad/bin/kaskadctl` | Ядро goKaskad K-3 (Python): `fwd`, `net`, `migrate`, `gw` |
+| `/opt/kaskad/bin/kaskadctl` | Ядро Kaskad K-3 PRO (Python): `fwd`, `net`, `migrate`, `gw` |
 | `/etc/kaskad/config` | Токен бота и Chat ID |
-| `/etc/kaskad/state.json` | Движок, пробросы и шлюз (goKaskad K-3) |
+| `/etc/kaskad/state.json` | Движок, пробросы и шлюз (Kaskad K-3 PRO) |
 | `/etc/kaskad/secrets.json` | Ключи и пароли шлюза, только root |
 | `/etc/kaskad/monitors/` | Конфигурации мониторов |
 | `/etc/kaskad/aliases` | Имена/примечания/GeoIP для IP |

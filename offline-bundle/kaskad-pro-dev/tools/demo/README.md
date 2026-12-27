@@ -1,4 +1,4 @@
-# Public demo of goKaskad K-3 (repository k-3-demo, GitHub Pages)
+# Public demo of Kaskad K-3 PRO (repository k-3-demo, GitHub Pages)
 
 Static site: landing → installer replay → Quick Start wizard → panel, on made-up data. Only the front end of the
 panel goes in (minified); no server code, installer, core, licensing or Python.

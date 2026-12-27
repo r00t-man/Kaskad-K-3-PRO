@@ -222,7 +222,7 @@ class AptInstallTest(GwCase):
                 mock.patch("sys.stderr"):
             with self.assertRaises(KaskadError) as cm:
                 gsys.apt_install(self.w.runner, ["strongswan"])
-        self.assertIn("goKaskad K-3 ставит пакеты в другом окне или из бота дольше 40 минут", str(cm.exception))
+        self.assertIn("Kaskad K-3 PRO ставит пакеты в другом окне или из бота дольше 40 минут", str(cm.exception))
         self.assertEqual([c for c in self.w.runner.commands(["env"]) if "install" in c], [])
 
     def test_sighup_during_apt_never_leaves_policy_rc_d(self):

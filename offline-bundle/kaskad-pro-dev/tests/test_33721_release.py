@@ -45,9 +45,9 @@ NODE = {"ru": "нода", "en": "node"}
 
 
 def _was(text):
-    """3.3.7.26 renamed the product in the texts (goKaskad K-3, owner 15.11); the entry of an earlier release quotes
+    """3.3.7.26 renamed the product in the texts (Kaskad K-3 PRO, owner 15.11); the entry of an earlier release quotes
     the words of its day — «Kaskad»."""
-    return text.replace("goKaskad K-3", "Kaskad")
+    return text.replace("Kaskad K-3 PRO", "Kaskad")
 
 
 def _nodes_js(lang):
@@ -72,14 +72,14 @@ class Release33721Test(unittest.TestCase):
         self.assertEqual(kaskad.__version__, "3.5.6")
         m = re.search(r'(?m)^KASKAD_VERSION="([^"]+)"', text("install.sh")[:4096])
         self.assertEqual(m.group(1), kaskad.__version__)
-        self.assertRegex(self.readme, r"(?m)^## goKaskad K-3 \(версии [^)]*, 3\.3\.7\.18, 3\.3\.7\.19, 3\.3\.7\.21, 3\.3\.7\.22, 3\.3\.7\.23, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
+        self.assertRegex(self.readme, r"(?m)^## Kaskad K-3 PRO \(версии [^)]*, 3\.3\.7\.18, 3\.3\.7\.19, 3\.3\.7\.21, 3\.3\.7\.22, 3\.3\.7\.23, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
         first = re.compile(r"(?m)^\*\*(\d+(?:\.\d+){1,3}) — ").search(self.readme, self.readme.index("### Что нового"))
         self.assertEqual(first.group(1), "3.5.6")
         self.assertLess(self.readme.index("*In English.* **3.3.7.22 — "), self.readme.index("**3.3.7.21 — "))
         self.assertLess(self.readme.index("**3.3.7.21 — "), self.readme.index("*In English.* **3.3.7.21 — "))
         self.assertLess(self.readme.index("*In English.* **3.3.7.21 — "), self.readme.index("**3.3.7.19 — "))
         # 3.3.7.20 never reached the branch test: no entry, no version in the header, no rollback of its own
-        head = re.search(r"(?m)^## goKaskad K-3 \(версии ([^)]*)\)", self.readme).group(1)
+        head = re.search(r"(?m)^## Kaskad K-3 PRO \(версии ([^)]*)\)", self.readme).group(1)
         self.assertNotIn("3.3.7.20", head)
         for w in ("**3.3.7.20 — ", "Откат с 3.3.7.20", "from 3.3.7.20"):
             self.assertNotIn(w, self.readme)
@@ -432,7 +432,7 @@ class Release33721Test(unittest.TestCase):
             self.assertIn(closed, desc)                                     # said once — by the switch itself
             self.assertIsNone(re.search(r"закрыт|closed|blocked", hint), hint)
             self.assertIsNone(re.search(r"\bнод|\bnodes?\b", hint, re.I), hint)
-            tail = {"ru": "это касается и пользователей того goKaskad K-3", "en": "the same goes for that goKaskad K-3’s users"}[lang]
+            tail = {"ru": "это касается и пользователей того Kaskad K-3 PRO", "en": "the same goes for that Kaskad K-3 PRO’s users"}[lang]
             self.assertIn(tail, hint)
             part = self.item(lang, "Торрент-трекеры и раздачи.", "Torrent trackers and transfers.")
             self.assertIn(_was(tail), part)
@@ -576,10 +576,10 @@ class Rollback33721Test(unittest.TestCase):
             raise unittest.SkipTest("no commit %s" % REV19)
         sha = p.stdout.decode().strip()
         self.assertIn('\nKASKAD_VERSION="3.3.7.19"\n', v.stdout.decode("utf-8"))
-        url = "https://raw.githubusercontent.com/anten-ka/kaskad-pro/%s/install.sh" % sha
+        url = "https://raw.githubusercontent.com/r00t-man/srv/%s/install.sh" % sha
         for lang, _q in LANGS:
             p = self.part[lang]
-            for w in (url, "-o install.sh && chmod +x install.sh && ./install.sh", "`KASKAD_BRANCH`", "GH_TOKEN",
+            for w in (url, "-o install.sh && chmod +x install.sh && ./install.sh", "`KASKAD_BRANCH`", "--proto-redir =https",
                       {"ru": "меню 11 потом снова предложит 3.3.7.21", "en": "menu 11 offers 3.3.7.21 again"}[lang]):
                 self.assertIn(w, p, (lang, w))
 

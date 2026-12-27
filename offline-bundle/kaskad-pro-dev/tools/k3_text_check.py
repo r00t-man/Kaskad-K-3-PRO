@@ -278,8 +278,9 @@ _DOMAIN = re.compile(r"(?i)(?<![\w.-])(?<![^/]/)(?<!^/)((?:[a-zа-яё0-9](?:[a-
 REAL_SITES = {
     "ozon.ru", "gosuslugi.ru", "yandex.ru", "ya.ru", "mail.ru", "vk.ru", "sberbank.ru", "online.sberbank.ru",
     "tbank.ru", "wildberries.ru", "avito.ru", "kinopoisk.ru", "rutube.ru", "dzen.ru", "mos.ru", "nalog.ru",
-    "nalog.gov.ru", "ok.ru", "max.ru", "rbc.ru", "ria.ru", "lenta.ru", "2ip.ru", "anten-ka.ru", "kaskad.ru",
+    "nalog.gov.ru", "ok.ru", "max.ru", "rbc.ru", "ria.ru", "lenta.ru", "2ip.ru", "kaskad.ru",
     "adminvps.ru", "cloudvps.by", "vk.cc", "ru.wikipedia.org", "nic.ru", "reg.ru", "tinkoff.ru", "gismeteo.ru", "hh.ru",
+    "serv.host", "bill.1cent.host", "hshp.host", "cp.sprintbox.ru", "sprintbox.ru", "aeza.net", "cloudflare.com",
     "kremlin.ru", "government.ru", "cbr.ru", "pochta.ru", "rzd.ru", "aeza.ru", "timeweb.ru", "beget.ru",
     "selectel.ru", "vdsina.ru", "firstvds.ru", "ruvds.com", "sber.ru", "netcraze.ru", "hoaxisr.ru",
 }
@@ -321,12 +322,12 @@ def _ip_is_example_or_service(s):
 
 def _own_versions(root=ROOT):
     """Выпуски самого Kaskad из 4 чисел («3.3.5.1») — номер версии, а не адрес, в любом окружении («исправление
-    безопасности 3.3.5.1», «до 3.3.5.1»). Берутся из заголовка «## goKaskad K-3 (версии …)» README.md и KASKAD_VERSION
+    безопасности 3.3.5.1», «до 3.3.5.1»). Берутся из заголовка «## Kaskad K-3 PRO (версии …)» README.md и KASKAD_VERSION
     install.sh: новый выпуск из 4 чисел попадает сюда сам, когда его вписали в README."""
     out = set()
     try:
         with open(os.path.join(root, "README.md"), encoding="utf-8") as f:
-            head = re.search(r"(?m)^## (?:goKaskad K-3|Kaskad 3) \(версии ([^)]*)\)", f.read())
+            head = re.search(r"(?m)^## (?:Kaskad K-3 PRO|Kaskad 3) \(версии ([^)]*)\)", f.read())
         if head:
             out.update(re.findall(r"\b\d+(?:\.\d+){3}\b", head.group(1)))
         with open(os.path.join(root, "install.sh"), encoding="utf-8") as f:

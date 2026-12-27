@@ -294,8 +294,8 @@ class SourceTest(unittest.TestCase):
             self.assertIn("goVLESS", wiz["ex.nodeS"])
             for k in ("nw.retry", "nw.accessPanel"):
                 self.assertTrue(nodes.get(k), (lang, k))
-        self.assertIn("goAmnezia Pro и goVLESS на нём goKaskad K-3 поставит сам", self.read("ux-i18n-ru.js"))
-        self.assertIn("goKaskad K-3 will install goAmnezia Pro and goVLESS on it by itself", self.read("ux-i18n-en.js"))
+        self.assertIn("goAmnezia Pro и goVLESS на нём Kaskad K-3 PRO поставит сам", self.read("ux-i18n-ru.js"))
+        self.assertIn("Kaskad K-3 PRO will install goAmnezia Pro and goVLESS on it by itself", self.read("ux-i18n-en.js"))
         self.assertNotIn("это и будет выход", self.read("ux-i18n-ru.js"))
 
 

@@ -1364,7 +1364,7 @@ class SshMigrationManager(object):
                 detail=tr("backup.mig.step1.done", host=target_ip, sec=sec_s1),
                 badge=tr("backup.mig.badge.done"),
             )
-            self._append_log("install", "goKaskad K-3 installed and systemd services verified in %d s" % sec_s1)
+            self._append_log("install", "Kaskad K-3 PRO installed and systemd services verified in %d s" % sec_s1)
 
             # ── Stage 2: Transfer & Restore Complete .kbk ───────────────────
             current_stage = "transfer"

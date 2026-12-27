@@ -327,12 +327,12 @@ class CustomRowPrefixPlaceholderTest(RecipeCase):
         for ln in doc_default["links"]:
             self.assertNotIn("%7Bprefix%7D", ln)
             self.assertNotIn("{prefix}", name_of(ln))
-        self.assertEqual(name_of(doc_default["links"][0]), "goKaskad K-3-\u0422\u0435\u043b\u0435\u0444\u043e\u043d-VLESS")
+        self.assertEqual(name_of(doc_default["links"][0]), "Kaskad K-3 PRO-\u0422\u0435\u043b\u0435\u0444\u043e\u043d-VLESS")
 
         # 3. Single-pass safety: a device name containing "{user}" or "{brand}" is not double-expanded
         self.edit_state(lambda st: model.get_device(st, self.dev).update(name="Dev{user}"))
         doc_safe = userpage.build_device_sub_doc(model.get_device(state.load(), self.dev), self.w.runner)
-        self.assertEqual(name_of(doc_safe["links"][0]), "goKaskad K-3-Dev{user}-VLESS")
+        self.assertEqual(name_of(doc_safe["links"][0]), "Kaskad K-3 PRO-Dev{user}-VLESS")
 
 
 @unittest.skipUnless(shutil.which("node"), "node is required to execute graph.js functions")

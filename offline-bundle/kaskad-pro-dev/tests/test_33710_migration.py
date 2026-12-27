@@ -147,14 +147,14 @@ def _meta(path, k):
 
 
 def _old_brand(links):
-    """3.3.7.26 renamed the brand of the names in the apps (goKaskad PRO → goKaskad K-3, owner 15.11): the old version
+    """3.3.7.26 renamed the brand of the names in the apps (goKaskad K-3 → Kaskad K-3 PRO, owner 15.11): the old version
     gives the same lines with the old brand."""
-    return [l.replace("goKaskad%20K-3", "goKaskad%20PRO") for l in links]
+    return [l.replace("Kaskad%20K-3%20PRO", "goKaskad%20PRO").replace("goKaskad%20K-3", "goKaskad%20PRO") for l in links]
 
 
 def _old_brand_doc(doc):
     """The same for any value of the facts (the keys of a device carry the links)."""
-    return json.loads(json.dumps(doc).replace("goKaskad%20K-3", "goKaskad%20PRO"))
+    return json.loads(json.dumps(doc).replace("Kaskad%20K-3%20PRO", "goKaskad%20PRO").replace("goKaskad%20K-3", "goKaskad%20PRO"))
 
 
 def _blob(path):
@@ -191,7 +191,7 @@ class ForwardTest(SubWorld):
                 self.assertEqual(links, now["links"])
                 self.assertEqual(_old_brand(links[:len(was["links"])]), was["links"])
                 self.assertEqual(_names(links[len(was["links"]):]),
-                                 ["goKaskad K-3 · AmneziaWG 2.0 · Телефон", "goKaskad K-3 · WireGuard · Ноутбук"])
+                                 ["Kaskad K-3 PRO · AmneziaWG 2.0 · Телефон", "Kaskad K-3 PRO · WireGuard · Ноутбук"])
                 self.assertTrue(all(l.startswith(AWG) for l in links[len(was["links"]):]))
                 # metrics.db: the number only grows — 3.3.7.10 added none (4, as 3.3.7.9), 3.3.7.16 — 5 (``speed_up``;
                 # a base of 4 up to 5 and back: gw.test_ge_speed_up.SchemaUpTest; older ones: gw.test_metrics_migrate)

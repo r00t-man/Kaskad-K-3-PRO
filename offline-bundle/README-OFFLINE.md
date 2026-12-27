@@ -1,9 +1,9 @@
-# Honest VPN offline bundle
+# Kaskad K-3 PRO offline bundle
 
 This bundle was assembled on `backup-remna` without running any installer,
 deployment script, product command, or system/network configuration change.
 
-The Kaskad PRO 3 tree in `kaskad-pro-dev/` was created with `git archive` from
+The Kaskad K-3 PRO tree in `kaskad-pro-dev/` was created with `git archive` from
 the fetched `origin/dev` ref of `kaskad-pro`; it is not copied from the current
 working checkout. The recorded version is kept in `SOURCE-METADATA/`.
 
@@ -39,4 +39,4 @@ therefore require manual secret/licence review before publication.
 - `kaskad-pro-dev/bin/` — pinned AmneziaWG userspace cores for amd64 and arm64.
   `r00t-man/srv` is public, so no GitHub token is required. Local disk cores still win.
 - The pinned AmneziaWG kernel module (v3.1.20260906) and Xray 26.3.27 remain upstream
-  public downloads; their archives are archived on 192.168.1.111 under /opt/antenka.
+  public downloads; their archives are archived on 192.168.1.111 in the local source archive.

@@ -16359,7 +16359,7 @@
   }
   function githubSshBlock(g) {
     const ssh = isObj(g && g.ssh) ? g.ssh : { preferred_tier: "auto", active_tier: null, custom_repo: "", state: "none", candidates: [] };
-    const TIER_NAME = { goinstaller: "goInstaller", gokaskad: "goKaskad", custom: t("gh.sshCustom") };
+    const TIER_NAME = { goinstaller: "goInstaller", gokaskad: "Kaskad K-3 PRO", custom: t("gh.sshCustom") };
     let tierSel = ssh.preferred_tier || "auto";
     const cands = arr(ssh.candidates).filter(isObj);
     const chainNodes = [];

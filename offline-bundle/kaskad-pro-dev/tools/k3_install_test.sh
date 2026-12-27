@@ -228,7 +228,7 @@ cat > "$W/kaskadctl.fake" <<'MOCK'
 printf '%s\n' "$*" >> "$CALLS/kaskadctl.log"
 st="$KASKAD_ROOT/etc/kaskad/state.json"
 case "${1:-} ${2:-}" in
-  "version "*) echo "goKaskad K-3 $KASKAD_TEST_CUR" ;;
+  "version "*) echo "Kaskad K-3 PRO $KASKAD_TEST_CUR" ;;
   "fwd list")
     if [ "${3:-}" = "--traffic" ]; then cat "$FAKE_DIR/fwd_list_traffic" 2>/dev/null; else cat "$FAKE_DIR/fwd_list" 2>/dev/null; fi ;;
   "fwd add")
@@ -616,10 +616,10 @@ printf '%s' "$o" | grep -q 'RC=0 ERR=\[\]' && ok "k3_ensure_lib → 0" || bad "k
 a_m=$(stat -c %a "$K3_OPT/lib/$SHA12/kaskad/gw/nodes/askpass.py" 2>/dev/null || stat -f %Lp "$K3_OPT/lib/$SHA12/kaskad/gw/nodes/askpass.py" 2>/dev/null)
 c_m=$(stat -c %a "$K3_OPT/lib/$SHA12/kaskad/cli.py" 2>/dev/null || stat -f %Lp "$K3_OPT/lib/$SHA12/kaskad/cli.py" 2>/dev/null)
 [ "$a_m" = 755 ] && [ "$c_m" = 644 ] && ok "права кода: gw/nodes/askpass.py 0755 (его запускает ssh), cli.py 0644" || bad "права кода" "askpass=$a_m cli=$c_m"
-v=$("$K3_OPT/bin/kaskadctl" version 2>&1); [ "$v" = "goKaskad K-3 $CUR" ] && ok "обёртка kaskadctl запускает код: «${v}»" || bad "kaskadctl version" "$v"
+v=$("$K3_OPT/bin/kaskadctl" version 2>&1); [ "$v" = "Kaskad K-3 PRO $CUR" ] && ok "обёртка kaskadctl запускает код: «${v}»" || bad "kaskadctl version" "$v"
 # T-N5 3.2.19, №10: подсказки «kaskadctl gw …» — команда в PATH: ссылка /usr/local/bin/kaskadctl на обёртку
 [ "$(readlink "$KASKAD_ROOT/usr/local/bin/kaskadctl")" = "$K3_OPT/bin/kaskadctl" ] \
-  && [ "$("$KASKAD_ROOT/usr/local/bin/kaskadctl" version 2>&1)" = "goKaskad K-3 $CUR" ] \
+  && [ "$("$KASKAD_ROOT/usr/local/bin/kaskadctl" version 2>&1)" = "Kaskad K-3 PRO $CUR" ] \
   && ok "k3_ensure_lib ставит ссылку /usr/local/bin/kaskadctl → обёртка (подсказки меню, панели и бота работают)" || bad "нет ссылки kaskadctl в PATH"
 rm -f "$KASKAD_ROOT/usr/local/bin/kaskadctl"; printf '#!/bin/sh\necho mine\n' > "$KASKAD_ROOT/usr/local/bin/kaskadctl"
 lib t_ensure >/dev/null; [ "$(cat "$KASKAD_ROOT/usr/local/bin/kaskadctl")" = "$(printf '#!/bin/sh\necho mine')" ] \
@@ -633,7 +633,7 @@ printf '%s' "$h" | grep -q 'fwd' && printf '%s' "$h" | grep -q 'net' && printf '
 grep -q "exec python3 -I -c 'import runpy, sys; sys.path.insert(0, \"$K3_OPT/lib/current\")" "$K3_OPT/bin/kaskadctl" && ok "обёртка: python3 -I, путь к коду — …/lib/current" || bad "текст обёртки" "$(cat "$K3_OPT/bin/kaskadctl")"
 # root, запустивший меню из каталога с чужим kaskad/ или json.py, не должен их подхватить.
 mkdir -p "$W/evil/kaskad"; echo 'print("EVIL")' > "$W/evil/kaskad/__main__.py"; : > "$W/evil/kaskad/__init__.py"; echo 'print("EVIL")' > "$W/evil/json.py"
-v=$(cd "$W/evil" && "$K3_OPT/bin/kaskadctl" version 2>&1); [ "$v" = "goKaskad K-3 $CUR" ] && ok "kaskadctl из каталога с чужими kaskad/ и json.py — свой код" || bad "kaskadctl подхватил код из текущего каталога" "$v"
+v=$(cd "$W/evil" && "$K3_OPT/bin/kaskadctl" version 2>&1); [ "$v" = "Kaskad K-3 PRO $CUR" ] && ok "kaskadctl из каталога с чужими kaskad/ и json.py — свой код" || bad "kaskadctl подхватил код из текущего каталога" "$v"
 cmp -s "$S" "$K3_OPT/bin/gokaskad" && [ -x "$K3_OPT/bin/gokaskad" ] && ok "копия программы в \$K3_OPT/bin/gokaskad (0755)" || bad "копии программы нет"
 # MCP-сервер для ИИ-агентов (SPEC-mcp): обёртка kaskad-mcp тем же способом, что kaskadctl, и ссылка в PATH
 grep -q "exec python3 -I -c 'import runpy, sys; sys.path.insert(0, \"$K3_OPT/lib/current\"); runpy.run_module(\"kaskad.mcp\"" "$K3_OPT/bin/kaskad-mcp" \
@@ -1246,12 +1246,12 @@ printf '%s' "$o" | grep -qx 'GH=0' && printf '%s' "$o" | grep -qx 'SU=0' \
 use_root br-eq; mk_version 2.13 "$FAKE_DIR/gh/main.sh"; mk_version "$CUR" "$FAKE_DIR/gh/test.sh"
 o=$(lib t_rb auto 2>&1)
 [ "$(cfg_branch)" = test ] && [ "$(grep -c '^KASKAD_BRANCH=' "$KASKAD_DIR/config")" = 1 ] \
-  && printf '%s' "$o" | grep -qx 'NOTE=Ветка обновлений: test (выпуски goKaskad K-3) — записана автоматически' \
+  && printf '%s' "$o" | grep -qx 'NOTE=Ветка обновлений: test (выпуски Kaskad K-3 PRO) — записана автоматически' \
   && grep -q 'Update branch saved: test (auto)' "$KASKAD_ROOT/var/log/kaskad.log" && [ "$(wc -l < "$CALLS/curl.log" | tr -d ' ')" = 2 ] \
   && ok "версия равна test, main 2.13 старше → KASKAD_BRANCH=\"test\" и строка «записана автоматически» (Н-98)" || bad "V = test" "$o | $(cat "$KASKAD_DIR/config")"
 use_root br-eq-en; mk_version 2.13 "$FAKE_DIR/gh/main.sh"; mk_version "$CUR" "$FAKE_DIR/gh/test.sh"; mk_version "$CUR" "$FAKE_DIR/gh/dev.sh"
 o=$(KASKAD_LANG=en lib t_rb auto 2>&1)
-[ "$(cfg_branch)" = test ] && printf '%s' "$o" | grep -qx 'NOTE=Update branch: test (goKaskad K-3 releases) — saved automatically' \
+[ "$(cfg_branch)" = test ] && printf '%s' "$o" | grep -qx 'NOTE=Update branch: test (Kaskad K-3 PRO releases) — saved automatically' \
   && ok "EN; версия равна и test, и dev → test (выпуск, не тестовая сборка)" || bad "V = test (EN)" "$o | $(cat "$KASKAD_DIR/config")"
 use_root br-eq-own; mk_version 2.13 "$FAKE_DIR/gh/main.sh"; mk_version "$CUR" "$FAKE_DIR/gh/test.sh"
 printf 'KASKAD_BRANCH="dev"\n' > "$KASKAD_DIR/config"
@@ -1296,7 +1296,7 @@ printf '%s\n' "$body" | grep -q 'then k3_remember_branch auto; else k3_remember_
 su_setup 2.13 3.1.0 chain "$NEWER"
 o=$(lib t_su 2>&1 | strip)
 [ "$(ver_of "$C")" = "$NEWER" ] && [ "$(cfg_branch)" = dev ] && printf '%s' "$o" | grep -q 'Ветка обновлений: main — по умолчанию' \
-  && printf '%s' "$o" | grep -q 'На test версия 3.1.0 — тоже старше вашей. Тестовые сборки goKaskad K-3 — в ветке dev, беру её.' \
+  && printf '%s' "$o" | grep -q 'На test версия 3.1.0 — тоже старше вашей. Тестовые сборки Kaskad K-3 PRO — в ветке dev, беру её.' \
   && printf '%s' "$o" | grep -q "Обновлено до v$NEWER (ветка dev)" && printf '%s' "$o" | grep -q 'Ветка обновлений: dev (тестовые сборки) — записана автоматически' \
   && [ "$(grep -o 'kaskad-pro/[a-z0-9]*/install.sh' "$CALLS/curl.log" | cut -d/ -f2 | tr '\n' ' ')" = "main test dev " ] \
   && ok "меню 11 без ветки: main 2.13 → test 3.1.0 → dev $NEWER, обновлено, KASKAD_BRANCH=\"dev\" записана" || bad "цепочка self_update" "$o | $(cat "$CALLS/curl.log")"
@@ -1399,7 +1399,7 @@ t_mv() { init_config >/dev/null 2>&1; k3_branch_to_dev "$@"; printf 'LINE=%s\nBR
 use_root mv-ru; printf 'BOT_TOKEN=""\nKASKAD_LANG="ru"\nKASKAD_BRANCH="k3"\n' > "$KASKAD_DIR/config"
 o=$(lib t_mv 2>&1)
 [ "$(cfg_branch)" = dev ] && [ "$(cfg_mark)" = 2 ] && [ "$(grep -c '^KASKAD_BRANCH=' "$KASKAD_DIR/config")" = 1 ] \
-  && printf '%s' "$o" | grep -qx 'LINE=Ветка обновлений: k3 → dev — сборки goKaskad K-3 теперь выходят в dev, записано в настройки' \
+  && printf '%s' "$o" | grep -qx 'LINE=Ветка обновлений: k3 → dev — сборки Kaskad K-3 PRO теперь выходят в dev, записано в настройки' \
   && printf '%s' "$o" | grep -qx 'BR=dev' && grep -q 'Update branch moved: k3 -> dev' "$KASKAD_ROOT/var/log/kaskad.log" \
   && ok "KASKAD_BRANCH=\"k3\" → \"dev\" в настройках, отметка 2, одна строка RU, запись в журнале" || bad "переход k3 → dev" "$o | $(cat "$KASKAD_DIR/config")"
 o=$(lib t_mv 2>&1)
@@ -1421,7 +1421,7 @@ o=$(lib t_mv quiet 2>&1)
 [ "$(cfg_branch)" = dev ] && [ "$(cfg_mark)" = 1 ] && printf '%s' "$o" | grep -qx 'LINE=' \
   && ok "quiet (--k3-post-update, --update-check): переход сделан, отметка 1, строки нет" || bad "тихий переход" "$o | $(cat "$KASKAD_DIR/config")"
 o=$(lib t_mv 2>&1)
-[ "$(cfg_mark)" = 2 ] && printf '%s' "$o" | grep -qx 'LINE=Update branch: k3 → dev — goKaskad K-3 builds now come out in dev; saved in the settings' \
+[ "$(cfg_mark)" = 2 ] && printf '%s' "$o" | grep -qx 'LINE=Update branch: k3 → dev — Kaskad K-3 PRO builds now come out in dev; saved in the settings' \
   && ok "следующий запуск меню показывает отложенную строку (EN) один раз, отметка 2" || bad "отложенная строка" "$o | $(cat "$KASKAD_DIR/config")"
 o=$(lib t_mv 2>&1)
 printf '%s' "$o" | grep -qx 'LINE=' && ok "и больше не показывает" || bad "строка показана второй раз" "$o"
@@ -1432,7 +1432,7 @@ o=$(lib t_mv 2>&1)
   && ok "отметка 1, ветку сам вернули на k3 — ложной строки «k3 → dev» нет, k3 не тронута, отметка 2" || bad "ложная строка перехода" "$o | $(cat "$KASKAD_DIR/config")"
 # REV-334 №1: k3 из команды установки (старый README: KASKAD_BRANCH=k3 ./install.sh) — записывается dev, одна строка
 # «k3 → dev»; и поверх сервера, который уже перешёл (отметка 2), и на свежей установке, и поверх ручной k3
-K3DEV_RU='Ветка обновлений: k3 → dev — сборки goKaskad K-3 теперь выходят в dev, записано в настройки'
+K3DEV_RU='Ветка обновлений: k3 → dev — сборки Kaskad K-3 PRO теперь выходят в dev, записано в настройки'
 t_env() { t_rb "$@"; k3_branch_to_dev; printf 'LINE=%s\n' "$K3_BRANCH_DEV_LINE"; }
 use_root env-k3; mk_version 2.13 "$FAKE_DIR/gh/main.sh"; mk_version 3.1.0 "$FAKE_DIR/gh/test.sh"
 printf 'KASKAD_LANG="ru"\nKASKAD_BRANCH="dev"\nKASKAD_BRANCH_K3_DEV="2"\n' > "$KASKAD_DIR/config"
@@ -1451,7 +1451,7 @@ o=$(KASKAD_BRANCH=k3 lib t_env auto 2>&1)
   && ok "свежая установка с KASKAD_BRANCH=k3 — dev и одна строка (без спорящей «k3 — записана из команды»)" || bad "свежая установка с k3" "$o | $(cat "$KASKAD_DIR/config" 2>&1)"
 use_root env-k3-own; printf 'KASKAD_LANG="en"\nKASKAD_BRANCH="k3"\nKASKAD_BRANCH_K3_DEV="1"\n' > "$KASKAD_DIR/config"
 o=$(KASKAD_BRANCH=k3 lib t_env auto 2>&1)
-[ "$(cfg_branch)" = dev ] && [ "$(cfg_mark)" = 2 ] && printf '%s' "$o" | grep -qx 'NOTE=Update branch: k3 → dev — goKaskad K-3 builds now come out in dev; saved in the settings' \
+[ "$(cfg_branch)" = dev ] && [ "$(cfg_mark)" = 2 ] && printf '%s' "$o" | grep -qx 'NOTE=Update branch: k3 → dev — Kaskad K-3 PRO builds now come out in dev; saved in the settings' \
   && printf '%s' "$o" | grep -qx 'LINE=' \
   && ok "EN: KASKAD_BRANCH=k3 поверх k3 с отметкой 1 — dev, одна строка (отложенная не повторяется)" || bad "EN k3 из окружения" "$o | $(cat "$KASKAD_DIR/config")"
 # меню 11 с записанной k3: строка, затем сразу dev (k3 не скачивается), обновление
@@ -1498,7 +1498,7 @@ if [ -n "${K3_OLD_INSTALL:-}" ] && [ -f "$K3_OLD_INSTALL" ]; then
     o2=$(lib t_start_br 2>&1)
     [ "$(ver_of "$C")" = "$CUR" ] && printf '%s' "$o" | grep -q "Обновлено до v$CUR (ветка k3)" \
       && [ "$(cfg_branch)" = dev ] && [ "$(cfg_mark)" = 2 ] && printf '%s' "$o2" | grep -qx 'NOTE=' \
-      && printf '%s' "$o2" | grep -qx 'LINE=Ветка обновлений: k3 → dev — сборки goKaskad K-3 теперь выходят в dev, записано в настройки' \
+      && printf '%s' "$o2" | grep -qx 'LINE=Ветка обновлений: k3 → dev — сборки Kaskad K-3 PRO теперь выходят в dev, записано в настройки' \
       && ok "старый $(ver_of "$K3_OLD_INSTALL") без ветки: цепочка до k3 ставит $CUR, следующий запуск меню — dev, одна строка" \
       || bad "старый код без ветки → новый" "$o | $o2 | $(cat "$KASKAD_DIR/config")"
     # 3.3.4, миграция allowInsecure: у старого 3.3.3 в пуле ключ allowInsecure=1 без pcs к серверу с самоподписанным
@@ -1554,14 +1554,14 @@ PY
           || bad "миграция allowInsecure" "$o | cfg: $(printf '%s' "$tcfg" | grep -c vless) | prob: $tprob | $(cat "$PINS" 2>&1 | tr -d '\n' | cut -c1-200)"
         tlog=$(cat "$KASKAD_ROOT/var/log/kaskad.log" 2>/dev/null)
         printf '%s' "$tlog" | grep -q "Ключ без проверки сертификата (127.0.0.1:$tport): отпечаток сертификата снят и закреплён автоматически" \
-          && printf '%s' "$tlog" | grep -q "Ключ без проверки сертификата (127.0.0.1:$tdead): сервер не ответил — отпечаток не снят, выход пока не работает. goKaskad K-3 повторит сам" \
+          && printf '%s' "$tlog" | grep -q "Ключ без проверки сертификата (127.0.0.1:$tdead): сервер не ответил — отпечаток не снят, выход пока не работает. Kaskad K-3 PRO повторит сам" \
           && ! printf '%s' "$tlog" | grep -q 'aaaaaaaa-1111' && ! printf '%s' "$tlog" | grep -q "$tsha" \
           && python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d["servers"]["127.0.0.1:%s|test.local" % sys.argv[2]]; sys.exit(0 if s["auto"] and "127.0.0.1:%s|test.local" % sys.argv[3] in d["pending"] else 1)' "$PINS" "$tport" "$tdead" \
           && ok "миграция allowInsecure: в журнале — сервер (без ключа и отпечатка); снят — «автоматически», не ответил — отложен с предупреждением" \
           || bad "миграция allowInsecure: журнал и отметки" "$tlog | $(cat "$PINS" 2>&1 | tr -d '\n' | cut -c1-300)"
         t_tofu_warn() { egress_awg_warnings; }
         o=$(lib t_tofu_warn 2>&1 | strip)
-        printf '%s' "$o" | grep -q 'Ключ #3: VLESS без проверки сертификата (allowInsecure) — сервер не ответил при обновлении, выход пока не работает. goKaskad K-3 повторит сам, не чаще раза в час' \
+        printf '%s' "$o" | grep -q 'Ключ #3: VLESS без проверки сертификата (allowInsecure) — сервер не ответил при обновлении, выход пока не работает. Kaskad K-3 PRO повторит сам, не чаще раза в час' \
           && ! printf '%s' "$o" | grep -q 'Ключ #1' \
           && ok "миграция allowInsecure: предупреждение меню — только про ключ, чей сервер не ответил" || bad "миграция allowInsecure: предупреждение" "$o"
         # новый ключ allowInsecure после первого прохода не закрепляется (их отклоняет разборщик), отложенный — не чаще раза в час
@@ -1744,7 +1744,7 @@ o=$(printf '1\n1\n\n' | K3_TEST_TTY=1 lib t_start 2>&1 | strip)
 ctl_log | grep -qx 'migrate apply --yes' && ctl_log | grep -qx 'migrate apply --yes --force' && ok "конфликт при переезде (код 3) → «Всё равно перевести?» → 1 → --force" || bad "переезд с --force" "$(ctl_log)"
 printf '%s' "$o" | grep -q '1) Перевести всё равно' && printf '%s' "$o" | grep -q '2) Отмена' \
   && ok "текст вопроса: «Всё равно перевести?», пункты цифрами" || bad "нет вопроса «Всё равно перевести?»" "$o"
-for c in 4:'Проверка не прошла — вернул как было' 5:'Новый движок здесь недоступен' 6:'goKaskad K-3 уже что-то меняет, повторите через минуту'; do
+for c in 4:'Проверка не прошла — вернул как было' 5:'Новый движок здесь недоступен' 6:'Kaskad K-3 PRO уже что-то меняет, повторите через минуту'; do
     use_root "start4c${c%%:*}"; fake_ctl; prog_ready; scan true "" 1 true; echo "${c%%:*}" > "$FAKE_DIR/apply_rc"
     o=$(printf '1\n\n' | lib t_start 2>&1 | strip)
     printf '%s' "$o" | grep -q "${c#*:}" && printf '%s' "$o" | grep -q LEGACY-STARTUP && ok "переезд, код ${c%%:*} → «${c#*:}», дальше как 2.13" || bad "код ${c%%:*}" "$o"
@@ -1942,7 +1942,7 @@ rollback_confirmed && grep -q '^K3_MIGRATE_ASK="0"' "$KASKAD_DIR/config" && grep
 mv "$W/bin/netfilter-persistent" "$W/bin/netfilter-persistent.off"
 use_root rb2; fake_ctl; engine_nft
 o=$(printf '1\n' | K3_TEST_TTY=1 lib t_rb 2>&1 | strip)
-printf '%s' "$o" | grep -q 'iptables-persistent на этой системе goKaskad K-3 не ставит' && ! grep -q 'iptables-persistent' "$CALLS/apt.log" \
+printf '%s' "$o" | grep -q 'iptables-persistent на этой системе Kaskad K-3 PRO не ставит' && ! grep -q 'iptables-persistent' "$CALLS/apt.log" \
   && ok "Debian 12, нет netfilter-persistent → предупреждение, iptables-persistent не ставим" || bad "rollback на Debian 12" "$o | $(cat "$CALLS/apt.log")"
 # critic #3a: предупреждение — ДО вопроса «Вернуть iptables?», а не после действия: порядок строк на экране
 # (k3_choose печатает вопрос и без терминала) и в самой функции; ответ «2» — ничего не сделано.
@@ -2095,7 +2095,7 @@ o=$(lib t_apply 2>&1 | strip)
 use_root lock2; fake_ctl; hold_lock 3
 : > "$CALLS/netfilter-persistent.log"
 o=$(K3_LOCK_WAIT=1 lib t_apply 2>&1 | strip); wait "$HOLDER"
-printf '%s' "$o" | grep -q 'RC=6' && printf '%s' "$o" | grep -q 'goKaskad K-3 сейчас что-то меняет' && [ ! -s "$IPT_DIR/nat.PREROUTING" ] \
+printf '%s' "$o" | grep -q 'RC=6' && printf '%s' "$o" | grep -q 'Kaskad K-3 PRO сейчас что-то меняет' && [ ! -s "$IPT_DIR/nat.PREROUTING" ] \
   && [ ! -s "$CALLS/netfilter-persistent.log" ] && ok "переезд держит блокировку дольше K3_LOCK_WAIT → код 6 и честная строка, iptables и rules.v4 не тронуты" \
   || bad "занятая блокировка" "$o | $(cat "$IPT_DIR/nat.PREROUTING" 2>/dev/null)"
 use_root lock3; fake_ctl; hold_lock 1 nft
@@ -2117,8 +2117,8 @@ cat > "$IPT_DIR/nat.PREROUTING" <<'R'
 R
 : > "$CALLS/tg.log"; hold_lock 3
 K3_LOCK_WAIT=1 lib t_botdel >/dev/null 2>&1; wait "$HOLDER"
-grep -q 'kaskad:443:tcp' "$IPT_DIR/nat.PREROUTING" && grep -q 'Не удалось удалить: goKaskad K-3 сейчас что-то меняет' "$CALLS/tg.log" \
-  && ok "бот: блокировка занята → «❌ Не удалось удалить: goKaskad K-3 сейчас что-то меняет…», правило на месте" || bad "бот: занято" "$(cat "$CALLS/tg.log")"
+grep -q 'kaskad:443:tcp' "$IPT_DIR/nat.PREROUTING" && grep -q 'Не удалось удалить: Kaskad K-3 PRO сейчас что-то меняет' "$CALLS/tg.log" \
+  && ok "бот: блокировка занята → «❌ Не удалось удалить: Kaskad K-3 PRO сейчас что-то меняет…», правило на месте" || bad "бот: занято" "$(cat "$CALLS/tg.log")"
 : > "$CALLS/tg.log"; hold_lock 3
 t_botadd() {
     K3_BOT=1; BOT_TOKEN="1:x"; mkdir -p "$BOT_STATE_DIR"
@@ -2126,7 +2126,7 @@ t_botadd() {
     bot_handle_message 42 "-"
 }
 K3_LOCK_WAIT=1 lib t_botadd >/dev/null 2>&1; wait "$HOLDER"
-grep -q 'Проброс не добавлен' "$CALLS/tg.log" && grep -q 'goKaskad K-3 сейчас что-то меняет' "$CALLS/tg.log" && ! grep -q '✅' "$CALLS/tg.log" \
+grep -q 'Проброс не добавлен' "$CALLS/tg.log" && grep -q 'Kaskad K-3 PRO сейчас что-то меняет' "$CALLS/tg.log" && ! grep -q '✅' "$CALLS/tg.log" \
   && ok "бот: добавить на старом движке во время переезда → отказ с причиной, а не «✅»" || bad "бот: добавление при занятой блокировке" "$(cat "$CALLS/tg.log")"
 use_root lock5; fake_ctl
 t_flushui_legacy() { flush_rules <<< "1"; }
@@ -3085,7 +3085,7 @@ t_plural() { local n; for n in 0 1 2 4 5 11 14 21 22 25 101 111; do printf '%s '
 use_root gw-nocore; engine_nft
 t_gw17() { k3_gw_menu; }
 o=$(lib t_gw17 <<< "" 2>&1 | strip)
-printf '%s' "$o" | grep -q 'Ядро goKaskad K-3 недоступно' && ok "пункт 17 без ядра: одна строка — и назад" || bad "пункт 17 без ядра" "$o"
+printf '%s' "$o" | grep -q 'Ядро Kaskad K-3 PRO недоступно' && ok "пункт 17 без ядра: одна строка — и назад" || bad "пункт 17 без ядра" "$o"
 use_root gw-setup; fake_ctl; gw_st false '{"wg": {}}' 0 0
 t_gw17b() { k3_gw_wizard() { echo "WIZARD"; }; k3_gw_menu; }
 o=$(lib t_gw17b <<< "0" 2>&1 | strip)
@@ -3714,10 +3714,10 @@ GW_ISSUE_WIN=$(jq -cn --arg ps "$PS1" --argjson how "$WIN_HOWTO" '{"ok": true, "
   "os": "windows", "available": ["ikev2", "sstp", "openvpn"], "howto": $how,
   "items": [{"format": "ps1", "title": "IKEv2 — скрипт PowerShell", "body": $ps, "filename": "kaskad-ikev2.ps1",
              "notes": ["Сохраните файл и запустите PowerShell от имени администратора: powershell -ExecutionPolicy Bypass -File .\\kaskad-ikev2.ps1. Логин и пароль Windows спросит при первом подключении.",
-                       "Скрипт кладёт сертификат центра goKaskad K-3 в доверенные корневые сертификаты компьютера."]},
+                       "Скрипт кладёт сертификат центра Kaskad K-3 PRO в доверенные корневые сертификаты компьютера."]},
             {"format": "fields", "title": "IKEv2 — данные для подключения", "body": [["Сервер", "203.0.113.10"],
              ["Удалённый идентификатор", "203.0.113.10"], ["Логин (EAP)", "noutbuk-3c4d"], ["Пароль", "SECRETPASS"],
-             ["Проверка сервера", "сертификат центра goKaskad K-3, файл kaskad-ikev2-ca.crt"]], "filename": "", "notes": []}]}')
+             ["Проверка сервера", "сертификат центра Kaskad K-3 PRO, файл kaskad-ikev2-ca.crt"]], "filename": "", "notes": []}]}')
 gwf issue.json "$GW_ISSUE_WIN"
 t_issuewin() { K3_TEST_TTY=1; clear() { printf '\f'; }; k3_gw_issue_screen d-00000002 noutbuk-3c4d; echo "RC=$?"; }
 o=$(printf '\n0\n' | K3_TERM_COLS=80 K3_TERM_ROWS=24 lib t_issuewin 2>&1 | strip)
@@ -3789,12 +3789,12 @@ gw_calls | grep -qx 'gw route exit:e-1111111111 --fail direct --json' && gw_call
 jq '.gateway.routes.default = {"via": "direct", "fail": "block"}' "$KASKAD_DIR/state.json" > "$W/st.tmp" && mv "$W/st.tmp" "$KASKAD_DIR/state.json"
 : > "$CALLS/kaskadctl.log"; o=$(printf '0\n' | lib t_exits 2>&1 | strip)
 printf '%s' "$o" | grep -q 'Маршрут по умолчанию: напрямую\.' && ! printf '%s' "$o" | grep -q 'Если выходы не работают' && ! gw_calls | grep -q '^gw route' \
-  && [ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | tr '\n' '|')" = " 1) Маршрут по умолчанию| 2) Добавить ключ выхода| 3) Выход: выключить или включить для шлюза| 4) Подписки выходов — ключи по ссылке, обновление раз в сутки| 5) Состояние и группы — только просмотр| 6) Переименовать выход (понятное имя)| 7) Ноды выхода — свой сервер за рубежом, выход ставит goKaskad K-3| 0) Назад|" ] \
+  && [ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | tr '\n' '|')" = " 1) Маршрут по умолчанию| 2) Добавить ключ выхода| 3) Выход: выключить или включить для шлюза| 4) Подписки выходов — ключи по ссылке, обновление раз в сутки| 5) Состояние и группы — только просмотр| 6) Переименовать выход (понятное имя)| 7) Ноды выхода — свой сервер за рубежом, выход ставит Kaskad K-3 PRO| 0) Назад|" ] \
   && ok "маршрут «напрямую» — пункта «если выходы не работают» нет (он ничего не значит), номера подряд (T-G2b, N-5)" || bad "пункт отказа при direct" "$o"
 # T-G2b N-5: выходов нет и маршрут «напрямую» — пункты 1, 2 без пропуска, «выключить выход» не предлагается
 gwf exits.json '{"ok": true, "exits": []}'
 o=$(printf '7\n6\n0\n' | lib t_exits 2>&1 | strip)
-[ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | sort -u | tr '\n' '|')" = " 0) Назад| 1) Маршрут по умолчанию| 2) Добавить ключ выхода| 3) Подписки выходов — ключи по ссылке, обновление раз в сутки| 4) Состояние и группы — только просмотр| 5) Ноды выхода — свой сервер за рубежом, выход ставит goKaskad K-3|" ] \
+[ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | sort -u | tr '\n' '|')" = " 0) Назад| 1) Маршрут по умолчанию| 2) Добавить ключ выхода| 3) Подписки выходов — ключи по ссылке, обновление раз в сутки| 4) Состояние и группы — только просмотр| 5) Ноды выхода — свой сервер за рубежом, выход ставит Kaskad K-3 PRO|" ] \
   && printf '%s' "$o" | grep -q 'В пуле нет выходов: добавьте ключ (пункт 2)\.' \
   && [ "$(printf '%s' "$o" | grep -c 'Нет такого пункта: номер от 1 до 5, 0 — назад')" = 2 ] \
   && ok "17 → 3 без выходов: пункты 1, 2, 3 (подписки), 4 (состояние и группы), 5 (ноды выхода) подряд, подсказка «пункт 2»; 6 и 7 — «нет такого пункта»" || bad "17 → 3 без выходов" "$o"
@@ -3926,7 +3926,7 @@ t_groups() { K3_TEST_TTY=1; k3_gw_exits_menu; }
 o=$(printf '6\n\n0\n' | lib t_groups 2>&1 | strip)
 printf '%s' "$o" | grep -q 'Маршрут по умолчанию: группа «Стриминг»; если выходы недоступны — как у группы (с сервера напрямую)\.' \
   && printf '%s' "$o" | grep -q '^ 2) Если выходы недоступны: как у группы (с сервера напрямую) → сделать «напрямую»$' \
-  && [ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | sort -u | tr '\n' '|')" = " 0) Назад| 1) Маршрут по умолчанию| 2) Если выходы недоступны: как у группы (с сервера напрямую) → сделать «напрямую»| 3) Добавить ключ выхода| 4) Выход: выключить или включить для шлюза| 5) Подписки выходов — ключи по ссылке, обновление раз в сутки| 6) Состояние и группы — только просмотр| 7) Переименовать выход (понятное имя)| 8) Ноды выхода — свой сервер за рубежом, выход ставит goKaskad K-3|" ] \
+  && [ "$(printf '%s\n' "$o" | grep -E '^ [0-9]\) ' | sort -u | tr '\n' '|')" = " 0) Назад| 1) Маршрут по умолчанию| 2) Если выходы недоступны: как у группы (с сервера напрямую) → сделать «напрямую»| 3) Добавить ключ выхода| 4) Выход: выключить или включить для шлюза| 5) Подписки выходов — ключи по ссылке, обновление раз в сутки| 6) Состояние и группы — только просмотр| 7) Переименовать выход (понятное имя)| 8) Ноды выхода — свой сервер за рубежом, выход ставит Kaskad K-3 PRO|" ] \
   && ! printf '%s' "$o" | grep -q 'g-1a2b3c' \
   && ok "17 → 3, маршрут через группу: имя группы, а не id; «если выходы недоступны — как у группы (…)»; «Состояние и группы» — шестым, сразу за «Подписками», «Переименовать выход» — последним" \
   || bad "17 → 3: маршрут через группу" "$o"
@@ -4084,7 +4084,7 @@ grep -qx 'tz set UTC --json' "$CALLS/kaskadctl.log" && printf '%s' "$o" | grep -
 t_tzfirst() { K3_ZONEINFO="$ZI"; k3_tz_first; echo "SAVE=$K3_TZ_SAVE"; init_config >/dev/null 2>&1; k3_tz_remember; echo "TZ=$(k3_tz_conf)"; }
 use_root tz3
 o=$(printf '\n' | K3_TEST_TTY=1 lib t_tzfirst 2>&1 | strip)
-printf '%s' "$o" | grep -q 'Часовой пояс goKaskad K-3' && printf '%s' "$o" | grep -q '1) Москва (по умолчанию)' && printf '%s' "$o" | grep -q '2) Другой…' \
+printf '%s' "$o" | grep -q 'Часовой пояс Kaskad K-3 PRO' && printf '%s' "$o" | grep -q '1) Москва (по умолчанию)' && printf '%s' "$o" | grep -q '2) Другой…' \
   && printf '%s' "$o" | grep -q '3) UTC' && printf '%s' "$o" | grep -qF 'Выбор [1]' && printf '%s' "$o" | grep -qx 'TZ=Europe/Moscow' \
   && ok "мастер: «1) Москва (по умолчанию) 2) Другой… 3) UTC», Enter — Москва в настройки" || bad "мастер: пояс" "$o"
 use_root tz4
@@ -4101,7 +4101,7 @@ o=$(KASKAD_LANG=en lib eval 'K3_LANG=en; t_tzfirst' < /dev/null 2>&1 | strip)
 printf '%s' "$o" | grep -qx 'SAVE=' && ! printf '%s' "$o" | grep -q 'zone' && ok "без терминала: без вопроса (ядро — Москва по умолчанию)" || bad "мастер без терминала" "$o"
 use_root tz7
 o=$(printf '3\n' | K3_TEST_TTY=1 KASKAD_LANG=en lib eval 'K3_LANG=en; t_tzfirst' 2>&1 | strip)
-printf '%s' "$o" | grep -q 'goKaskad K-3 time zone' && printf '%s' "$o" | grep -q '1) Moscow (default)' && printf '%s' "$o" | grep -q '2) Other…' \
+printf '%s' "$o" | grep -q 'Kaskad K-3 PRO time zone' && printf '%s' "$o" | grep -q '1) Moscow (default)' && printf '%s' "$o" | grep -q '2) Other…' \
   && printf '%s' "$o" | grep -qx 'TZ=UTC' && [ -z "$(printf '%s' "$o" | grep '[А-Яа-яЁё]')" ] \
   && ok "EN: «Kaskad time zone … 1) Moscow (default) 2) Other… 3) UTC», без кириллицы" || bad "EN: пояс" "$o"
 
@@ -4178,7 +4178,7 @@ gw_calls | grep -qx 'gw enable --json' && ! gw_calls | grep -q purge && cmp -s "
   && ok "пробросы вернуть не вышло → шлюз включён обратно, не удалён, программа прежняя" || bad "возврат: сбой отката" "$(ctl_log) | $o"
 gw_ret_setup gw3; gw_st false '{"wg": {}}' 1 1 "$FAKE_DIR/gw/disable.state"; gwf purge.rc 1; gwf purge.json '{"ok": false, "error": "занято", "code": 6, "data": {}}'
 o=$(printf '1\n\n\n' | lib t_ret 2>&1 | strip)
-printf '%s' "$o" | grep -q "Шлюз не удалён — программа осталась goKaskad K-3 $CUR, пробросы уже работают через iptables" && cmp -s "$S" "$C" \
+printf '%s' "$o" | grep -q "Шлюз не удалён — программа осталась Kaskad K-3 PRO $CUR, пробросы уже работают через iptables" && cmp -s "$S" "$C" \
   && ok "шлюз не удалился → программа осталась 3.x (пробросы уже в iptables): повторить возврат или удалить шлюз в 17" || bad "возврат: сбой удаления" "$o"
 gw_ret_setup gw4; gw_st false '{"wg": {}}' 0 0
 o=$(printf '1\n\n' | lib t_ret 2>&1 | strip)
@@ -4420,14 +4420,14 @@ miss=""
 for t in "ДВИЖОК И ПЕРЕНОС (16)" "ШЛЮЗ (17): ЧТО ЭТО" "ПРОТОКОЛЫ И УСТРОЙСТВА" "ВЫХОДЫ И МАРШРУТЫ" "ЕСЛИ ЧТО-ТО НЕ ТАК"; do
     printf '%s' "$o" | grep -qF "═══ $t ═══" || miss+="$t; "
 done
-[ -z "$miss" ] && printf '%s' "$o" | grep -qF "goKaskad K-3 v$CUR  (12/12)" && printf '%s' "$o" | grep -qF '[1-12]' \
+[ -z "$miss" ] && printf '%s' "$o" | grep -qF "Kaskad K-3 PRO v$CUR  (12/12)" && printf '%s' "$o" | grep -qF '[1-12]' \
   && ok "новые страницы 8–12 на месте, версия $CUR в рамке, подсказка «[1-12] К странице»" || bad "страницы 8–12" "$miss"
 pages() { printf '%s' "$1" | lib t_instr 2>&1 | strip | grep -o '([0-9]*/12)' | tr '\n' ' '; }
 [ "$(pages $'n\nn\np\n0\n')" = "(1/12) (2/12) (3/12) (2/12) " ] && ok "N и P листают страницы" || bad "N/P" "$(pages $'n\nn\np\n0\n')"
 [ "$(pages $'10\n13\n99\n08\n0\n')" = "(1/12) (10/12) (10/12) (10/12) (10/12) " ] \
   && ok "номер — переход на страницу (10), лишнее (13, 99, 08) его не сдвигает" || bad "переход по номеру" "$(pages $'10\n13\n99\n08\n0\n')"
 [ "$(pages $'12\nn\np\n0\n')" = "(1/12) (12/12) (12/12) (11/12) " ] && ok "на последней странице «далее» никуда не уводит" || bad "последняя страница" "$(pages $'12\nn\np\n0\n')"
-# рамки «Загрузка» (run_startup) и «ХОСТИНГ СО СКИДКОЙ» (промо): правая граница — на месте, при любой длине версии
+# рамки «Загрузка» (run_startup) и «Проверенный хостинг» (промо): правая граница — на месте, при любой длине версии
 t_frames() {
     clear() { :; }; sleep() { :; }
     show_promo </dev/null 2>/dev/null | sed -n '2,4p'
@@ -4444,7 +4444,7 @@ def width(s):
 w = sorted(set(width(l) for l in sys.stdin.read().split("\n") if l.strip()))
 print(" ".join(map(str, w)))
 ')
-[ "$res" = "64" ] && ok "рамки «Загрузка» (версии 3.1.0 и 3.10.12) и «ХОСТИНГ СО СКИДКОЙ»: все строки одной ширины, правая граница на месте" || bad "рамки" "$res"
+[ "$res" = "64" ] && ok "рамки «Загрузка» (версии 3.1.0 и 3.10.12) и «Проверенный хостинг»: все строки одной ширины, правая граница на месте" || bad "рамки" "$res"
 
 # ══ WP-I (3.2): волна 3 в install.sh ══════════════════════════════════════════════════════════════
 # Ответы поддельного kaskadctl для групп panel, rules, page, bot: $FAKE_DIR/<группа>/<подкоманда>.{json,rc,err}.
@@ -4581,12 +4581,12 @@ tm=$(grep -nE '^stop .*kaskad-gw-rules\.timer' "$CALLS/systemctl.log" | head -1 
 [ -n "$st" ] && [ -n "$di" ] && [ -n "$tm" ] && [ "$tm" -le "$st" ] && [ "$st" -lt "$di" ] \
   && grep -qE '^stop .*kaskad-ghost\.service' "$CALLS/systemctl.log" && grep -qE "^stop system-kaskad.x2dleg\.slice" "$CALLS/systemctl.log" \
   && ok "15: сначала stop (таймеры, потом службы, потом срез), только потом disable и файлы" || bad "15: порядок stop/disable" "$(cat "$CALLS/systemctl.log")"
-[ "$(cat "$CALLS/kill.log" 2>/dev/null | head -1)" = "kill -TERM 90001 90002 90005" ] && printf '%s' "$o" | grep -q 'Остановлены процессы goKaskad K-3 без службы: 3' \
+[ "$(cat "$CALLS/kill.log" 2>/dev/null | head -1)" = "kill -TERM 90001 90002 90005" ] && printf '%s' "$o" | grep -q 'Остановлены процессы Kaskad K-3 PRO без службы: 3' \
   && ok "15: уцелевшие процессы из наших каталогов (xray бота «(deleted)», probe.sh, kaskadctl) — TERM; vim с /etc/kaskad/config и чужой python — нет" \
   || bad "15: добивание процессов" "$(cat "$CALLS/kill.log" 2>/dev/null) | $o"
 use_root uninst32k2; fake_ctl; engine_nft
 o=$(lib t_uninst3k 2>&1 | strip)
-[ ! -s "$CALLS/kill.log" ] && ! printf '%s' "$o" | grep -q 'процессы goKaskad K-3 без службы' && ok "15: процессов Kaskad без службы нет — ни kill, ни строки" || bad "15: лишний kill" "$(cat "$CALLS/kill.log")"
+[ ! -s "$CALLS/kill.log" ] && ! printf '%s' "$o" | grep -q 'процессы Kaskad K-3 PRO без службы' && ok "15: процессов Kaskad без службы нет — ни kill, ни строки" || bad "15: лишний kill" "$(cat "$CALLS/kill.log")"
 # запасной путь (ядро не отвечает) тоже останавливает раньше, чем стирает: k3_units_off
 for fn in k3_gw_teardown_fallback k3_teardown_fallback egress_probe_remove egress_disable; do
     sed -n "/^${fn}() {/,/^}/p" "$S" | grep -q 'disable --now' && bad "$fn: disable --now вместо k3_units_off (несуществующий юнит — и никто не остановлен)"
@@ -4766,8 +4766,8 @@ r=$(printf '%s' "$o" | fit)
   && ok "меню 16 в 80×24 (тестер T-O): длинные пункты — по словам, с отступом, ничего не шире окна" || bad "меню 16: 80×24" "$r $o"
 use_root menu3b; engine_nft
 o=$(lib t_menu3 <<< "0" 2>&1 | strip)
-printf '%s' "$o" | grep -q 'Ядро goKaskad K-3 недоступно' && [ "$(printf '%s' "$o" | fit)" = "1 ok" ] \
-  && ok "главное меню со строкой «Ядро goKaskad K-3 недоступно» — всё ещё 80×24" || bad "главное меню без ядра" "$(printf '%s' "$o" | fit)"
+printf '%s' "$o" | grep -q 'Ядро Kaskad K-3 PRO недоступно' && [ "$(printf '%s' "$o" | fit)" = "1 ok" ] \
+  && ok "главное меню со строкой «Ядро Kaskad K-3 PRO недоступно» — всё ещё 80×24" || bad "главное меню без ядра" "$(printf '%s' "$o" | fit)"
 # много входов и устройств, а живых выходов нет; ядро не ответило на summary — шапка из state.json и live.json через jq
 # (k3_gw_dead, то же правило, что красная строка меню 17): красная «нет интернета у устройств», ширина ≤ 80
 use_root menu3c; fake_ctl; echo '{"ok": false, "error": "сломано"}' > "$FAKE_DIR/summary.json"
@@ -4778,7 +4778,7 @@ live3 "$(date +%s)" false
 o=$(lib t_menu3 <<< "0" 2>&1)
 printf '%s' "$o" | strip | grep -qx 'Шлюз: нет интернета у устройств — 17' \
   && printf '%s' "$o" | grep 'Шлюз:' | grep -qF "$(printf '\033[0;31mнет интернета')" \
-  && printf '%s' "$o" | strip | grep -q '^✗ Ядро goKaskad K-3 недоступно' \
+  && printf '%s' "$o" | strip | grep -q '^✗ Ядро Kaskad K-3 PRO недоступно' \
   && ok "ядро не ответило, живых выходов нет (live.json свежий, пул, при отказе — блок) — «Шлюз: нет интернета у устройств» красным" \
   || bad "пометка «нет интернета»" "$(printf '%s' "$o" | strip | grep '^Шлюз')"
 live3 "$(date +%s)" true; o=$(lib t_menu3 <<< "0" 2>&1 | strip)
@@ -5174,8 +5174,8 @@ r=$(printf '%s' "$o" | fit 'Отменено.')
 printf '%s' "$o" | grep -q 'веб-панель' && printf '%s' "$o" | grep -q 'Ускорение AmneziaWG' && [ "$r" = "1 ok" ] \
   && ok "15: экран удаления (панель, ускорение, все строки) — 80×24" || bad "экран удаления" "$r $o"
 w=$(printf '%s' "$o" | tr '\n' ' ' | tr -s ' ')
-printf '%s' "$w" | grep -q 'Пакеты, которые ставил goKaskad K-3 (если не нужны: apt remove openvpn)' \
-  && ! printf '%s' "$w" | grep -o 'ставил goKaskad K-3: [^•]*' | grep -q 'cmake\|build-essential\|libssl-dev' \
+printf '%s' "$w" | grep -q 'Пакеты, которые ставил Kaskad K-3 PRO (если не нужны: apt remove openvpn)' \
+  && ! printf '%s' "$w" | grep -o 'ставил Kaskad K-3 PRO: [^•]*' | grep -q 'cmake\|build-essential\|libssl-dev' \
   && ok "15: «НЕ будет затронуто» называет пакеты протоколов, которые ставил шлюз (без средств сборки — о них отдельный вопрос)" || bad "пакеты шлюза" "$o"
 
 echo "── 34b. подписки выходов (17 → 3): метка ключа, строка о старой подписке, обновление, ссылка в «Добавить ключ», 80×24 ──"
@@ -5567,7 +5567,7 @@ mv "$W/bin/netfilter-persistent" "$W/bin/netfilter-persistent.off"
 o=$(printf '1\n' | K3_TERM_COLS=80 lib t_rb 2>&1 | strip)
 mv "$W/bin/netfilter-persistent.off" "$W/bin/netfilter-persistent"
 [ "$(printf '%s' "$o" | maxw)" -le 79 ] && printf '%s' "$o" | grep -q 'RC=0' \
-  && printf '%s' "$o" | flat | grep -q '(нет netfilter-persistent, а iptables-persistent на Debian 12+ и Ubuntu 24.04+ удаляет ufw — goKaskad K-3 его не ставит)' \
+  && printf '%s' "$o" | flat | grep -q '(нет netfilter-persistent, а iptables-persistent на Debian 12+ и Ubuntu 24.04+ удаляет ufw — Kaskad K-3 PRO его не ставит)' \
   && printf '%s' "$o" | flat | grep -q 'Перед возвратом iptables его нужно выключить или удалить' \
   && printf '%s' "$o" | flat | grep -q '1) Выключить шлюз и вернуть iptables — протоколы, пользователи и устройства сохранятся' \
   && printf '%s' "$o" | flat | grep -q 'не обновлены: нет netfilter-persistent\. После' \
@@ -5669,9 +5669,9 @@ printf '%s' "$o" | grep -q ' 19) Домен и сайт$' && ! printf '%s' "$o" 
   && ok "главное меню: домена нет — строки «Домен:» нет, пункт «19) Домен и сайт» прежний; 80×24" || bad "строка 19" "$(printf '%s' "$o" | fit) $o"
 use_root site-m2; engine_nft            # ядра нет: красная строка проблемы, черта на месте
 o=$(lib t_menu3 <<< "0" 2>&1 | strip)
-printf '%s' "$o" | grep -q '^✗ Ядро goKaskad K-3 недоступно' && printf '%s' "$o" | grep -q '^──────' && printf '%s' "$o" | grep -q ' 19) Домен и сайт$' \
+printf '%s' "$o" | grep -q '^✗ Ядро Kaskad K-3 PRO недоступно' && printf '%s' "$o" | grep -q '^──────' && printf '%s' "$o" | grep -q ' 19) Домен и сайт$' \
   && [ "$(printf '%s' "$o" | fit)" = "1 ok" ] \
-  && ok "главное меню без ядра: красная строка «✗ Ядро goKaskad K-3 недоступно» и совет — всё ещё 80×24" || bad "главное меню без ядра" "$(printf '%s' "$o" | fit) $o"
+  && ok "главное меню без ядра: красная строка «✗ Ядро Kaskad K-3 PRO недоступно» и совет — всё ещё 80×24" || bad "главное меню без ядра" "$(printf '%s' "$o" | fit) $o"
 use_root site-m3; fake_ctl; site_state vpn.example.com true; le_copy 60
 o=$(lib t_menu3 <<< "0" 2>&1); exp=$(day_after 60)
 printf '%s' "$o" | strip | grep -qx "Домен: vpn.example.com · сертификат до $exp" && [ -z "$(ctl_log | grep -vx 'summary --json')" ] \
@@ -5867,11 +5867,11 @@ sitef remove.json '{"ok": true, "kept": ["/etc/letsencrypt/live/vpn.example.com"
 o=$(lib t_uninst 2>&1 | strip); w=$(printf '%s' "$o" | flat)
 p1=$(n 'site remove --json'); p2=$(n 'gw purge --users --yes')
 [ -n "$p1" ] && [ -n "$p2" ] && [ "$p1" -lt "$p2" ] \
-  && printf '%s' "$w" | grep -q 'Пакеты, которые ставил goKaskad K-3 (если не нужны: apt remove openvpn certbot)' \
+  && printf '%s' "$w" | grep -q 'Пакеты, которые ставил Kaskad K-3 PRO (если не нужны: apt remove openvpn certbot)' \
   && printf '%s' "$w" | grep -q "Сертификат Let's Encrypt домена в /etc/letsencrypt (не продлевается)" \
   && printf '%s' "$w" | grep -q 'Домен: продление сертификата, его таймеры и правило UFW порта 80' \
   && printf '%s' "$w" | grep -q 'Домен снят: сертификат не продлевается' \
-  && printf '%s' "$w" | grep -q 'Пакеты, которые ставил goKaskad K-3, остались: openvpn, certbot\. Если они больше не нужны: apt remove openvpn certbot' \
+  && printf '%s' "$w" | grep -q 'Пакеты, которые ставил Kaskad K-3 PRO, остались: openvpn, certbot\. Если они больше не нужны: apt remove openvpn certbot' \
   && ok "15: kaskadctl site remove --json — до шлюза; certbot вместе с пакетами шлюза в строке apt remove; сертификат LE остаётся — одной строкой" \
   || bad "15: домен при удалении" "$(ctl_log) | $o"
 # Ядро уже не отвечает: по state.json берём только его домен, выключаем autorenew и убираем лишь наш hook.
@@ -5995,7 +5995,7 @@ printf '%s' "$o" | grep -qx 'Домен: a-very-long-subdomain-name-for-th… ·
   && ok "длинный домен с сайтом и истёкшим сертификатом — имя с «…», строка не шире 79 столбцов, меню 80×24" \
   || bad "строка 19: длинный домен с сайтом" "$(printf '%s' "$o" | maxw) $(printf '%s' "$o" | grep '^Домен')"
 rm -f "$K3_OPT/bin/kaskadctl"; o=$(lib t_menu_exp <<< "0" 2>&1 | strip)
-printf '%s' "$o" | grep -q '^✗ Ядро goKaskad K-3 недоступно' && printf '%s' "$o" | grep -q '^Домен: .* · сайт · сертификат истёк' && [ "$(printf '%s' "$o" | fit)" = "1 ok" ] \
+printf '%s' "$o" | grep -q '^✗ Ядро Kaskad K-3 PRO недоступно' && printf '%s' "$o" | grep -q '^Домен: .* · сайт · сертификат истёк' && [ "$(printf '%s' "$o" | fit)" = "1 ok" ] \
   && ok "без ядра: красная строка и «Домен: … · сайт · сертификат истёк» (jq и openssl, как раньше) — меню 80×24" || bad "главное меню без ядра с сайтом" "$(printf '%s' "$o" | fit) $o"
 
 # подменю с сайтом: шапка (режим, шаблон, адрес маской), пункты 6–9; длинный домен и DNS с советом — короткая шапка
@@ -6029,7 +6029,7 @@ printf '%s' "$o" | grep -qx 'Сайт-маскировка: выключена �
 use_root site40-on; fake_ctl; engine_nft
 sitef status.json "$(site_off)"; sitef mode_site.json "$MODE_OK"; sitef mode_site.status "$(site_on)"
 o=$(printf '6\n\n\n0\n' | K3_TERM_COLS=80 lib t_site 2>&1 | strip); w=$(printf '%s' "$o" | flat)
-ctl_log | grep -qx 'site mode site --json' && printf '%s' "$w" | grep -q 'goKaskad K-3 поставит nginx (если его нет), займёт порты 80 и 443/tcp' \
+ctl_log | grep -qx 'site mode site --json' && printf '%s' "$w" | grep -q 'Kaskad K-3 PRO поставит nginx (если его нет), займёт порты 80 и 443/tcp' \
   && printf '%s' "$w" | grep -q '\[\*\] Включаю сайт: nginx, шаблон с GitHub, проверка настроек — обычно 1–3 минуты' \
   && printf '%s' "$w" | grep -q '✓ Сайт-маскировка включена: https://vpn.example.com/ — шаблон «Good Business»\.' \
   && printf '%s' "$w" | grep -qF "Веб-панель на домене: $MASK — полный адрес: 19 → 8." \
@@ -6201,7 +6201,7 @@ sitef template_set_random.rc 1
 o=$(printf '7\n\n\n0\n' | K3_TERM_COLS=80 lib t_site 2>&1 | strip); w=$(printf '%s' "$o" | flat)
 printf '%s' "$w" | grep -q '✗ Шаблон не поставлен: Шаблон «gh_x» не скачался: репозиторий недоступен или нет связи с GitHub\. Прежний сайт не тронут\.' \
   && ok "сменить шаблон: не скачался — текст ядра, «прежний сайт не тронут»" || bad "сменить шаблон: отказ" "$o"
-sitef templates.json '{"ok": false, "error": "Каталог шаблонов сайта лежит в закрытом репозитории goKaskad K-3, и без ключа GitHub его не скачать.", "code": 1, "data": {"reason": "nokey", "needs_key": true}}'
+sitef templates.json '{"ok": false, "error": "Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать.", "code": 1, "data": {"reason": "nokey", "needs_key": true}}'
 sitef templates.rc 1; : > "$CALLS/kaskadctl.log"
 o=$(printf '7\n1\n\n0\n' | K3_TERM_COLS=80 lib t_site 2>&1 | strip); w=$(printf '%s' "$o" | flat)
 printf '%s' "$w" | grep -q '✗ Каталог шаблонов не скачать: нет ключа GitHub\.' && printf '%s' "$w" | grep -q 'Задайте ключ: главное меню → 8 → 6' \
@@ -6441,7 +6441,7 @@ jq '. + {"amneziawg-dkms": {"by_kaskad": true}, "xl2tpd": {"by_kaskad": true}, "
 for p in amneziawg-dkms xl2tpd ppp libreswan-tools accel-ppp-extra-long-package-name nginx python3-certbot-nginx; do touch "$FAKE_DIR/pkg.$p"; done
 o=$(printf '2\n\n' | K3_ISSUE_DIR="$KASKAD_ROOT/root/kaskad-issue" lib t_un3 2>&1 | strip | sed "s#$KASKAD_ROOT##g")
 r=$(printf '%s' "$o" | fit 'Отменено.')
-[ "$r" = "1 ok" ] && printf '%s' "$o" | grep -qx '  • Пакеты, которые ставил goKaskad K-3 (22): apt remove — в конце удаления' \
+[ "$r" = "1 ok" ] && printf '%s' "$o" | grep -qx '  • Пакеты, которые ставил Kaskad K-3 PRO (22): apt remove — в конце удаления' \
   && ok "15: 22 пакета — одной строкой «(22): команда apt remove — в конце удаления», экран 80×24" || bad "15: очень длинный список пакетов" "$r | $o"
 ! printf '%s' "$w" | grep -q 'удалите сами).*backups\|Копии /var/backups/kaskad (в них токен' \
   && ok "15: копии /var/backups/kaskad больше не в «НЕ будет затронуто» — о них вопрос после слова" || bad "15: строка про копии" "$o"
@@ -6452,8 +6452,8 @@ t_un43() {
     K3_ISSUE_DIR="$KASKAD_ROOT/root/kaskad-issue" full_uninstall < <(printf '1\n%s\n2\n%s\n\n' "$w" "$1")
 }
 o=$(lib t_un43 "" 2>&1 | strip | sed "s#$KASKAD_ROOT##g"); w=$(printf '%s' "$o" | flat)
-printf '%s' "$w" | grep -q 'В /var/backups/kaskad 8 резервных копий goKaskad K-3' \
-  && printf '%s' "$w" | grep -q '1) Удалить и резервные копии goKaskad K-3 (в них ключи и пароли)' \
+printf '%s' "$w" | grep -q 'В /var/backups/kaskad 8 резервных копий Kaskad K-3 PRO' \
+  && printf '%s' "$w" | grep -q '1) Удалить и резервные копии Kaskad K-3 PRO (в них ключи и пароли)' \
   && printf '%s' "$w" | grep -q '2) Оставить копии в /var/backups/kaskad' && printf '%s' "$w" | grep -q 'Выбор \[1\]' \
   && [ ! -e "$KASKAD_ROOT/var/backups/kaskad" ] && [ -d "$KASKAD_ROOT/var/backups" ] \
   && printf '%s' "$w" | grep -q '✓ Резервные копии /var/backups/kaskad удалены' \
@@ -6670,7 +6670,7 @@ head_root head7; rm -f "$K3_OPT/bin/kaskadctl"
 printf '{\n  "engine": "legacy",\n  "schema": 1\n}\n' > "$KASKAD_DIR/state.json"
 printf '%s\n' '-p tcp -m tcp --dport 8443 -m comment --comment kaskad:r1 -j DNAT --to-destination 198.51.100.7:443' > "$IPT_DIR/nat.PREROUTING"
 o=$(K3_TERM_COLS=76 lib t_head <<< "0" 2>&1 | strip)
-printf '%s' "$o" | grep -qx 'IP: 203.0.113.10 · пробросов: 1 (iptables)' && ! printf '%s' "$o" | grep -q 'Ядро goKaskad K-3' \
+printf '%s' "$o" | grep -qx 'IP: 203.0.113.10 · пробросов: 1 (iptables)' && ! printf '%s' "$o" | grep -q 'Ядро Kaskad K-3 PRO' \
   && [ "$(printf '%s' "$o" | FIT_W=76 fit)" = "1 ok" ] \
   && ok "старый движок без ядра (как 2.x): «пробросов: 1 (iptables)» — из iptables, без красной строки" || bad "шапка: legacy" "$o"
 echo "── 45. VLESS Reality в меню 17: мастер, «Протоколы», карточка (сайт маскировки, проверка, ключи узла), 17 → 9 ──"
@@ -6862,7 +6862,7 @@ setup_fake() {
 t_qs() { K3_TEST_TTY=1; k3_gw_menu() { echo "GW-MENU"; }; k3_setup_offer_fresh; echo "DONE"; }
 use_root qs1; fake_ctl; engine_nft; setup_fake; : > "$KASKAD_DIR/gw-offer.pending"; : > "$CALLS/qr_in.log"
 o=$(printf '\n\n' | lib t_qs 2>&1 | strip)
-printf '%s' "$o" | grep -q '^ *Как настроить goKaskad K-3?' && printf '%s' "$o" | grep -q '1) Квик-старт в браузере — пошагово, с видео (рекомендуется)' \
+printf '%s' "$o" | grep -q '^ *Как настроить Kaskad K-3 PRO?' && printf '%s' "$o" | grep -q '1) Квик-старт в браузере — пошагово, с видео (рекомендуется)' \
   && printf '%s' "$o" | grep -q '2) Классически, здесь в SSH' && printf '%s' "$o" | grep -q 'Выбор \[1\]:' \
   && ok "первая установка: «Как настроить Kaskad? 1) Квик-старт в браузере … 2) Классически, здесь в SSH», Выбор [1]" || bad "вопрос квик-старта" "$o"
 ctl_log | grep -qx 'setup start --json' && printf '%s' "$o" | grep -qF "$SETUP_URL" && printf '%s' "$o" | grep -q '\[QR\]' \
@@ -6958,15 +6958,15 @@ for BB in $BOOT_BASHES; do
     o=$(TMPDIR="$BT" LANG=en_US.UTF-8 "$BB" <(head -c "$cut" "$S") 2>&1); rc=$?
     o2=$(head -c "$cut" "$S" | TMPDIR="$BT" K3_BOOT_TTY=/dev/null LANG=en_US.UTF-8 "$BB" 2>&1); rc2=$?
     [ "$rc" = 1 ] && [ "$rc2" = 1 ] && printf '%s' "$o" | grep -q 'скачан не целиком' && printf '%s' "$o2" | grep -q 'скачан не целиком' \
-      && printf '%s' "$o" | grep -qx 'goKaskad K-3: install.sh downloaded incompletely — nothing changed,' \
+      && printf '%s' "$o" | grep -qx 'Kaskad K-3 PRO: install.sh downloaded incompletely — nothing changed,' \
       && printf '%s' "$o" | grep -qx 'run the install command again.' && printf '%s' "$o" | grep -qx 'повторите команду установки.' \
-      && ! printf '%s%s' "$o" "$o2" | grep -q 'goKaskad K-3 v' && [ -z "$(ls -A "$BT")" ] \
+      && ! printf '%s%s' "$o" "$o2" | grep -q 'Kaskad K-3 PRO v' && [ -z "$(ls -A "$BT")" ] \
       && ok "bash $bv: обрезанный файл ($cut байт) → «скачан не целиком», код 1, ничего не запущено, копии нет" \
       || bad "bash $bv: обрезанный файл $cut" "rc=$rc/$rc2 $o | $o2 | $(ls -A "$BT")"
   done
   # curl … | bash без терминала и без аргументов: правильная команда и выход, ничего не менялось
   o=$(cat "$S" | TMPDIR="$BT" K3_BOOT_TTY="$W/no-tty" LANG=en_US.UTF-8 "$BB" 2>&1); rc=$?
-  [ "$rc" = 1 ] && printf '%s' "$o" | grep -qF 'bash <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/' \
+  [ "$rc" = 1 ] && printf '%s' "$o" | grep -qF 'bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/' \
     && printf '%s' "$o" | grep -q 'нет терминала для ответов' && printf '%s' "$o" | grep -q 'has no terminal for answers' && [ -z "$(ls -A "$BT")" ] \
     && ok "bash $bv: curl | bash без терминала → подсказка «bash <(curl -fsSL …)», код 1, копии нет" || bad "bash $bv: | bash без tty" "rc=$rc $o"
 done
@@ -7000,7 +7000,7 @@ printf '%s' "$o" | grep -q 'CMD=0 ERR=\[\]' && printf '%s' "$o" | grep -q 'LIB=0
 t_cmdbad() { K3_SELF="$W/half.sh"; k3_install_cmd; echo "CMD=$? ERR=[$K3_CMD_ERR]"; }
 use_root boot2; head -c 100000 "$S" > "$W/half.sh"
 o=$(lib t_cmdbad 2>&1)
-printf '%s' "$o" | grep -q 'CMD=1 ERR=\[программа запущена не из целого файла goKaskad K-3' && [ ! -e "$KASKAD_ROOT/usr/local/bin/gokaskad" ] \
+printf '%s' "$o" | grep -q 'CMD=1 ERR=\[программа запущена не из целого файла Kaskad K-3 PRO' && [ ! -e "$KASKAD_ROOT/usr/local/bin/gokaskad" ] \
   && ok "k3_install_cmd: не целая программа → код 1 и причина, команда не записана" || bad "k3_install_cmd с обрезанной программой" "$o"
 body=$(sed -n '/^run_startup() {/,/^}/p' "$S")
 printf '%s\n' "$body" | grep -q '^    if k3_install_cmd; then' && printf '%s\n' "$body" | grep -qF 'tf I_S3_BAD "$K3_CMD_ERR"' \
@@ -7108,9 +7108,9 @@ en_root en1
 o=$(printf '\n2\n2\n0\n' | KASKAD_LANG=en lib t_en_start 2>&1)
 c=$(printf '%s' "$o" | cyr)
 so=$(printf '%s' "$o" | strip)
-[ -z "$c" ] && printf '%s' "$so" | grep -q 'goKaskad K-3 v.* — Loading' && printf '%s' "$so" | grep -q 'Root rights confirmed' \
-  && printf '%s' "$so" | grep -q 'Interface: eth0' && printf '%s' "$so" | grep -q 'HOSTING UP TO 60% OFF' \
-  && printf '%s' "$so" | grep -q 'How do you want to set up goKaskad K-3?' && printf '%s' "$so" | grep -q 'Connect phones and routers to this server?' \
+[ -z "$c" ] && printf '%s' "$so" | grep -q 'Kaskad K-3 PRO v.* — Loading' && printf '%s' "$so" | grep -q 'Root rights confirmed' \
+  && printf '%s' "$so" | grep -q 'Interface: eth0' && printf '%s' "$so" | grep -q 'Verified hosting' \
+  && printf '%s' "$so" | grep -q 'How do you want to set up Kaskad K-3 PRO?' && printf '%s' "$so" | grep -q 'Connect phones and routers to this server?' \
   && printf '%s' "$so" | grep -q 'You can connect them later: item 17' && printf '%s' "$so" | grep -q '11) Update · Language' \
   && grep -qx 'KASKAD_LANG="en"' "$KASKAD_DIR/config" \
   && ok "en: установка (шаги 1–8, промо, «How do you want…», шлюз «2 — later») и главное меню — без кириллицы; язык в настройках" \
@@ -7278,7 +7278,7 @@ has "$o" '--- Универсальное кастомное правило ---' 
 # п. 5: список с трафиком; старый движок без правил
 o=$(ga_run en alive 'list_active_rules </dev/null')
 o2=$(engine_nft_fwds; rm -f "$KASKAD_DIR/state.json"; ga_run en alive 'list_active_rules </dev/null'); engine_nft_fwds
-[ -z "$(printf '%s\n%s\n' "$o" "$o2" | en_cyr)" ] && has "$o" '━━━ Active forwards ━━━' && has "$o" 'goKaskad K-3 server: 203.0.113.10  Forwarding engine: nftables' \
+[ -z "$(printf '%s\n%s\n' "$o" "$o2" | en_cyr)" ] && has "$o" '━━━ Active forwards ━━━' && has "$o" 'Kaskad K-3 PRO server: 203.0.113.10  Forwarding engine: nftables' \
   && has "$o" '2.2.2.2:443' && has "$o" 'traffic: 1.5 KB' && has "$o2" 'No active forwards.' \
   && ok "en п. 5: «Active forwards», движок, трафик; без пробросов — «No active forwards.»" || bad "en п. 5" "$o | $o2"
 o=$(ga_run ru alive 'list_active_rules </dev/null')
@@ -7299,12 +7299,12 @@ has "$o" '--- Удаление правила ---' && has "$o" 'Нет тако�
 # п. 10
 : > "$CALLS/kaskadctl.log"
 o=$(printf '1\n\n' | ga_run en alive flush_rules); o2=$(printf '\n\n' | ga_run en alive flush_rules)
-[ -z "$(printf '%s\n%s\n' "$o" "$o2" | en_cyr)" ] && has "$o" '!!! WARNING !!!' && has "$o" 'Only goKaskad K-3 forwards will be deleted.' && has "$o" 'Are you sure?' \
-  && has "$o" '1) Delete all goKaskad K-3 forwards' && has "$o" '2) Cancel' && has "$o" '[OK] Cleared.' \
+[ -z "$(printf '%s\n%s\n' "$o" "$o2" | en_cyr)" ] && has "$o" '!!! WARNING !!!' && has "$o" 'Only Kaskad K-3 PRO forwards will be deleted.' && has "$o" 'Are you sure?' \
+  && has "$o" '1) Delete all Kaskad K-3 PRO forwards' && has "$o" '2) Cancel' && has "$o" '[OK] Cleared.' \
   && [ "$(ctl_log | grep -c 'fwd flush')" = 1 ] && ! has "$o2" 'Cleared' \
   && ok "en п. 10: предупреждение, вопрос цифрами, «Cleared»; Enter — отмена" || bad "en п. 10" "$o | $o2"
 o=$(printf '1\n\n' | ga_run ru alive flush_rules)
-has "$o" '!!! ВНИМАНИЕ !!!' && has "$o" 'Будут удалены только правила goKaskad K-3.' && has "$o" 'Уверены?' && has "$o" '1) Удалить все правила goKaskad K-3' \
+has "$o" '!!! ВНИМАНИЕ !!!' && has "$o" 'Будут удалены только правила Kaskad K-3 PRO.' && has "$o" 'Уверены?' && has "$o" '1) Удалить все правила Kaskad K-3 PRO' \
   && has "$o" '[OK] Очищено.' && ok "ru п. 10: прежний текст" || bad "ru п. 10" "$o"
 # п. 14: имя и примечание; без серверов
 o=$(printf '1\nedge-nl\nhome router\n0\n' | ga_run en alive manage_aliases_menu)
@@ -7408,19 +7408,19 @@ t_un50() {   # $1 — язык, $2 — ввод (printf, %s — слово), $3 
 un_worst g50a
 o=$(lib t_un50 en '2\n\n' 2>&1 | sed "s#$KASKAD_ROOT##g"); c=$(printf '%s' "$o" | en_cyr); o=$(printf '%s' "$o" | strip)
 r=$(printf '%s' "$o" | fit 'Canceled.')
-[ -z "$c" ] && [ "$r" = "1 ok" ] && printf '%s' "$o" | grep -qF '⚠  UNINSTALL goKaskad K-3  ⚠' && printf '%s' "$o" | grep -qx 'Will be removed:' \
+[ -z "$c" ] && [ "$r" = "1 ok" ] && printf '%s' "$o" | grep -qF '⚠  UNINSTALL Kaskad K-3 PRO  ⚠' && printf '%s' "$o" | grep -qx 'Will be removed:' \
   && printf '%s' "$o" | grep -qx 'Will NOT be touched:' && printf '%s' "$o" | grep -qx '  • Telegram bot, monitoring, Telegram API proxy, web panel' \
-  && printf '%s' "$o" | grep -qx ' 1) Uninstall goKaskad K-3 completely — then you type a word to confirm' && printf '%s' "$o" | grep -qx 'Canceled.' \
+  && printf '%s' "$o" | grep -qx ' 1) Uninstall Kaskad K-3 PRO completely — then you type a word to confirm' && printf '%s' "$o" | grep -qx 'Canceled.' \
   && [ -d "$KASKAD_DIR" ] && ok "15 по-английски: экран подтверждения (худший набор) — 80×24, без кириллицы; 2 — отменено" || bad "15 по-английски: экран" "$c | $r | $o"
 o=$(lib t_un50 en '1\n%s\n\n' ru 2>&1 | strip)
 [ -d "$KASKAD_DIR" ] && printf '%s' "$o" | grep -qx 'Wrong word. Uninstall canceled.' \
   && ok "15 по-английски: русское слово на английский вопрос — неверное слово, ничего не удалено" || bad "15: слово не того языка" "$o"
 o=$(lib t_un50 en '1\n%s\n2\n2\n\n' 2>&1 | sed "s#$KASKAD_ROOT##g"); c=$(printf '%s' "$o" | en_cyr); o=$(printf '%s' "$o" | strip); w=$(printf '%s' "$o" | flat)
 [ -z "$c" ] && [ ! -e "$KASKAD_DIR" ] && printf '%s' "$o" | grep -qE '^Last chance\. Type the word (DELETE|ERASE|REMOVE|DESTROY|GOODBYE) to confirm:$' \
-  && printf '%s' "$w" | grep -qF 'In /var/backups/kaskad: 8 goKaskad K-3 backups.' && printf '%s' "$w" | grep -qF '2) Keep the backups in /var/backups/kaskad' \
+  && printf '%s' "$w" | grep -qF 'In /var/backups/kaskad: 8 Kaskad K-3 PRO backups.' && printf '%s' "$w" | grep -qF '2) Keep the backups in /var/backups/kaskad' \
   && printf '%s' "$o" | grep -qx '  ✓  Gateway removed' && printf '%s' "$o" | grep -qx '  ✓  Logs removed' \
   && printf '%s' "$w" | grep -qF 'The backups are left in /var/backups/kaskad (they contain keys and passwords)' \
-  && printf '%s' "$o" | grep -qx '  goKaskad K-3 is completely uninstalled.' \
+  && printf '%s' "$o" | grep -qx '  Kaskad K-3 PRO is completely uninstalled.' \
   && ok "15 по-английски: английское слово, средства сборки, копии (2 — оставить), шаги удаления, итог — без кириллицы" || bad "15 по-английски: удаление" "$c | $o"
 
 # <<< G-B
@@ -7465,7 +7465,7 @@ o=$(lib eval 'k3_lang_set en; k3_restart_daemons() { :; }; k3_can_ask() { return
     for rc in 0 3 4 5 6 1; do k3_ctl_folded() { return $RC; }; RC=$rc k3_migrate_apply; done' 2>&1 | strip)
 [ -z "$(printf '%s\n' "$o" | en_cyr)" ] && printf '%s' "$o" | grep -q 'Moving forwards to nftables: backup, switch, check' \
   && printf '%s' "$o" | grep -q 'The move is canceled — forwarding works the old way.' && printf '%s' "$o" | grep -q 'The check failed' \
-  && printf '%s' "$o" | grep -q 'goKaskad K-3 is already changing something' && printf '%s' "$o" | grep -q 'The move failed (code 1)' \
+  && printf '%s' "$o" | grep -q 'Kaskad K-3 PRO is already changing something' && printf '%s' "$o" | grep -q 'The move failed (code 1)' \
   && ok "16 → 1: итог переезда по коду ядра — по-английски" || bad "k3_migrate_apply en" "$o"
 # 16 → 2 и 16 → 4 по-английски — экран и вопрос, ответ «отмена»: ничего не тронуто
 use_root en16d; fake_ctl; engine_nft
@@ -7553,7 +7553,7 @@ use_root jlang; printf 'KASKAD_LANG="en"\n' > "$KASKAD_DIR/config"
 t_jlang() { log_action "$(K3_LANG=$(k3_log_lang) tf LOG_ROTATE /var/log/kaskad.log)"; t LOG_PANEL_INSTALLED; echo; k3_log_lang; }
 o=$(KASKAD_LANG=ru lib t_jlang 2>&1)
 [ "$o" = "PANEL: установлена из меню
-en" ] && grep -q 'LOGROTATE: /var/log/kaskad.log — goKaskad K-3 log rotation$' "$KASKAD_ROOT/var/log/kaskad.log" \
+en" ] && grep -q 'LOGROTATE: /var/log/kaskad.log — Kaskad K-3 PRO log rotation$' "$KASKAD_ROOT/var/log/kaskad.log" \
   && ok "журнал: KASKAD_LANG=ru в окружении, в настройках en — запись по-английски, экран по-русски" \
   || bad "журнал на языке сервера" "$o | $(cat "$KASKAD_ROOT/var/log/kaskad.log" 2>/dev/null)"
 rm -f "$KASKAD_DIR/config"; o=$(KASKAD_LANG=en lib k3_log_lang 2>&1)
@@ -7715,8 +7715,8 @@ o=$(printf '1\n' | rf_run k3_rules_target device d-1 Телефон 2>&1 | strip
 [ "$(rf_log)" = "rules profile device d-1 inherit" ] || bad "устройство: inherit" "$(rf_log)"
 # REV-338-sec: сломанный реестр (.rf.error, вместо имён — коды) — меню галочку не спрашивает, строка отказа ядра
 # (rules.rf.unread), ядро не зовётся: меню правил (1 и 6), человек и устройство; согласие уже есть — как раньше
-RF_UNREAD='Не прочитал список организаций ⚠РФ (реестр повреждён) — согласие не записано. Обновите goKaskad K-3.'
-rf_broken() { jq -c '.rf.orgs = [{"id": "meta", "name": "meta"}, {"id": "fbk", "name": "fbk"}] | .rf.error = "Реестр ⚠РФ повреждён — пометка ⚠РФ не работает. Обновите goKaskad K-3."' "$RF_ST" > "$RF_ST.b" && mv "$RF_ST.b" "$RF_ST"; }
+RF_UNREAD='Не прочитал список организаций ⚠РФ (реестр повреждён) — согласие не записано. Обновите Kaskad K-3 PRO.'
+rf_broken() { jq -c '.rf.orgs = [{"id": "meta", "name": "meta"}, {"id": "fbk", "name": "fbk"}] | .rf.error = "Реестр ⚠РФ повреждён — пометка ⚠РФ не работает. Обновите Kaskad K-3 PRO."' "$RF_ST" > "$RF_ST.b" && mv "$RF_ST.b" "$RF_ST"; }
 rfu=0
 rf_st none true '[]'; rf_broken
 o=$(printf '1\n1\n0\n' | rf_run k3_rules_menu 2>&1 | strip)
@@ -7735,7 +7735,7 @@ o=$(printf '1\n0\n' | rf_run k3_rules_menu 2>&1 | strip)
 [ "$(rf_log)" = "rules default ru_direct" ] && ! printf '%s' "$o" | grep -q 'Подтверждаю' || { rfu=1; bad "сломанный реестр, согласие есть" "$(rf_log) | $o"; }
 rf_st none true '[]' all_exit all_exit "" FBK; rf_broken
 o=$(printf '1\n0\n' | rf_en k3_rules_menu 2>&1 | strip)
-[ -z "$(rf_log)" ] && printf '%s' "$o" | flat | grep -qF 'Could not read the list of ⚠RU organizations (the registry is broken) — no consent written. Update goKaskad K-3.' \
+[ -z "$(rf_log)" ] && printf '%s' "$o" | flat | grep -qF 'Could not read the list of ⚠RU organizations (the registry is broken) — no consent written. Update Kaskad K-3 PRO.' \
   && ! printf '%s' "$o" | grep -q 'I confirm' || { rfu=1; bad "сломанный реестр: en" "$(rf_log) | $o"; }
 [ "$rfu" = 0 ] && ok "сломанный реестр ⚠РФ в меню (правила 1 и 6, пользователь, en): галочки нет, строка отказа ядра, ядро не зовётся; согласие есть — без вопроса" || true
 # английский: блок и галочка — дословно как rules.rf.block / rules.rf.consent ядра, без кириллицы
@@ -8214,18 +8214,18 @@ printf '%s\n' "$o" | grep -qx 'Ошибка: Не удалось прочита�
   && ok "22: ошибка ядра — его текст без второй рамки; пустой ответ — «Не получилось (код 1).»; пункты на месте" \
   || bad "22: ошибка ядра" "$o | $o2"
 rm -f "$FAKE_DIR/host/health.txt" "$FAKE_DIR/host/health.rc"
-printf 'Ошибка: goKaskad K-3 уже что-то меняет, повторите через минуту.\n' > "$FAKE_DIR/host/set.txt"; echo 6 > "$FAKE_DIR/host/set.rc"
+printf 'Ошибка: Kaskad K-3 PRO уже что-то меняет, повторите через минуту.\n' > "$FAKE_DIR/host/set.txt"; echo 6 > "$FAKE_DIR/host/set.rc"
 o=$(printf '2\n0\n' | K3_TERM_COLS=80 lib t_hm 2>&1 | strip); s2=$(printf '%s' "$o" | awk 'BEGIN{RS="\f"} NR==3')
 : > "$FAKE_DIR/host/set.txt"
 o=$(printf '2\n0\n' | K3_TERM_COLS=80 lib t_hm 2>&1 | strip); s3=$(printf '%s' "$o" | awk 'BEGIN{RS="\f"} NR==3')
-printf '%s\n' "$s2" | grep -qx 'Ошибка: goKaskad K-3 уже что-то меняет, повторите через минуту.' && ! printf '%s' "$s2" | grep -q 'Не получилось' \
+printf '%s\n' "$s2" | grep -qx 'Ошибка: Kaskad K-3 PRO уже что-то меняет, повторите через минуту.' && ! printf '%s' "$s2" | grep -q 'Не получилось' \
   && printf '%s\n' "$s3" | grep -qx 'Не получилось (код 6).' \
   && ok "22 → 2, ядро отказало: его текст над приглашением без второй рамки; пустой ответ — «Не получилось (код 6).»" \
   || bad "22 → 2: отказ ядра" "$s2 | $s3"
 rm -rf "$FAKE_DIR/host"
 use_root hm3; engine_nft
 o=$(printf '\n' | lib t_hm 2>&1 | strip)
-printf '%s' "$o" | grep -q 'Ядро goKaskad K-3 недоступно' && ok "22 без ядра: «Ядро goKaskad K-3 недоступно …», в меню" || bad "22 без ядра" "$o"
+printf '%s' "$o" | grep -q 'Ядро Kaskad K-3 PRO недоступно' && ok "22 без ядра: «Ядро Kaskad K-3 PRO недоступно …», в меню" || bad "22 без ядра" "$o"
 # «Поиск неполадок» (21): тревога host_* — «Пункт 22: …», номер 22 — переход на экран пункта 22
 head_root hm4; head_js '.problems = [{"kind": "host_disk", "detail": "На диске / осталось 0,4 ГБ (99 % занято)", "item": 22, "source": "live", "advice": "Освободите место на диске; что занимает и совет — 22 «Нагрузка и сеть сервера»."}]'
 t_ck22() { scr k3_check_screen; }

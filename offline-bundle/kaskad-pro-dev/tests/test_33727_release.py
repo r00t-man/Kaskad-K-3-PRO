@@ -1,4 +1,4 @@
-"""goKaskad K-3 3.3.7.27 — conditional WAN IPv6 unicast-NDP check and automatic keepalive workaround + foreign VLESS
+"""Kaskad K-3 PRO 3.3.7.27 — conditional WAN IPv6 unicast-NDP check and automatic keepalive workaround + foreign VLESS
 exits on AAAA-only domains (fix-27-ipv6-ndp), new goAmnezia Pro exit nodes defaulting to AmneziaWG 3.1 (fix-27-awg31),
 and Linux kernels 6.8.0-151 / 7.0.0-44+ nftables set & boot module support (fix-27-k151). One version (3.3.7.27 newer
 than 3.3.7.26 for the update), «Что нового» RU / *In English.* tied to the catalogs and the code, «Как откатить»
@@ -28,7 +28,7 @@ from tests.test_3371_release import entry, text
 
 _flat, _bullets, _item = r15._flat, r15._bullets, r15._item
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REV26 = "1f5bfd93c34b82d6da513d6eb6025b95ff7a0283"        # goKaskad K-3 3.3.7.26 as released to test
+REV26 = "1f5bfd93c34b82d6da513d6eb6025b95ff7a0283"        # Kaskad K-3 PRO 3.3.7.26 as released to test
 CLEANUP = (
     "nft 'flush chain ip kaskad gw_edge' 2>/dev/null; "
     "nft 'delete set ip kaskad gw_edge' 2>/dev/null; "
@@ -133,7 +133,7 @@ class Release33727Test(unittest.TestCase):
         self.assertEqual(m.group(1), kaskad.__version__)
         self.assertRegex(
             self.readme,
-            r"(?m)^## goKaskad K-3 \(версии [^)]*, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)",
+            r"(?m)^## Kaskad K-3 PRO \(версии [^)]*, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)",
         )
         first = re.compile(r"(?m)^\*\*(\d+(?:\.\d+){1,3}) — ").search(self.readme, self.readme.index("### Что нового"))
         self.assertEqual(first.group(1), "3.5.6")
@@ -379,7 +379,7 @@ class Release33727Test(unittest.TestCase):
         ):
             sec = raw[raw.index(a):raw.index(b)]
             p = _flat(sec)
-            self.assertIn("kaskad-pro/%s/install.sh" % REV26, p, lang)
+            self.assertIn("r00t-man/srv/%s/install.sh" % REV26, p, lang)
             self.assertIn("--proto-redir =https", p, lang)
             self.assertIn("3.3.7.27", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             blocks = re.findall(r"```bash (.*?) ```", p)

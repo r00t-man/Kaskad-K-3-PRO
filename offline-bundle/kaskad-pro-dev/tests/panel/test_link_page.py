@@ -29,7 +29,7 @@ class LinkPageBrowserTest(PanelCase):
         self.assertTrue(got["disabledBeforeScript"])
         page = got["page"]
         self.assertEqual(page["address"], "/login")                            # the token left the address bar
-        self.assertEqual((page["title"], page["button"]), ("Вход в панель goKaskad K-3", "Войти"))
+        self.assertEqual((page["title"], page["button"]), ("Вход в панель Kaskad K-3 PRO", "Войти"))
         self.assertTrue(page["styled"])                                        # the card of the panel's look
         self.assertFalse(page["errorShown"])
         self.assertEqual(got["options"], ["3600", "86400", "604800", "2592000", "7776000"])

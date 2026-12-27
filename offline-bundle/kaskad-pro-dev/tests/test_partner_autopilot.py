@@ -41,7 +41,7 @@ class PartnerAutopilotTest(unittest.TestCase):
     def test_catalog_and_denials(self):
         partners = control.panel_status()["partners"]
         self.assertEqual([(p["id"], p["families"], len(p["promos"])) for p in partners],
-                         [("adminvps", [4], 4), ("cloudvps", [4], 1), ("aeza", [4, 6], 0)])
+                         [("adminvps", [4], 1), ("cloudvps", [4], 1), ("aeza", [4, 6], 0)])
         for p in partners:
             self.assertTrue(p["url"].startswith("https://vk.cc/"))
             job = control.ai_request("order", p["id"], target="plan")["job"]
@@ -53,7 +53,7 @@ class PartnerAutopilotTest(unittest.TestCase):
             self.assertEqual(dispatcher._provider_risk(dict(action="session_check", **attrs)), "blocked")
 
     def test_coupon_only_from_panel_matched_to_provider(self):
-        for name, code in (("cloudvps", "antenka12"), ("aeza", "OFF60"), ("adminvps", "x")):
+        for name, code in (("cloudvps", "SAVE12"), ("aeza", "OFF60"), ("adminvps", "x")):
             self.assertFalse(control.ai_request("promo", name, source="panel", target=code)["ok"])
         j = control.ai_request("promo", "cloudvps", source="panel", target="OFF60")["job"]
         with patch.object(promo, "run", return_value={"ok": False, "code": "unconfirmed"}) as apply:

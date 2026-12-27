@@ -454,7 +454,7 @@ class LinkTest(PanelCase):
             r = self.call("GET", "/login?t=" + token, tunnel=False)
         self.assertEqual(r.status, 200, r)
         self.assertIn('<html lang="en"', r.text)
-        self.assertIn("<title>Sign in to the goKaskad K-3 panel</title>", r.text)
+        self.assertIn("<title>Sign in to the Kaskad K-3 PRO panel</title>", r.text)
         self.assertIn(">Sign in</button>", r.text)
         self.assertIsNone(re.search("[\u0400-\u04FF]", r.text))           # no Russian in English
 

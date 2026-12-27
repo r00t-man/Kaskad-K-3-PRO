@@ -1,12 +1,12 @@
-# Kaskad PRO — документация (v2.2)
+# Kaskad K-3 PRO — документация (v2.2)
 
-## Что такое Kaskad PRO
+## Что такое Kaskad K-3 PRO
 
-Kaskad PRO — bash-скрипт для Linux, который создаёт **каскадный “мост”** (DNAT + MASQUERADE) между клиентом и вашим зарубежным VPN/Proxy сервером.
+Kaskad K-3 PRO — bash-скрипт для Linux, который создаёт **каскадный “мост”** (DNAT + MASQUERADE) между клиентом и вашим зарубежным VPN/Proxy сервером.
 
 Схема:
 
-- **Клиент** → **RU VPS (Kaskad PRO)** → **Foreign VPN/Proxy** → Интернет
+- **Клиент** → **RU VPS (Kaskad K-3 PRO)** → **Foreign VPN/Proxy** → Интернет
 
 Скрипт:
 
@@ -31,17 +31,17 @@ Kaskad PRO — bash-скрипт для Linux, который создаёт **�
 ### Вариант A: репозиторий публичный
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
-Или файлом: `curl -fsSL https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh -o install.sh && bash install.sh`.
+Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && bash install.sh`.
 Однострочник сам сохраняет программу во временный файл, проверяет, что она скачана целиком, и продолжает с него —
 результат тот же, что при запуске файлом. `curl … | bash` тоже работает, если открыт терминал (вопросы читаются с него).
 
-### Вариант B: репозиторий приватный (GitHub PAT)
+### Вариант B: без GitHub-ключа
 
 ```bash
-bash <(curl -fsSL --proto-redir =https -H "Authorization: token YOUR_GITHUB_PAT" https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh)
+bash <(curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
 ### Повторный запуск меню
@@ -52,8 +52,8 @@ gokaskad
 
 ### Поверх бесплатного Kaskad
 
-Бесплатный Kaskad из инструкции (github.com/anten-ka/kaskad) ставит ту же
-команду `gokaskad` и такие же правила, только без меток `kaskad:`. Kaskad PRO
+Бесплатный Kaskad из репозитория r00t-man/srv ставит ту же
+команду `gokaskad` и такие же правила, только без меток `kaskad:`. Kaskad K-3 PRO
 при запуске заменяет команду своей и забирает эти правила себе: каскады
 продолжают работать и появляются в меню. Чужие DNAT, у которых нет пары
 FORWARD к той же цели, он не трогает. Команду установки из бесплатной
@@ -75,7 +75,7 @@ FORWARD к той же цели, он не трогает. Команду уст
 
 ### 2) Telegram Chat ID (как привязать доступ)
 
-В Kaskad PRO управление ограничено **по Chat ID**.
+В Kaskad K-3 PRO управление ограничено **по Chat ID**.
 
 Вариант авто:
 
@@ -87,15 +87,15 @@ FORWARD к той же цели, он не трогает. Команду уст
 - В меню: `8) Telegram Bot → 3) Chat ID (вручную)`
 - Вставьте chat id (число)
 
-### 3) GitHub PAT (для приватного репозитория)
+### 3) GitHub PAT (необязательно)
 
-Нужен только если репозиторий **private**, чтобы скачивать `install.sh` по `raw.githubusercontent.com`.
+Нужен только для дополнительных закрытых функций. Установка, обновления и ядра AmneziaWG Kaskad K-3 PRO берутся из публичного `r00t-man/srv` без ключа.
 
 Рекомендуемый вариант: **fine-grained PAT** с доступом только к репозиторию.
 
 1. GitHub → Settings → Developer settings → **Personal access tokens** → **Fine-grained tokens**
 2. Create token
-3. Repository access: **Only select repositories** → выберите `kaskad-pro`
+3. Repository access: **Only select repositories** → выберите `r00t-man/srv`
 4. Permissions: **Contents = Read-only**
 5. Сгенерируйте и сохраните токен
 
@@ -238,11 +238,11 @@ goAmnezia pro, линии 1.0, 1.5, 2.0 и 3.1. Линию Kaskad определ
 
 Скачивает свежий `install.sh` из репозитория и заменяет `/usr/local/bin/gokaskad`.
 
-Если репозиторий приватный — обновление нужно выполнять с PAT (или настроить отдельный update-token внутри скрипта/бота).
+Обновление идёт из публичного `r00t-man/srv` без ключа.
 
 ### 12) PROMO
 
-Партнёрские хостинги и промокоды (плюс QR).
+Проверенный хостинг и полезные ссылки.
 
 ### 13) Инструкция
 
@@ -366,10 +366,10 @@ journalctl -u kaskad-bot -f
 
 ### Raw GitHub не скачивается
 
-Если репозиторий приватный — нужен PAT:
+Проверьте доступ к публичному репозиторию `r00t-man/srv`; ключ не нужен:
 
 ```bash
-curl -sL --proto-redir =https -H "Authorization: token YOUR_GITHUB_PAT" https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh
 ```
 
 ### Мониторинг не запускается

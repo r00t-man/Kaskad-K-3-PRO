@@ -1,4 +1,4 @@
-"""Offline regression tests for goKaskad K-3 3.5.6 (Wave 2: W1-1..W1-8, UI-1..UI-10, LIVE-2)."""
+"""Offline regression tests for Kaskad K-3 PRO 3.5.6 (Wave 2: W1-1..W1-8, UI-1..UI-10, LIVE-2)."""
 
 import contextlib
 import fcntl

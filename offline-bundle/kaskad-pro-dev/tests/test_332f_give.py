@@ -188,7 +188,7 @@ class ModelTest(unittest.TestCase):
         self.assertEqual((vm["key"]["bundle"], vm["key"]["parts"], vm["key"]["ext"]), ("amnezia", len(keys()["parts"]), "vpn://"))
         self.assertEqual(vm["key"]["copy"], keys()["vpn"])
         self.assertTrue(vm["key"]["file"]["name"].endswith(".conf"))
-        self.assertEqual(vm["keyName"], "goKaskad K-3 · AmneziaWG 3.1 · Телефон мамы")
+        self.assertEqual(vm["keyName"], "Kaskad K-3 PRO · AmneziaWG 3.1 · Телефон мамы")
         self.assertEqual(vm["path"], ["+", "Вставить из буфера", "Продолжить"])
         # AmneziaWG takes the .conf: its own QR (one code) — the window never shows two
         vm2 = self.model(r, app="amneziawg")
@@ -218,7 +218,7 @@ class ModelTest(unittest.TestCase):
         a = self.model(issuance("vless", "mikrotik"))                       # А — a workaround: the banner + router steps
         self.assertEqual(a["state"], "work")
         self.assertEqual(a["workText"], "MikroTik не умеет VLESS штатно.")
-        self.assertEqual(a["guide"], "https://anten-ka.com/guides/no30/")
+        self.assertEqual(a["guide"], "https://github.com/r00t-man/srv/blob/main/INSTALL.md")
         self.assertEqual((a["rt"]["how"], a["rt"]["check"]), ("link", ["WinBox", "Container"]))
         b = self.model(issuance("awg3", "huawei", server=("awg3", "l2tp"), device=("awg3", "l2tp")),
                        actions={"grant": True, "enable": True})
@@ -234,7 +234,7 @@ class ModelTest(unittest.TestCase):
                        viewer="person")                                     # /p/: no admin's buttons
         self.assertEqual([(x["act"], x["status"]) for x in p["alts"]], [("pick", "Готов к подключению"), ("ask", "Не включён на сервере")])
         self.assertEqual(p["alts"][1]["ask"], "Попросите администратора включить PPTP")
-        c = self.model({"kind": "awg3", "os": "huawei", "items": [], "support": {"level": "none", "guide": "https://anten-ka.com/x"},
+        c = self.model({"kind": "awg3", "os": "huawei", "items": [], "support": {"level": "none", "guide": "https://example.com/x"},
                         "alternatives": []})
         self.assertEqual((c["state"], c["noneText"]), ("nothing", "Для Huawei у нас нет подходящего протокола."))
 

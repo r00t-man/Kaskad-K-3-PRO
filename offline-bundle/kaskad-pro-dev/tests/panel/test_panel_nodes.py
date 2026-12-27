@@ -594,7 +594,7 @@ class PartUTest(NodesWebCase):
         self.assertEqual(doc["nodes"], [])
         # Н-78: the window that started it says the end — what went, what stayed on the node
         self.assertEqual([(x["id"], x["kept"]) for x in doc["purged"]], [(n["id"], 0)])
-        self.assertIn("пользователь kaskad и посредник goKaskad K-3", doc["purged"][0]["lines"][0])
+        self.assertIn("пользователь kaskad и посредник Kaskad K-3 PRO", doc["purged"][0]["lines"][0])
         self.assertEqual(doc["purged"][0]["lines"][1], "Об оставшемся на ноде goInstaller не сообщил.")
 
     def test_take_in_the_window(self):
@@ -609,7 +609,7 @@ class PartUTest(NodesWebCase):
         self.assertEqual((n["state"], n["installed_by_kaskad"], len(n["exits"])), ("ready", False, 1))
         r = self.call("DELETE", "/api/gw/nodes/%s?mode=purge" % n["id"])
         self.assertEqual(r.status, 400, r)
-        self.assertIn("ставил goKaskad K-3", r.json()["error"])
+        self.assertIn("ставил Kaskad K-3 PRO", r.json()["error"])
 
     def test_cannot_take_said_at_the_choice(self):
         """Н-75: the product stands without the caps — the step «what» says it before the choice (facts.take_no: the

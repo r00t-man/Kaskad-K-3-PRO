@@ -1,10 +1,17 @@
-# Рекомендуемые VPS-провайдеры
+# Рекомендуемые хостинги и домены
 
-Ссылки могут быть партнёрскими.
+Ссылки могут быть партнёрскими. Выбирайте сервер с поддержкой Debian/Ubuntu, публичным IPv4 и разрешённым TCP/UDP-трафиком.
 
-- 1Cent — Telegram-бот аренды VPS: https://t.me/centhost_bot?start=r_8126922538
-- ServHost: https://serv.host/?from=18028
-- PirsHost: https://pirs.host/?ref=05Z7SHZN
-- Rakora Cloud: https://rakora.cloud/r/GF2DPUU
+## Хостинги
 
-Выбирайте сервер с поддержкой Debian/Ubuntu, публичным IPv4 и разрешённым TCP/UDP-трафиком. Совместимость с конкретным сценарием нужно проверять отдельно.
+- ServHost — РФ и Европа: https://serv.host/?from=18028
+- 1Cent — Европа, удобная смена IP: https://bill.1cent.host/login?ref=8126922538
+- Sprintbox — РФ: https://cp.sprintbox.ru/
+- HSHP — РФ и Европа: https://hshp.host/?from=125216
+
+## Домены
+
+- Домены .ru — Aeza: https://aeza.net/ru
+- Зарубежные домены — Cloudflare: https://cloudflare.com
+
+Совместимость конкретного провайдера со сценарием проверяйте отдельно.

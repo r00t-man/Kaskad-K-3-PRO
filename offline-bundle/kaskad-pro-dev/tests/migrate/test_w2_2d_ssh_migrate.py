@@ -705,7 +705,7 @@ class _MockTransport(object):
         import hashlib
         assert hashlib.sha256(installer_bytes).hexdigest() == installer_sha256
         _MockTransport.events.append(("install_k3", len(installer_bytes)))
-        self.log_fn("Installed goKaskad K-3 core and systemd units")
+        self.log_fn("Installed Kaskad K-3 PRO core and systemd units")
         if _MockTransport.fail_at == "install":
             raise KaskadError("apt lock busy on target")
         return {"ok": True}

@@ -57,7 +57,7 @@ class MaskTest(unittest.TestCase):
         self.assertIn("/p/<masked>", out)
 
     def test_version_time_and_files_stay(self):
-        out = N.mask_text("goKaskad K-3 3.3.7.26 at 21:22:24, Версия 3.3.7.25, unit kaskad-gw-xray.service, "
+        out = N.mask_text("Kaskad K-3 PRO 3.3.7.26 at 21:22:24, Версия 3.3.7.25, unit kaskad-gw-xray.service, "
                           "file state.json, 125 ms, AmneziaWG 2.0")
         for good in ("3.3.7.26", "21:22:24", "3.3.7.25", "kaskad-gw-xray.service", "state.json", "AmneziaWG 2.0"):
             self.assertIn(good, out, good)
@@ -82,7 +82,7 @@ class MaskTest(unittest.TestCase):
 
 class NodeParseTest(unittest.TestCase):
     def test_version(self):
-        self.assertEqual(N.parse_version("goKaskad K-3 3.3.7.26\n"), "3.3.7.26")
+        self.assertEqual(N.parse_version("Kaskad K-3 PRO 3.3.7.26\n"), "3.3.7.26")
         self.assertIsNone(N.parse_version("usage: kaskadctl"))
 
     def test_key_units_from_installed(self):
@@ -165,14 +165,14 @@ class ExitsTest(unittest.TestCase):
 
 class KeysTest(unittest.TestCase):
     def test_links(self):
-        ok = N.validate_link(awg_line("goKaskad K-3 · AmneziaWG 2.0 · iPhone"))
+        ok = N.validate_link(awg_line("Kaskad K-3 PRO · AmneziaWG 2.0 · iPhone"))
         self.assertEqual(ok, (True, "amneziawg://", ""))
-        hy = "hysteria2://pass@203.0.113.9:443?sni=x#" + urllib.parse.quote("goKaskad K-3 · Hysteria2 · Mac")
+        hy = "hysteria2://pass@203.0.113.9:443?sni=x#" + urllib.parse.quote("Kaskad K-3 PRO · Hysteria2 · Mac")
         self.assertTrue(N.validate_link(hy)[0])
-        self.assertFalse(N.validate_link("hysteria2://203.0.113.9:443#" + urllib.parse.quote("goKaskad K-3 · H"))[0])
+        self.assertFalse(N.validate_link("hysteria2://203.0.113.9:443#" + urllib.parse.quote("Kaskad K-3 PRO · H"))[0])
         self.assertFalse(N.validate_link(awg_line("Other · AmneziaWG"))[0])
         self.assertFalse(N.validate_link("foo://x#goKaskad%20K-3%20%C2%B7%20x")[0])
-        self.assertFalse(N.validate_link(awg_line("goKaskad K-3 · X", conf="[Interface]\n"))[0])
+        self.assertFalse(N.validate_link(awg_line("Kaskad K-3 PRO · X", conf="[Interface]\n"))[0])
         self.assertFalse(N.validate_link("no scheme")[0])
 
     def test_items(self):
@@ -185,7 +185,7 @@ class KeysTest(unittest.TestCase):
         self.assertTrue(N.validate_item({"format": "fields", "body": [["Login", "x"]]})[0])
 
     def test_sub_body(self):
-        name = "goKaskad K-3 · AmneziaWG 2.0 · iPhone"
+        name = "Kaskad K-3 PRO · AmneziaWG 2.0 · iPhone"
         links = [awg_line(name)]
         plan = [{"device": "d-1", "kind": "awg2", "name": name}]
         devs = [{"id": "d-1", "name": "iPhone"}]
@@ -209,7 +209,7 @@ class KeysTest(unittest.TestCase):
         plan = [{"device": "a", "kind": "vless", "name": "Phone"},
                 {"device": "a", "kind": "hy2", "name": "Home · Hysteria2"},
                 {"device": "b", "kind": "awg2", "name": "Laptop"},
-                {"device": "c", "kind": "awg2", "name": "goKaskad K-3 · Router"}]
+                {"device": "c", "kind": "awg2", "name": "Kaskad K-3 PRO · Router"}]
         links = ["vless://user@example.com:443#Phone",
                  "hysteria2://user@example.com:443#" + urllib.parse.quote(plan[1]["name"]),
                  awg_line(plan[2]["name"]), awg_line(plan[3]["name"])]
@@ -709,7 +709,7 @@ class LeakTest(unittest.TestCase):
         self.assertIn("public IP", bad["v 203.0.113.5 и узел 203.0.113.5"])      # every occurrence is judged
 
     def test_passed(self):
-        ok = self.leak(["Версия 3.3.7.26", "v3.3.7.26", "goKaskad K-3 3.3.7.26", "Обновление 3.3.7.25 → 3.3.7.26",
+        ok = self.leak(["Версия 3.3.7.26", "v3.3.7.26", "Kaskad K-3 PRO 3.3.7.26", "Обновление 3.3.7.25 → 3.3.7.26",
                         "3.3.7.26 alone", "10.66.0.7 и 192.168.1.1", "в 21:22:24, MAC aa:bb:cc:dd:ee:ff, fe80::1, ::1",
                         "state.json app.js kaskad-gw-xray.service", "github.com", "AmneziaWG 2.0, 125 мс"],
                        allow=["github.com"], versions=["3.3.7.26"])
@@ -718,7 +718,7 @@ class LeakTest(unittest.TestCase):
 
 
 FAKE_NODE = {"checks": [
-    {"id": "node.version", "area": "Node", "name": "Version", "status": "PASS", "detail": "goKaskad K-3 3.3.7.26"},
+    {"id": "node.version", "area": "Node", "name": "Version", "status": "PASS", "detail": "Kaskad K-3 PRO 3.3.7.26"},
     {"id": "exits.exit.e-1", "area": "Exits", "name": "Exit #1 FI", "status": "WARN",
      "detail": "dead, no RTT, endpoint 203.0.113.9"},
 ], "facts": {"version": "3.3.7.26", "users": 2, "sub_users": [{"name": "Мама", "links": False, "confs": True},
@@ -757,7 +757,7 @@ class MacPartTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("FAIL  Keys", out)
             self.assertIn("SKIP  Screens", out)
-            self.assertIn("goKaskad K-3 live smoke · 3.3.7.26", out)
+            self.assertIn("Kaskad K-3 PRO live smoke · 3.3.7.26", out)
             with open(os.path.join(d, "o", "report.json"), encoding="utf-8") as f:
                 rep = json.load(f)
             self.assertEqual(rep["exit_code"], 1)
@@ -790,7 +790,7 @@ class MacPartTest(unittest.TestCase):
             self.assertIn("executable wrapper", err.getvalue())
 
     def test_access_file_and_masks(self):
-        text = ("Панель goKaskad K-3\nАдрес панели: https://203-0-113-9.sslip.io/SeCrEtPaTh123/\nЛогин: admin\n"
+        text = ("Панель Kaskad K-3 PRO\nАдрес панели: https://203-0-113-9.sslip.io/SeCrEtPaTh123/\nЛогин: admin\n"
                 "Пароль: s3cret-Pass-word\n\nСертификат: Let's Encrypt\n")
         acc = M.parse_access(text)
         self.assertEqual(acc["login"], "admin")

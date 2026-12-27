@@ -1,9 +1,7 @@
 {
-  "name": "Honest VPN clean local deploy",
+  "name": "Kaskad K-3 PRO clean local deploy",
   "date": "2026-12-27",
-  "brand": "Honest VPN",
-  "bot_url": "https://t.me/Honest_vpn_8_bot",
-  "status_url": "https://status.h0nest.men/",
+  "brand": "Kaskad K-3 PRO",
   "entrypoint": "offline-bundle/bin/goinstall",
   "kaskad_pro_3": "offline-bundle/kaskad-pro-dev",
   "kaskad_version": "3.5.6",
@@ -21,10 +19,10 @@
     "old archives",
     "secret-like files"
   ],
-  "file_count": 4146,
-  "generated_at": "2026-12-26T20:30:00Z",
+  "file_count": 4149,
+  "generated_at": "2026-12-27T09:36:39Z",
   "source_repository": "https://github.com/r00t-man/srv.git",
-  "source_mode": "Honest VPN local fork; public r00t-man/srv update mirror and AWG cores; no GitHub token required; local bundle preferred",
+  "source_mode": "Kaskad K-3 PRO local fork; public r00t-man/srv update mirror and AWG cores; no GitHub token required; local bundle preferred",
   "tested_on": [
     "192.168.1.105",
     "192.168.1.111"

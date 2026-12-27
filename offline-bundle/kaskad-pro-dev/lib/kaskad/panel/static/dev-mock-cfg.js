@@ -716,7 +716,7 @@
   }
   function subPlan(u) {                                 // как userpage.sub_plan: строки по адресам, повторы — до имён
     var on = u.enabled !== false, devs = on ? (db().devices || []).filter(function (d) { return d.user === u.id; }) : [];
-    var top = subOf('user', u), brand = 'goKaskad K-3', built = buildSubPlan(u, devs, top, brand);
+    var top = subOf('user', u), brand = 'Kaskad K-3 PRO', built = buildSubPlan(u, devs, top, brand);
     return { ok: true, user: { id: u.id, name: u.name, enabled: on }, title: (top.title && top.title.value) || brand + ' · ' + u.name,
       recipe: clone(top.value), lines: built.lines, devices: built.devices };
   }
@@ -757,7 +757,7 @@
   function devSubPlan(d) {
     var u = byId(db().users, d.user) || { id: d.user, name: '', enabled: false };
     var uOn = u.enabled !== false, dOn = d.enabled !== false, active = uOn && dOn;
-    var top = subOf('device', d), brand = 'goKaskad K-3', built = buildSubPlan(u, active ? [d] : [], top, brand);
+    var top = subOf('device', d), brand = 'Kaskad K-3 PRO', built = buildSubPlan(u, active ? [d] : [], top, brand);
     return { ok: true, device: { id: d.id, name: d.name, user: u.id, enabled: active },
       user: { id: u.id, name: u.name, enabled: uOn },
       title: (top.title && top.title.value) || brand + ' · ' + d.name,

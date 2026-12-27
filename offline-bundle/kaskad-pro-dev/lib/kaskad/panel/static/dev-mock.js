@@ -62,7 +62,7 @@
        link=expired|limit  как после редиректа сервера с одноразовой ссылки (GET /login): с login=1 — объяснение на экране
                     входа, без него — тост
        inst=sstp,ocserv  ещё и эти входы установлены (по умолчанию SSTP и OpenConnect не установлены)
-       tt=1|self    TrustTunnel установлен (TT В4б, доска «goKaskad K-3 TrustTunnel и IPv6 r2»): порт 47213 tcp+udp, HTTP/3,
+       tt=1|self    TrustTunnel установлен (TT В4б, доска «Kaskad K-3 PRO TrustTunnel и IPv6 r2»): порт 47213 tcp+udp, HTTP/3,
                     устройства «Телефон Мамы», «Ноутбук Папы», «Телевизор» на связи через него; GET /api/gw/tt — форма
                     tt.show; выдача — как tt.issue (ссылка tt://, QR, файл .toml на компьютерах, вторая ссылка UDP).
                     1 — домен example.com (Let’s Encrypt), UDP общим путём; self — без домена: самоподписанный, UDP закрыт
@@ -508,8 +508,8 @@
         checked: new Date(Date.now() - 3600e3).toISOString().replace(/\.\d+Z$/, "Z"),
         error: "",
         candidates: [
-          { id: "goinstaller", present: true, fp: "SHA256:goInst9xK3m2P7vQ", repo: "anten-ka/go-installer", ours: false },
-          { id: "gokaskad", present: true, fp: "SHA256:goKsk7mP2a9Lw4Tz", repo: "anten-ka/kaskad-pro", ours: true },
+          { id: "goinstaller", present: true, fp: "SHA256:goInst9xK3m2P7vQ", repo: "r00t-man/srv", ours: false },
+          { id: "gokaskad", present: true, fp: "SHA256:goKsk7mP2a9Lw4Tz", repo: "r00t-man/srv", ours: true },
           { id: "custom", present: false, fp: "", repo: "", ours: false }
         ]
       };
@@ -518,7 +518,7 @@
   }
   function githubDoc() {
     var g = db.github;
-    return { ok: true, set: g.set, source: g.source, ours: g.source === "bot" || g.source === "config", state: g.state, checked: g.checked, error: g.error, repo: "anten-ka/kaskad-pro", ssh: githubSshDoc() };
+    return { ok: true, set: g.set, source: g.source, ours: g.source === "bot" || g.source === "config", state: g.state, checked: g.checked, error: g.error, repo: "r00t-man/srv", ssh: githubSshDoc() };
   }
   // как userpage.status: ссылка полная, только когда панель открыта из интернета
   function pageDoc(u) {
@@ -780,7 +780,7 @@
     db.forwards.forEach(function (f) { if (f._c) { pk += f._c.packets; by += f._c.bytes; } });
     var lv = liveDoc();
     var online = db.devices.filter(function (d) { return d._live && d._live.online; }).length;
-    var warnings = Q.get("warn") === "1" ? ["Установлена новая версия goKaskad K-3 — перезапустите службы после обновления (пример предупреждения)."] : [];
+    var warnings = Q.get("warn") === "1" ? ["Установлена новая версия Kaskad K-3 PRO — перезапустите службы после обновления (пример предупреждения)."] : [];
     if (LEGACY) warnings.unshift("Пробросы ведёт старый движок (iptables): панель управляет пробросами движка nftables (меню gokaskad «Движок и перенос»).");
     if (staleAlarm()) warnings.push(STALE_TEXT);
     if (offlineNow()) warnings.push(exitsDoc().offline_text);            // как api._overview_core: пул пуст, маршрут блокирует
@@ -1597,7 +1597,7 @@
     else if (kind === "vless") {
       var vr = db.inbounds.vless._record, vtls = vr.security === "tls";
       var link = "vless://3f1c2a9e-7b4d-4e2a-9c1f-mock" + d.id.slice(2) + "@" + (vtls && addrMode === "auto" ? vr.domain : effHost) + ":" + vr.port + "?encryption=none&flow=xtls-rprx-vision"
-        + (vtls ? "&security=tls&sni=" + vr.domain + "&fp=" + (vr.fp || "chrome") : "&security=reality&sni=" + vr.sni + "&fp=" + (vr.fp || "chrome") + "&pbk=" + vr.pub + "&sid=" + vr.short_id) + "&type=tcp&headerType=none#goKaskad K-3%20%C2%B7%20" + encodeURIComponent(d.name);
+        + (vtls ? "&security=tls&sni=" + vr.domain + "&fp=" + (vr.fp || "chrome") : "&security=reality&sni=" + vr.sni + "&fp=" + (vr.fp || "chrome") + "&pbk=" + vr.pub + "&sid=" + vr.short_id) + "&type=tcp&headerType=none#Kaskad K-3 PRO%20%C2%B7%20" + encodeURIComponent(d.name);
       items = [rec("qr", "VLESS — QR-код", [link], null, ["v2RayTun или Hiddify: «+» → «Сканировать QR»."]), rec("link", "VLESS — ссылка vless://", link, null, ["v2RayTun: «+» → «Импорт из буфера»."]),
         rec("fields", "VLESS — поля для ручной настройки", [["Адрес", effHost], ["Порт", String(vr.port)], ["UUID", "3f1c2a9e-7b4d-4e2a-9c1f-mock" + d.id.slice(2)], ["flow", "xtls-rprx-vision"], ["SNI", vr.sni], ["fingerprint", "chrome"], ["pbk", vr.pub], ["sid", vr.short_id]], null, [])];
     } else if (kind === "tt") items = ttItems(d, os);
@@ -1998,7 +1998,7 @@
   var SITE_IP = SRV;
   var SITE_DEVS = { sstp: ["d-f5a6b7c8", "d-3c3c0002"], ocserv: ["d-7ae67ae0"] };       // как будто у них есть эти входы
   var SITE_FAIL = {
-    port80: "Порт 80/tcp занят: проброс tcp/80 → 203.0.113.50:80 («Сайт»). Для выпуска сертификата Let's Encrypt должен временно занять этот порт. Уберите этот проброс или остановите службу, затем повторите выпуск. goKaskad K-3 чужие службы не останавливает.",
+    port80: "Порт 80/tcp занят: проброс tcp/80 → 203.0.113.50:80 («Сайт»). Для выпуска сертификата Let's Encrypt должен временно занять этот порт. Уберите этот проброс или остановите службу, затем повторите выпуск. Kaskad K-3 PRO чужие службы не останавливает.",
     limit: "Let's Encrypt временно не выдаёт сертификаты домену {d} (лимит). Повторить можно {at} UTC (через 3 ч).",
     net: "Сервер не достучался до Let's Encrypt: исходящее соединение оборвалось. Домен и порт 80 тут ни при чём — это сеть сервера или хостинга. Повторите через несколько минут; не проходит — спросите хостинг про исходящие соединения на порт 443.",
     dns: "Не удалось выпустить сертификат для {d}. Проверьте, что A-запись домена ведёт на этот сервер, а порт 80 открыт снаружи (файрвол хостинга).",
@@ -2130,7 +2130,7 @@
       b: "443 будет принимать разборщик: всё прочее — VLESS Reality, как сейчас; ссылки VLESS не меняются.",
       d: "443 будет принимать разборщик: только TrustTunnel «на 443», остальные соединения закрываются." }[sc] || "";
     if (install.length) price += " Сначала поставим: " + install.join(", ") + ".";
-    price += " Не получится — вернём как было. Перед откатом версии goKaskad K-3 выключите общий 443.";
+    price += " Не получится — вернём как было. Перед откатом версии Kaskad K-3 PRO выключите общий 443.";
     var plan = { ok: !why, why: why ? why[0] : "", text: why ? why[1] : "", scheme: sc, routes: routes, default: { a: "tls", b: "reality" }[sc] || "close",
       six: true, install: install, tt: ttOn };
     var on = sniDb.on;
@@ -2227,7 +2227,7 @@
       return later(5000, function () {
         if (CERT_FAIL && SITE_FAIL[CERT_FAIL]) throw siteRefuse(CERT_FAIL, s);
         var warns = [];
-        if (!s.email) warns.push("Почта для Let's Encrypt не задана — важные письма Let's Encrypt (об отзыве сертификата, об изменении условий) приходить не будут. За сроком сертификата goKaskad K-3 следит сам: продлевает его заранее, а если за 21 день до конца продлить не вышло — сообщает в Telegram.");
+        if (!s.email) warns.push("Почта для Let's Encrypt не задана — важные письма Let's Encrypt (об отзыве сертификата, об изменении условий) приходить не будут. За сроком сертификата Kaskad K-3 PRO следит сам: продлевает его заранее, а если за 21 день до конца продлить не вышло — сообщает в Telegram.");
         if (s.dns && !s.dns.ready && s.dns.advice) warns.push(s.dns.advice);
         if (s.cert && s.cert.staging) warns.push("У " + s.uni + " сейчас тестовый сертификат (staging) — выпускаю настоящий поверх него.");
         s.cert = { days: 89, staging: false, sha: (s.cert ? s.cert.sha : 0) + 1 }; s.certbot = true;
@@ -2410,7 +2410,7 @@
     app_shell: "Шаблон «%s» — оболочка приложения без содержимого, в браузере будет пустой экран.",
     broken_assets: "В шаблоне «%s» страница ссылается на стили и скрипты, которых в репозитории нет.",
     bad_repo: "У шаблона «%s» в каталоге недопустимый адрес репозитория — выберите другой.",
-    nokey: "Каталог шаблонов сайта лежит в закрытом репозитории goKaskad K-3, и без ключа GitHub его не скачать (шаблон «%s»).",
+    nokey: "Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать (шаблон «%s»).",
     net: "Нет связи с GitHub (raw.githubusercontent.com) — шаблон «%s» не скачан.",
     gone: "Шаблон «%s» удалён автором — выберите другой." };
   /* «Жив ли шаблон» (3.2.21): кэш сервера (TPL_HEALTH: id → state) и пакетная проверка страницы. Состояние — по
@@ -2427,9 +2427,9 @@
   var MASK_TEXT = {
     no_domain: "Для сайта сначала задайте домен: kaskadctl site domain <имя>.",
     no_cert: "Для сайта нужен действующий боевой сертификат Let's Encrypt для {d}. Сначала выпустите его: kaskadctl site cert issue (тестовый --staging для сайта не подходит).",
-    port443: "Порт 443/tcp занят: проброс tcp/443 → 10.77.1.20:443 («Игровой сервер»). Сайт на домене не сможет открыться. Оставьте режим «домен», перенесите протокол на другой порт или дождитесь режима 4.1 «всё на 443»; чужую службу goKaskad K-3 не останавливает.",
+    port443: "Порт 443/tcp занят: проброс tcp/443 → 10.77.1.20:443 («Игровой сервер»). Сайт на домене не сможет открыться. Оставьте режим «домен», перенесите протокол на другой порт или дождитесь режима 4.1 «всё на 443»; чужую службу Kaskad K-3 PRO не останавливает.",
     neighbour: "На 443 уже настроен nginx соседа (govless). Оставьте режим «домен», перенесите его протокол или дождитесь режима 4.1 «всё на 443».",
-    port80: "Порт 80/tcp занят: проброс tcp/80 → 203.0.113.50:80 («Сайт»). Сайту он нужен для перехода с http на https и для продления сертификата Let's Encrypt. Уберите этот проброс или остановите службу, затем повторите. goKaskad K-3 чужие службы не останавливает.",
+    port80: "Порт 80/tcp занят: проброс tcp/80 → 203.0.113.50:80 («Сайт»). Сайту он нужен для перехода с http на https и для продления сертификата Let's Encrypt. Уберите этот проброс или остановите службу, затем повторите. Kaskad K-3 PRO чужие службы не останавливает.",
     apt: "Не удалось поставить nginx для сайта: apt-get install nginx: не удалось получить блокировку /var/lib/dpkg/lock-frontend — её держит процесс 2481 (unattended-upgr).",
     nginx_test: "nginx не принял настройки сайта: nginx: [emerg] duplicate listen options for [::]:443 in /etc/nginx/sites-enabled/other-site:12. Прежний файл возвращён; проверьте конфигурацию nginx соседа."
   };
@@ -2459,10 +2459,10 @@
     if (!CATALOG_FAIL) return null;
     var keyFixed = !!db.ghSaved;
     if ((CATALOG_FAIL === "nokey" || CATALOG_FAIL === "bad") && keyFixed) return null;
-    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта лежит в закрытом репозитории goKaskad K-3, и без ключа GitHub его не скачать. Задайте ключ (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "nokey", needs_key: true });
+    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать. Задайте ключ (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "nokey", needs_key: true });
     if (CATALOG_FAIL === "bad") return httpErr(409, "GitHub не принял ключ (ответ 401) — каталог шаблонов сайта не скачан. Проверьте ключ GitHub (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "bad", needs_key: true });
     if (CATALOG_FAIL === "net") return httpErr(500, "Нет связи с GitHub (raw.githubusercontent.com) — каталог шаблонов сайта не скачан. Проверьте интернет на сервере и повторите.", 1, { reason: "net" });
-    return httpErr(500, "В репозитории goKaskad K-3 (ветки main, test) нет каталога шаблонов сайта — обновите goKaskad K-3 и повторите.", 1, { reason: "missing" });
+    return httpErr(500, "В репозитории Kaskad K-3 PRO (ветки main, test) нет каталога шаблонов сайта — обновите Kaskad K-3 PRO и повторите.", 1, { reason: "missing" });
   }
   function tplPick(id) {
     if (id === null) { var pool = MOCK_TPLS.filter(function (t) { return t.category !== "portfolio"; }); return pool[Math.floor(Math.random() * pool.length)]; }
@@ -2680,7 +2680,7 @@
   function backupDoc(body) {
     var text = typeof body.file === "string" ? body.file : "";
     if (!text.trim()) throw httpErr(400, "Выберите файл копии (.kbk).", 2);
-    if (text.indexOf("KASKAD-BACKUP 1") !== 0 && text.indexOf("KASKAD-BACKUP 2") !== 0) throw httpErr(400, "Это не файл копии goKaskad K-3 (его делает «Скачать копию» в панели или меню 16).", 2);
+    if (text.indexOf("KASKAD-BACKUP 1") !== 0 && text.indexOf("KASKAD-BACKUP 2") !== 0) throw httpErr(400, "Это не файл копии Kaskad K-3 PRO (его делает «Скачать копию» в панели или меню 16).", 2);
     var head = {};
     try { head = JSON.parse(text.split("\n")[1] || "{}"); } catch (e) { throw httpErr(400, "Файл копии повреждён (не сходится контрольная сумма) — скачайте или скопируйте его заново.", 2); }
     var isPlain = head.cipher === "none";
@@ -5046,7 +5046,7 @@
         db.githubSsh.error = "";
         db.githubSsh.checked = new Date().toISOString().replace(/\.\d+Z$/, "Z");
         bump();
-        return Object.assign(githubDoc(), { ssh_result: { ok: true, tier: db.githubSsh.active_tier || "goinstaller", repo: db.githubSsh.custom_repo || "anten-ka/go-installer" } });
+        return Object.assign(githubDoc(), { ssh_result: { ok: true, tier: db.githubSsh.active_tier || "goinstaller", repo: db.githubSsh.custom_repo || "r00t-man/srv" } });
       }
       if (!db.github.set) throw httpErr(400, "Ключ GitHub не задан.", null);
       db.github.state = "ok"; db.github.error = ""; db.github.checked = new Date().toISOString().replace(/\.\d+Z$/, "Z");
@@ -5994,7 +5994,7 @@
       var read = { actions: ["session_check", "balance", "services", "invoices"], visual: true, login: true };
       return { ok: true, browser: { available: true, chromium: true, capabilities: { adminvps: read, cloudvps: read, aeza: { actions: ["session_check", "services", "balance"], mode: "api", visual: false, order_terms: ["hour", "day", "week", "month", "year"] } } },
         partners: [
-          { id: "adminvps", name: "AdminVPS", families: [4], promos: ["OFF60", "antenka20", "antenka6", "antenka12"], url: "https://example.com/adminvps" },
+          { id: "adminvps", name: "AdminVPS", families: [4], promos: ["OFF60"], url: "https://example.com/adminvps" },
           { id: "cloudvps", name: "Cloud VPS", families: [4], promos: ["OFF60"], url: "https://example.com/cloudvps" },
           { id: "aeza", name: "Aeza", families: [4, 6], promos: [], url: "https://example.com/aeza" }
         ], sessions: [{ provider: "adminvps", account_id: "default", status: "active", checked_at: w2.lastXP || (w2.lastXP = nowS()), enabled: w2.xpEnabled !== false }],

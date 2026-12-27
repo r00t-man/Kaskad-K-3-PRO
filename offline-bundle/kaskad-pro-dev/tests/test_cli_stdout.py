@@ -41,7 +41,7 @@ class SafeStdoutTest(unittest.TestCase):
             self.assertEqual(r.stdout, want, (call, r.stderr))
 
     def test_the_version_a_parser_reads(self):
-        # REV-26-last A3: «kaskadctl version» went from 2 words («Kaskad 3.3.7.25») to 3 («goKaskad K-3 3.3.7.26»).
+        # REV-26-last A3: «kaskadctl version» went from 2 words («Kaskad 3.3.7.25») to 3 («Kaskad K-3 PRO 3.3.7.26»).
         # Who reads it: tools/k3_install_test.sh (the whole line), the live smoke check (the first dotted number);
         # MCP and the rest take --json; install.sh only its exit code; goInstaller and the migration read
         # KASKAD_VERSION= of the file. No one takes the 2nd word. The version is the last word and the only number
@@ -57,7 +57,7 @@ class SafeStdoutTest(unittest.TestCase):
                                timeout=60, env=dict(os.environ, LC_ALL="C.UTF-8"))
             self.assertEqual(r.returncode, 0, r.stderr)
             out[flag] = r.stdout.decode("utf-8")
-        self.assertEqual(out[""], "goKaskad K-3 %s\n" % __version__)
+        self.assertEqual(out[""], "Kaskad K-3 PRO %s\n" % __version__)
         self.assertEqual(out[""].split()[-1], __version__)
         self.assertEqual(re.findall(r"\b\d+\.\d+(?:\.\d+){0,2}\b", out[""]), [__version__])
         self.assertEqual(json.loads(out["--json"]), {"version": __version__})

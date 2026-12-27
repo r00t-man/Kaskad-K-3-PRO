@@ -192,13 +192,13 @@ class Sn7InheritanceChainTest(unittest.TestCase):
 
 class SubrecipeV2DeliveryTest(RecipeCase):
     def test_clean_names_prefix_and_custom_row_names_in_subscription(self):
-        # Enable clean_names: drops "goKaskad K-3 · " from all keys and profile-title
+        # Enable clean_names: drops "Kaskad K-3 PRO · " from all keys and profile-title
         self.own({"v": 2, "clean_names": True, "rows": [{"kind": "vless"}, {"kind": "awg2"}]})
         doc = self.doc()
         names = [name_of(ln) for ln in doc["links"]]
         self.assertTrue(names)
         for nm in names:
-            self.assertFalse(nm.startswith("goKaskad K-3"), nm)
+            self.assertFalse(nm.startswith("Kaskad K-3 PRO"), nm)
         self.assertEqual(names[0], "VLESS \u00b7 \u0422\u0435\u043b\u0435\u0444\u043e\u043d")
         self.assertEqual(names[1], "AmneziaWG 2.0 \u00b7 \u0422\u0435\u043b\u0435\u0444\u043e\u043d")
 
@@ -275,10 +275,10 @@ class SubrecipeV2DeliveryTest(RecipeCase):
             self.assertEqual(len(dev_doc["links"]), 1)
             # addr_mode="auto" falls back to ADDR_MAIN (192.0.2.55 from give, overriding parent's "domain")
             self.assertIn("@%s:" % ip_pub, dev_doc["links"][0])
-            # clean_names=True overrides parent's prefix="Home" (no "Home" and no "goKaskad K-3")
+            # clean_names=True overrides parent's prefix="Home" (no "Home" and no "Kaskad K-3 PRO")
             nm = name_of(dev_doc["links"][0])
             self.assertFalse(nm.startswith("Home"), nm)
-            self.assertFalse(nm.startswith("goKaskad K-3"), nm)
+            self.assertFalse(nm.startswith("Kaskad K-3 PRO"), nm)
             self.assertEqual(nm, "VLESS \u00b7 \u0422\u0435\u043b\u0435\u0444\u043e\u043d")
             self.assertTrue(dev_doc["clean_names"])
             self.assertIsNone(dev_doc["prefix"])

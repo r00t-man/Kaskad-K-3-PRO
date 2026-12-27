@@ -1,4 +1,4 @@
-"""goKaskad K-3 3.3.7.26 — the new name (fix-26-name), a one-time link spent only by the button «Войти» (S-1), downloads
+"""Kaskad K-3 PRO 3.3.7.26 — the new name (fix-26-name), a one-time link spent only by the button «Войти» (S-1), downloads
 redirected to https only (U-2), the fence of the gateway's xray off the devices' networks, private ranges and the node's
 own addresses (U-1, U1-a/b/c), HSTS on the domain (M-1), incy first in «Подписка» (fix-26-sub), the fixes of
 «Выходы», the header, the user pages (fix-26-ui, fix-26-user), the 30-day strip, the journal, the IP certificate retry
@@ -27,7 +27,7 @@ from tests.test_selfupdate_proto_redir import sh_function
 _flat, _bullets, _item = r15._flat, r15._bullets, r15._item
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REV25 = "40df6156b82443afa46974774df2282da0916687"        # Kaskad 3.3.7.25 as released to test
-NAME = "goKaskad K-3"
+NAME = "Kaskad K-3 PRO"
 
 
 def _git(*args):
@@ -81,7 +81,7 @@ class Release33726Test(unittest.TestCase):
         self.assertEqual(kaskad.__version__, "3.5.6")
         m = re.search(r'(?m)^KASKAD_VERSION="([^"]+)"', text("install.sh")[:4096])
         self.assertEqual(m.group(1), kaskad.__version__)
-        self.assertRegex(self.readme, r"(?m)^## goKaskad K-3 \(версии [^)]*, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
+        self.assertRegex(self.readme, r"(?m)^## Kaskad K-3 PRO \(версии [^)]*, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
         first = re.compile(r"(?m)^\*\*(\d+(?:\.\d+){1,3}) — ").search(self.readme, self.readme.index("### Что нового"))
         self.assertEqual(first.group(1), "3.5.6")
         self.assertLess(self.readme.index("*In English.* **3.3.7.27 — "), self.readme.index("**3.3.7.26 — "))
@@ -101,13 +101,13 @@ class Release33726Test(unittest.TestCase):
     # ── the entry as a whole ───────────────────────────────────────────────────
 
     def test_sixteen_items_both_languages(self):
-        heads = {"ru": ("Новое имя — goKaskad K-3:", "Ссылка входа в панель и ссылка быстрой настройки",
+        heads = {"ru": ("Новое имя — Kaskad K-3 PRO:", "Ссылка входа в панель и ссылка быстрой настройки",
                         "Обновление из меню 11 и скачивание с GitHub", "xray шлюза больше не открывает соединения",
                         "Панель на домене с действующим сертификатом", "Вкладка «Подписка»",
                         "«Выдать настройки» › «Подписка», блок «Как увидит приложение»:", "«Выходы › Все выходы»:", "Шапка:", "«Пользователи и устройства» и «Обзор»",
                         "«Скопировать» новой ссылки подписки", "«Обзор», полоса «30 дней»:", "Журнал:",
                         "Сертификат на IP-адрес сервера", "`kaskadctl gw`:", "Протоколу больше нельзя назначить порт"),
-                 "en": ("The new name is goKaskad K-3:", "A sign-in link of the panel and a quick setup link",
+                 "en": ("The new name is Kaskad K-3 PRO:", "A sign-in link of the panel and a quick setup link",
                         "The update from menu 11 and the downloads from GitHub",
                         "The gateway's xray no longer opens connections", "The panel on a domain with a valid certificate",
                         "The tab «Subscription»", "«Issue settings» › «Subscription», the block «How the app will see it»:",
@@ -145,21 +145,21 @@ class Release33726Test(unittest.TestCase):
         if old is not None:
             self.assertEqual(re.findall(r'"PayloadIdentifier": ("[^"]+")', old), ids)
         for lang in ("ru", "en"):
-            it = self.item(lang, "Новое имя — goKaskad K-3:", "The new name is goKaskad K-3:")
-            for w in ("«Kaskad»", "«Kaskad PRO»", "«goKaskad PRO»", "«Kaskad IKEv2»", ".conf", "IKEv2"):
+            it = self.item(lang, "Новое имя — Kaskad K-3 PRO:", "The new name is Kaskad K-3 PRO:")
+            for w in ("«Kaskad»", "«Kaskad PRO»", "«Kaskad K-3 PRO»", "«Kaskad IKEv2»", ".conf", "IKEv2"):
                 self.assertIn(w, it, (lang, w))
         # the VPN list of an iPhone or a Mac shows UserDefinedName = ikev2.NAME, kept too (REV-26-release 3)
         from kaskad.gw.inbounds import ikev2
         self.assertEqual(ikev2.NAME, "Kaskad IKEv2")
         self.assertIn('"UserDefinedName": name,', native)
-        self.assertIn("iPhone и Mac («Kaskad IKEv2»)", self.item("ru", "Новое имя — goKaskad K-3:", ""))
-        self.assertIn("on an iPhone and a Mac («Kaskad IKEv2»)", self.item("en", "", "The new name is goKaskad K-3:"))
+        self.assertIn("iPhone и Mac («Kaskad IKEv2»)", self.item("ru", "Новое имя — Kaskad K-3 PRO:", ""))
+        self.assertIn("on an iPhone and a Mac («Kaskad IKEv2»)", self.item("en", "", "The new name is Kaskad K-3 PRO:"))
         # REV-26-last: an old version keeps the old name in the backups and the migration (migrate.cli.edition_label),
         # a backup names its version «версия {v}» (the panel bk.version, the wizard imp.bakVersion, the SSH BAK_FROM)
         from kaskad import i18n
         from kaskad.migrate import cli as mcli
         for lang, ver in (("ru", "версия"), ("en", "version")):
-            it = self.item(lang, "Новое имя — goKaskad K-3:", "The new name is goKaskad K-3:")
+            it = self.item(lang, "Новое имя — Kaskad K-3 PRO:", "The new name is Kaskad K-3 PRO:")
             with i18n.use_lang(lang):
                 old, new = mcli.edition_label("k3", "3.2.13"), mcli.edition_label("k3", "3.3.7.26")
             self.assertEqual(old, "Kaskad 3.2.13")
@@ -416,7 +416,7 @@ class Release33726Test(unittest.TestCase):
                  ("no steps: the data and the settings are the same", "`kaskadctl gw apply`", "kaskad-ipcert.timer",
                   "3.3.7.25 knows it", "up to 2 years", "«30 days»", "by a preview robot"))):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("kaskad-pro/%s/install.sh" % REV25, p, lang)
+            self.assertIn("r00t-man/srv/%s/install.sh" % REV25, p, lang)
             self.assertIn("--proto-redir =https", p, lang)                                 # review 3.3.7.22 F5
             self.assertIn("3.3.7.26", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             blocks = re.findall(r"```bash (.*?) ```", p)

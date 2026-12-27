@@ -2554,7 +2554,7 @@ def subscription(req):
     _seen(fresh, data.get("seen"))
     body = _b64("\n".join(links)).encode("ascii")
     # 3.3.7.16 Ф9 + q14: the name of the subscription in the app — the title of the recipe (the user's, else his
-    # group's); none — «goKaskad K-3 · <name>» as before (or clean name / custom prefix in v2)
+    # group's); none — «Kaskad K-3 PRO · <name>» as before (or clean name / custom prefix in v2)
     title = _sub_profile_title(data, fresh.get("name") or "")
     uinfo = _sub_userinfo_for(fresh.get("id"))
     return Response(200, body, _sub_headers(title, support_url=data.get("support_url"), userinfo=uinfo))

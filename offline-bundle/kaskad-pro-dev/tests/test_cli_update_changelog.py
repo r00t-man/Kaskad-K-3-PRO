@@ -9,7 +9,7 @@ from kaskad import cli, cli_update, errors, paths, sysrun
 from kaskad.i18n import use_lang
 from tests.helpers import RootCase
 
-SAMPLE_README = """# goKaskad K-3
+SAMPLE_README = """# Kaskad K-3 PRO
 
 ### Что нового
 
@@ -117,20 +117,20 @@ class CliUpdateChangelogTest(RootCase):
     def test_redirect_handler_blocks_downgrade_and_strips_auth_cross_host(self):
         h = cli_update._SafeHttpsRedirect()
         req = cli_update.urllib.request.Request(
-            "https://raw.githubusercontent.com/anten-ka/kaskad-pro/dev/README.md",
+            "https://raw.githubusercontent.com/r00t-man/srv/dev/README.md",
             headers={"Authorization": "Bearer ghp_SECRET"},
         )
         for bad_url in (
             "http://raw.githubusercontent.com/x",
             "https://evil.example.com/README.md",
-            "https://raw.githubusercontent.com:8443/anten-ka/kaskad-pro/dev/README.md",
-            "https://evil@raw.githubusercontent.com/anten-ka/kaskad-pro/dev/README.md",
-            "https://user:pass@raw.githubusercontent.com/anten-ka/kaskad-pro/dev/README.md",
+            "https://raw.githubusercontent.com:8443/r00t-man/srv/dev/README.md",
+            "https://evil@raw.githubusercontent.com/r00t-man/srv/dev/README.md",
+            "https://user:pass@raw.githubusercontent.com/r00t-man/srv/dev/README.md",
         ):
             with self.assertRaises(urllib.error.URLError, msg=bad_url):
                 h.redirect_request(req, None, 302, "Found", {}, bad_url)
         r_same = h.redirect_request(
-            req, None, 302, "Found", {}, "https://raw.githubusercontent.com/anten-ka/kaskad-pro/main/README.md"
+            req, None, 302, "Found", {}, "https://raw.githubusercontent.com/r00t-man/srv/main/README.md"
         )
         self.assertIsNotNone(r_same)
         self.assertEqual(r_same.get_header("Authorization"), "Bearer ghp_SECRET")

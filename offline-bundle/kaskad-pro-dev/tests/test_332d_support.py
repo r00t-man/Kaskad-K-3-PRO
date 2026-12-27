@@ -63,7 +63,7 @@ class TableTest(unittest.TestCase):
         self.assertIn("5.2 Alpha 11", e("awg3", "keenetic")["min"]["ru"])
         self.assertIn("AWG Manager", e("awg3", "keenetic")["note"]["ru"])
         self.assertEqual(e("vless", "mikrotik")["level"], "workaround")
-        self.assertEqual(e("vless", "mikrotik")["guide"]["ru"], "https://anten-ka.com/guides/no30/")
+        self.assertEqual(e("vless", "mikrotik")["guide"]["ru"], "https://github.com/r00t-man/srv/blob/main/INSTALL.md")
         self.assertEqual(e("awg3", "huawei")["level"], "none")
         self.assertEqual(e("pptp", "ios")["level"], "none")
         self.assertEqual(e("l2tp", "android")["level"], "none")
@@ -147,7 +147,7 @@ class SupportTest(unittest.TestCase):
             self.assertEqual(s["levels"]["l2tp"], "native")
             w = install_apps.support("vless", "mikrotik", install_apps.alternatives("vless", "mikrotik"))
             self.assertEqual(w["text"], "MikroTik не умеет VLESS штатно. Можно обходным путём:")
-            self.assertIn("Инструкция: https://anten-ka.com/guides/no30/", w["hints"])
+            self.assertIn("Инструкция: https://github.com/r00t-man/srv/blob/main/INSTALL.md", w["hints"])
             self.assertTrue(w["hints"][-1].startswith("Другие протоколы для этой системы: WireGuard"))
             k = install_apps.support("awg3", "keenetic", [])
             self.assertEqual(k["text"], "")
@@ -231,10 +231,10 @@ class ConfNameTest(unittest.TestCase):
                         self.assertTrue(name.endswith("-" + issue_os.conf_code(kind)), name)
 
     def test_brand_in_apps_stays(self):
-        self.assertEqual(issue_os.app_label("VLESS"), "goKaskad K-3 · VLESS")
+        self.assertEqual(issue_os.app_label("VLESS"), "Kaskad K-3 PRO · VLESS")
         # owner, T-M6-332c №9: the device's name after the protocol (vless «#…», the subscription, vpn:// description)
-        self.assertEqual(issue_os.app_label("VLESS", "iPhone  Маши "), "goKaskad K-3 · VLESS · iPhone Маши")
-        self.assertEqual(issue_os.app_label("AmneziaWG 3.1", "Ноутбук"), "goKaskad K-3 · AmneziaWG 3.1 · Ноутбук")
+        self.assertEqual(issue_os.app_label("VLESS", "iPhone  Маши "), "Kaskad K-3 PRO · VLESS · iPhone Маши")
+        self.assertEqual(issue_os.app_label("AmneziaWG 3.1", "Ноутбук"), "Kaskad K-3 PRO · AmneziaWG 3.1 · Ноутбук")
         self.assertIn('issue_os.app_label("VLESS", device.get("name")', _read("lib/kaskad/gw/inbounds/vless.py"))
         self.assertIn('issue_os.app_label("AmneziaWG %s" % line, dev.get("name"))', _read("lib/kaskad/gw/inbounds/awg.py"))
 

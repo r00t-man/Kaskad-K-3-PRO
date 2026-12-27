@@ -252,7 +252,7 @@ hysteria2://<auth>@<host>:<port>[,<hop>]/?sni=<sni>&obfs=salamander&obfs-passwor
 ```
 
 - `host` — домен узла или IP (правило владельца: проверяем оба) (D-001). Пример в тестах и справке — `example.com`.
-- `#…` — `issue_os.app_label` («goKaskad PRO · Hysteria2 · <устройство>»), процентное кодирование. Подпись входа
+- `#…` — `issue_os.app_label` («Kaskad K-3 PRO · Hysteria2 · <устройство>»), процентное кодирование. Подпись входа
   (`label`) сюда **не** попадает (`SPEC-stage1-rename.md`).
 - QR — та же ссылка. **`lib/kaskad/qr.py:52`** `qr_for` — ветка `hysteria2://`, `MAX_PARTS = 2` (`qr.py:94`). Длина
   ссылки — до ~400+ знаков с кириллическим именем в `#` (процентное кодирование утраивает байты); в одну-две части

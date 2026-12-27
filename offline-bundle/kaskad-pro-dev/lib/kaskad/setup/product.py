@@ -9,7 +9,7 @@ from .. import __version__
 from ..i18n import tr
 
 ID = "kaskad"
-NAME = "goKaskad K-3"
+NAME = "Kaskad K-3 PRO"
 CMD = "kaskadctl setup link"
 SSH = "setup.product.ssh"                       # a key of the catalog: ssh() gives the words
 

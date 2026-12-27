@@ -84,7 +84,7 @@ class Release33725Test(unittest.TestCase):
         self.assertEqual(kaskad.__version__, "3.5.6")
         m = re.search(r'(?m)^KASKAD_VERSION="([^"]+)"', text("install.sh")[:4096])
         self.assertEqual(m.group(1), kaskad.__version__)
-        self.assertRegex(self.readme, r"(?m)^## goKaskad K-3 \(версии [^)]*, 3\.3\.7\.23, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
+        self.assertRegex(self.readme, r"(?m)^## Kaskad K-3 PRO \(версии [^)]*, 3\.3\.7\.23, 3\.3\.7\.24, 3\.3\.7\.25, 3\.3\.7\.26, 3\.3\.7\.27, 3\.3\.7\.28, 3\.4, 3\.4\.1, 3\.4\.2, 3\.4\.3, 3\.4\.4, 3\.4\.5, 3\.4\.6, 3\.4\.7, 3\.4\.8, 3\.4\.9, 3\.4\.10, 3\.4\.11, 3\.5, 3\.5\.1, 3\.5\.2, 3\.5\.3, 3\.5\.4, 3\.5\.5 и 3\.5\.6\)")
         first = re.compile(r"(?m)^\*\*(\d+(?:\.\d+){1,3}) — ").search(self.readme, self.readme.index("### Что нового"))
         self.assertEqual(first.group(1), "3.5.6")
         self.assertLess(self.readme.index("*In English.* **3.3.7.26 — "), self.readme.index("**3.3.7.25 — "))
@@ -236,7 +236,7 @@ class Release33725Test(unittest.TestCase):
                  ("the data and the settings are the same", "one step", "`kaskadctl gw apply`",
                   "names everyone again", "After the installation remove the DNS service of «Russian sites direct»"))):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("kaskad-pro/%s/install.sh" % REV24, p, lang)
+            self.assertIn("r00t-man/srv/%s/install.sh" % REV24, p, lang)
             self.assertIn("--proto-redir =https", p, lang)                                 # review 3.3.7.22 F5
             self.assertIn("3.3.7.25", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             blocks = re.findall(r"```bash (.*?) ```", p)

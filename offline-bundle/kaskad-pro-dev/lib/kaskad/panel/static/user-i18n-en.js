@@ -52,7 +52,7 @@ window.KASKAD_USER_I18N = {
   router_of: 'Router {b}',
   devices: 'Devices',
   personal: 'This link is personal — don’t share it.',
-  brand: 'goKaskad K-3',
+  brand: 'Kaskad K-3 PRO',
   quota_left: 'Traffic remaining',
   quota_of: '{left} of {total}',
   quota_until: 'Access until {date}',

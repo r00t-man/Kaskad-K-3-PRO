@@ -700,7 +700,7 @@
     const out = [];
     if (!inSheet) {
       out.push(h("div", { class: "qs-brand" }, h("img", { class: "qs-logo", src: "k3-setup.png", alt: "" }),
-        h("div", { class: "qs-brand__t" }, h("span", { class: "qs-brand__name", text: p.name || "goKaskad K-3" }),
+        h("div", { class: "qs-brand__t" }, h("span", { class: "qs-brand__name", text: p.name || "Kaskad K-3 PRO" }),
           ip() ? h("span", { class: "qs-brand__ip", text: ip() }) : null)));
       out.push(h("div", { class: "qs-rail__progress" }, h("span", { class: "qs-caption", text: t("rail.caption") }),
         h("span", { class: "qs-rail__t", text: atWelcome ? t("rail.entry", { n: st.length, w: tn("c.stages", st.length) }) : t("rail.stepOf", { i: rl.position, n: rl.total }) }),
@@ -795,7 +795,7 @@
     let cap, title, why;
     if (kind === "welcome") {
       const noDom = arr(rl.stages).filter((x) => x.kind !== "domain").reduce((a, x) => a + x.range[1], 0);
-      cap = t("head.welcomeCap", { name: p.name || "goKaskad K-3" }); title = t("head.welcome"); why = t("head.welcomeWhy", { n: noDom });
+      cap = t("head.welcomeCap", { name: p.name || "Kaskad K-3 PRO" }); title = t("head.welcome"); why = t("head.welcomeWhy", { n: noDom });
     } else {
       const k = kind === "done" && classic() ? "doneClassic" : kind;
       cap = t("head.cap", { i: pad2(c ? c.n : 0), n: pad2(rl.total), range: rng(c ? c.range : null) });

@@ -102,7 +102,7 @@ class FormatTest(SubCase):
         r = self.sub(self.sub_token())
         title = r.headers["profile-title"]
         self.assertTrue(title.startswith("base64:"))
-        self.assertEqual(base64.b64decode(title[7:]).decode("utf-8"), "goKaskad K-3 · %s" % NAME1)
+        self.assertEqual(base64.b64decode(title[7:]).decode("utf-8"), "Kaskad K-3 PRO · %s" % NAME1)
         self.assertEqual(r.headers["profile-update-interval"], "12")
         self.assertEqual(r.headers["Cache-Control"], "no-store")
         self.assertNotIn("Content-Disposition", r.headers)

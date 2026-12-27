@@ -112,7 +112,7 @@
     'graph.rules.toRoute': '→ via route',
     'graph.rules.toDirect': '→ direct',
     'graph.rules.toBlock': '→ block',
-    'graph.rules.soon': 'This version of the goKaskad K-3 core doesn’t support routing rules profiles: all traffic follows routes (“All via exit”).',
+    'graph.rules.soon': 'This version of the Kaskad K-3 PRO core doesn’t support routing rules profiles: all traffic follows routes (“All via exit”).',
     'graph.rules.ruOff': '→ via route for now',
     'graph.rules.notLoaded': 'Russian networks aren’t loaded into the kernel table{why} — for now all traffic follows the route{at}.',
     'graph.rules.nextTry': ', retrying at {at}',

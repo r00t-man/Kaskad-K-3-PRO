@@ -1,4 +1,4 @@
-"""The GitHub key of the node (a personal access token): the private repository anten-ka/kaskad-pro gives the
+"""The GitHub key of the node (a personal access token): the private repository r00t-man/srv gives the
 AmneziaWG core (``bin/``) and the updates of gokaskad only with it.
 
 One order of lookup for everybody (install.sh ``kaskad_gh_token``, ``kaskad.gw.inbounds.awg.gh_token``):
@@ -37,7 +37,7 @@ from . import paths, util
 from .i18n import tr
 
 KEY_RE = re.compile(r"(?:ghp_|github_pat_)[A-Za-z0-9_]{20,240}")           # whole string (fullmatch): no "\n" at the end
-REPO = os.environ.get("AWG_REPO") or "r00t-man/srv"   # the public Honest VPN mirror of the core (awg.CORE_REPO)
+REPO = os.environ.get("AWG_REPO") or "r00t-man/srv"   # the public r00t-man/srv mirror of the core (awg.CORE_REPO)
 REFS = ("main", "test")                                     # its branches, in the order fetch_core tries them
 CORE_PATH = os.environ.get("AWG_CORE_PATH") or (
     "offline-bundle/kaskad-pro-dev/bin" if REPO == "r00t-man/srv" else "bin")
@@ -300,7 +300,7 @@ def ssh_status(last=None):
     pref = ssh_doc.get("tier") if ssh_doc.get("tier") in SSH_TIERS + ("auto",) else "auto"
     custom_repo = ssh_doc.get("custom_repo") if valid_repo(ssh_doc.get("custom_repo") or "") else ""
     cands = []
-    default_repos = {"goinstaller": "anten-ka/go-installer", "gokaskad": REPO, "custom": custom_repo}
+    default_repos = {"goinstaller": "r00t-man/srv", "gokaskad": REPO, "custom": custom_repo}
     found = {}
     for tier in SSH_TIERS:
         p, fp = _find_ssh_key(tier)
@@ -392,7 +392,7 @@ def check_ssh(tier=None, repo=None, timeout=CHECK_TIMEOUT):
         return {"ok": False, "reason": "missing", "error": "SSH deploy key not found"}
     target_repo = (str(repo).strip() if repo else "") or (
         st["custom_repo"] if chosen_tier == "custom" and st["custom_repo"] else (
-            "anten-ka/go-installer" if chosen_tier == "goinstaller" else REPO
+            "r00t-man/srv" if chosen_tier == "goinstaller" else REPO
         )
     )
     if target_repo and not valid_repo(target_repo):

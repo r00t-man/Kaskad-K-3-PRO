@@ -50,7 +50,7 @@ import urllib.parse
 
 PASS, WARN, FAIL, SKIP = "PASS", "WARN", "FAIL", "SKIP"
 RANK = {PASS: 0, SKIP: 0, WARN: 1, FAIL: 2}
-BRAND = "goKaskad K-3"
+BRAND = "Kaskad K-3 PRO"
 SMOKE_USER_RE = re.compile(r"^zz-smoke-[0-9a-f]{6}$")
 SMOKE_NS_RE = re.compile(r"^kss[0-9a-f]{6}$")
 SMOKE_TMP_RE = re.compile(r"^k3smoke-[A-Za-z0-9_]+$")
@@ -69,7 +69,7 @@ _FILE_EXT = frozenset(("json", "py", "sh", "log", "conf", "service", "timer", "s
                        "key", "env", "yaml", "yml", "toml", "ini", "gz", "zip", "tar", "deb", "lock", "pid", "sock",
                        "tmp", "bak", "old", "new", "list", "d", "so", "ko", "img", "csv", "tsv", "svg", "jpg", "gif",
                        "webm", "mp4", "mount", "slice", "scope", "wants", "requires"))
-_VER_CTX = re.compile(r"(?:\bv|верси\w*|version|выпуск\w*|release|update\w*|обновлени\w*|kaskad|K-3)\s*:?\s*$", re.I)
+_VER_CTX = re.compile(r"(?:\bv|верси\w*|version|выпуск\w*|release|update\w*|обновлени\w*|Kaskad K-3 PRO|goKaskad K-3|kaskad|K-3)\s*:?\s*$", re.I)
 _P_LINK = re.compile(r"\b(vless|vmess|trojan|ssr?|hy2|hysteria2?|tuic|vpn|wireguard|awg|wg|socks5?|amneziawg|anytls|"
                      r"tt|trusttunnel|naive\+https)://[^\s\"'<>]+", re.I)
 _P_URL = re.compile(r"\b(https?)://[^\s\"'<>]+", re.I)
@@ -132,7 +132,7 @@ def mask_text(text, known=(), keep=()):
         if ip in keep or not _is_ip4(ip):
             return ip
         if _VER_CTX.search(m.string[max(0, m.start() - 24):m.start()]):
-            return ip                                  # «Версия 3.3.7.25», «goKaskad K-3 3.3.7.25»
+            return ip                                  # «Версия 3.3.7.25», «Kaskad K-3 PRO 3.3.7.25»
         return "<ip>"
     s = _P_IP4.sub(ip4, s)
 
@@ -198,7 +198,7 @@ def worst(statuses):
 
 
 def parse_version(text):
-    """«goKaskad K-3 3.3.7.25» → «3.3.7.25»; None when there is no version."""
+    """«Kaskad K-3 PRO 3.3.7.25» → «3.3.7.25»; None when there is no version."""
     m = re.search(r"\b(\d+\.\d+\.\d+(?:\.\d+)?)\b", text or "")
     return m.group(1) if m else None
 
@@ -1382,7 +1382,7 @@ def cleanup_e2e(ns, made):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="goKaskad K-3 live smoke — node side")
+    ap = argparse.ArgumentParser(description="Kaskad K-3 PRO live smoke — node side")
     ap.add_argument("--lib", default="/opt/kaskad/lib/current")
     ap.add_argument("--e2e", action="store_true")
     ap.add_argument("--deadline", type=float, default=75.0, help="seconds the e2e part may take before it is undone")

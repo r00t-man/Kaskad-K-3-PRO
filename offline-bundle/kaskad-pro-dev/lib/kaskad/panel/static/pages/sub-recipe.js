@@ -30,7 +30,7 @@
   const PREFIX_MAX = 32, ROW_NAME_MAX = 64, NAME_MAX = 96;
   const ADDR_MODES = ["auto", "domain", "ip"];
   const ADDR_V2 = ["domain", "ip"];
-  const BRAND = "goKaskad K-3";
+  const BRAND = "Kaskad K-3 PRO";
   // Safe placeholder renderer matching gw/subrecipe.py render_row_name ({device}/{user}/{protocol}/{brand})
   function renderRowName(pattern, vars) {
     const p = str(pattern).trim();

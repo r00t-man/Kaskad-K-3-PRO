@@ -42,7 +42,7 @@ class NodePresentWordsTest(unittest.TestCase):
         with use_lang("ru"):
             same = self.flow.text("E_NODE_PRESENT", {"host": "192.0.2.11", "node": NID, "name": "Вена", "why": "same"})
             old = self.flow.text("E_NODE_PRESENT", {"host": "192.0.2.11", "node": NID})            # 3.3.7.23 detail
-        self.assertEqual(same, "Эта нода выхода уже есть в этом goKaskad K-3 — «Вена». Нода не тронута; чтобы добавить её "
+        self.assertEqual(same, "Эта нода выхода уже есть в этом Kaskad K-3 PRO — «Вена». Нода не тронута; чтобы добавить её "
                                "заново, сначала удалите ту ноду.")
         self.assertEqual(old, "Нода выхода «192.0.2.11» уже добавлена. Второй продукт на ноду пока не ставится; чтобы "
                               "поставить заново — сначала удалите ноду.")

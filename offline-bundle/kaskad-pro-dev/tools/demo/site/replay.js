@@ -1,4 +1,4 @@
-/* Kaskad K-3 demo — the installer replay: plays window.KASKAD_REPLAY[lang] (tools/demo/install-replay.json) in a
+/* Kaskad K-3 PRO demo — the installer replay: plays window.KASKAD_REPLAY[lang] (tools/demo/install-replay.json) in a
    terminal of the page. Events: chapter, cmd (typed after the prompt), out (a line; {green}…{/} colours), ask (a
    prompt and the typed answer), bar (a step that waits: dots, then the next ✓ line replaces it), wait, clear.
    Play/pause, restart, speed 1×/2×/4×, a jump to any chapter (the events before it are applied at once), to the end.

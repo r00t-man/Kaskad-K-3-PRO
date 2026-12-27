@@ -26,7 +26,7 @@
     validate: "hp.validate", decision: "hp.decision", quote: "hp.quote" };
   const views = { login: "hp.login", dashboard: "hp.dashboard", services: "xp.services", invoices: "xp.invoices", captcha: "hp.captcha" };
   const sessions = { unknown: "hp.unchecked", active: "hp.active", expired: "hp.expired", captcha: "hp.captcha", checking: "hp.checking", error: "hp.error" };
-  const terms = { OFF60: "hp.month", antenka20: "hp.three", antenka6: "hp.six", antenka12: "hp.year" };
+  const terms = { OFF60: "hp.month" };
   const periods = { hour: "hp.hour", half_day: "hp.halfDay", day: "hp.day", week: "hp.week",
     month: "hp.oneMonth", quarter_year: "hp.quarter", half_year: "hp.halfYear", year: "hp.oneYear", eternal: "hp.eternal" };
   const aezaOrder = (j) => j.provider === "aeza" && j.action === "order";
