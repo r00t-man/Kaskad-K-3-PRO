@@ -113,13 +113,25 @@ MCP-сервер — ни командной строки, ни туннелей
 
 ---
 
-## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4 и 3.5.5)
+## goKaskad K-3 (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4, 3.5.5 и 3.5.6)
 
 Стабильные версии выходят в `main`, предварительные сборки — в `test`, разработка идёт в `dev`.
 Ветка `k3` заморожена на 3.3.3. До публикации 3.4 в `main` там остаётся Kaskad PRO 2.13.2.
 Версию доступной сборки проверьте в goInstaller перед установкой.
 
 ### Что нового
+
+**3.5.6 — защита от зависаний сети и подпроцессов, ускорение смены маршрута и компактная метка WhiteVPN**
+
+- Сквозные дедлайны TCP/TLS/SOCKS5/HTTP (шлюз, бот, ИИ с `billing_slot`, Xray/GitHub/Aeza), завершение групп процессов (`killpg`), `AbortController` на `fetch` и неблокирующий бот/панель.
+- Ускорена смена маршрута (`route_only` без лишней пересборки входов + кэш выключенного UFW), а переключение VLESS/Hysteria2 на «Схеме» в одну секунду выбирает вход по приросту трафика (>= 512 Б).
+- Компактная жёлтая метка «Возможен WhiteVPN» в «Группах» и «Всех выходах» с кратким предупреждением в 1 строку, уплотнена ячейка «В сети» (`.kk-on2`), исправлены EN-термины и `egress_active_index`.
+
+*In English.* **3.5.6 — network and subprocess hang hardening, faster route switching, and compact WhiteVPN badge**
+
+- End-to-end monotonic deadlines for TCP/TLS/SOCKS5/HTTP (gateway, bot, AI `billing_slot`, Xray/GitHub/Aeza), process-group `killpg` on timeouts, `AbortController` fetch timeouts, and non-blocking bot/panel locks.
+- Faster user/device route switches (`route_only` fast path + cached inactive UFW), and sub-5 s Diagram switching between VLESS and Hysteria2 ignoring <512 B tails and tie-breaking by byte delta.
+- Compact yellow “Possible WhiteVPN” badge across Groups and All Exits with a 1-line warning, compact desktop “Online” cell (`.kk-on2`), fixed EN exit-node wording and multi-line `egress_active_index`.
 
 **3.5.5 — нормализация uTLS-отпечатка `safari`, диагностика фильтрации на зарубежных выходах и подсказка смены адреса после сертификата**
 
@@ -3472,6 +3484,14 @@ When the choice arrives:
 
 ### Как откатить
 
+**Откат с 3.5.6 на 3.5.5** — сохраните копию настроек. В 3.5.5 вернутся прежние полная пересборка при смене маршрута, прежние длинные формулировки предупреждений WhiteVPN без компактной метки в списке выходов, прежняя вёрстка ячейки «В сети» и прежние таймауты сетевых вызовов/подпроцессов. Формат сохранённых настроек совместим.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+  echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
+  bash installer-3.5.5.sh
+```
+
 **Откат с 3.5.5 на 3.5.4** — сохраните копию настроек. В 3.5.4 вернутся прежний парсер `PARSER_VER=30` без нормализации `fp=randomized`/`random`/пустого `fp` в `safari`, отключатся проверка фильтрации зарубежных сайтов (WhiteVPN/DNS-IP) на зарубежных выходах и подсказка смены адреса клиентов после выпуска сертификата Let's Encrypt. Формат сохранённых настроек совместим.
 
 ```bash
@@ -3913,6 +3933,14 @@ nft flush chain ip6 kaskad6 gw_edge6; nft delete chain ip6 kaskad6 gw_edge6; nft
    поменяли в старой версии, — «своё»: метка шаблона или группы снимается, в журнале — запись. Выдачи старой
    версии не записаны: какие файлы на каком адресе — по последней записи 3.3.7.16, возможна лишняя пометка «выдайте
    заново».
+
+*In English.* **Rolling back from 3.5.6 to 3.5.5** — back up your settings. Version 3.5.5 restores the previous full reconcile on route edits, the verbose WhiteVPN filtering notices without the compact exit-list badge, the previous “Online” cell spacing, and the previous network/subprocess timeout handling. Saved settings remain compatible.
+
+```bash
+curl -fsSL --proto-redir =https -H "Authorization: token $GH_TOKEN" https://raw.githubusercontent.com/anten-ka/kaskad-pro/eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+  echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
+  bash installer-3.5.5.sh
+```
 
 *In English.* **Rolling back from 3.5.5 to 3.5.4** — back up your settings. Version 3.5.4 restores `PARSER_VER=30` without `fp=randomized`/`random`/empty normalization to `safari`, removes the foreign-website filtering check (WhiteVPN/DNS-IP) on `abroad` exits, and removes the post-certificate client host switch hint. Saved settings remain compatible.
 
