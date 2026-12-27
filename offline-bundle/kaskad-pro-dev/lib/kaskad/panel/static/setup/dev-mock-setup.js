@@ -503,7 +503,7 @@
         { id: "tyres-24", name: "Шиномонтаж 24", category: "auto" }, { id: "barber", name: "Барбершоп «Бритва»", category: "services" },
         { id: "photo-folio", name: "Портфолио фотографа", category: "photo" }, { id: "garden-blog", name: "Блог о садах", category: "blog", gone: true }];
       // как сервер: страницы по 25 (каталог большой — «Показать ещё»), категории со счётчиками; tpl=nokey — нужен ключ GitHub
-      if (P.get("tpl") === "nokey") return fail("Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать. Задайте ключ и повторите.", "github_key", { action: { step: "github-key" } });
+      if (P.get("tpl") === "nokey") return fail("Каталог шаблонов сайта не скачался из публичного зеркала r00t-man/srv. Проверьте связь с GitHub и повторите; ключ не нужен.", "github_key", { action: { step: "github-key" } });
       var kinds = [["services", "Студия"], ["food", "Кафе"], ["photo", "Фотограф"], ["auto", "Автосервис"], ["blog", "Блог"]];
       for (var n = 1; n <= 64; n++) { var k = kinds[n % kinds.length]; all.push({ id: "mock-" + k[0] + "-" + n, name: k[1] + " №" + n, category: k[0] }); }
       var cats = [{ id: "services", title: "Услуги" }, { id: "food", title: "Еда" }, { id: "photo", title: "Фото" }, { id: "auto", title: "Авто" }, { id: "blog", title: "Блоги" }]

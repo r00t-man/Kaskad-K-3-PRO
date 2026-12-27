@@ -512,7 +512,8 @@ console.log(JSON.stringify(out));
 
     def test_s9_the_catalog_through_the_query_of_the_page(self):
         self.catalog_env()
-        with mock.patch.object(ghkey, "open_github", side_effect=AssertionError("no network in tests")):
+        with mock.patch.object(ghkey, "open_github", side_effect=AssertionError("no network in tests")), \
+                mock.patch.object(ghkey, "REPO", "example/private"):
             nokey = self.answer("GET", "/api/site/categories")
         key = ("ghp_" + "a" * 36, "env")
         with mock.patch.object(ghkey, "current", return_value=key), \

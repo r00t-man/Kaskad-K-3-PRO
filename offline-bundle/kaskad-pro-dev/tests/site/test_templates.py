@@ -75,13 +75,19 @@ class TestFetchCatalog(Base):
         self.assertEqual((res["ok"], res["downloaded"], res["from"]), (True, False, "disk"))
         self.opener.assert_not_called()
 
-    def test_no_key_is_a_clear_error(self):
-        with self.assertRaises(KaskadError) as cm:
-            T.fetch_catalog(None)
-        self.assertEqual(cm.exception.data["reason"], "nokey")
-        self.assertIn("ключ", str(cm.exception))
-        self.assertIn("gokaskad → 8 → 6", str(cm.exception))
-        self.assertFalse(os.path.exists(T.catalog_path()))
+    def test_public_mirror_downloads_without_a_key(self):
+        seen = []
+
+        def opener(req, timeout):
+            seen.append((req.full_url, req.get_header("Authorization")))
+            return FakeResponse(fx.gz(fx.catalog_bytes()))
+        self.opener.side_effect = opener
+        res = T.fetch_catalog(None)
+        self.assertEqual((res["downloaded"], res["from"], res["ref"]), (True, "github", "main"))
+        self.assertEqual(seen, [("https://raw.githubusercontent.com/%s/main/%s"
+                                 % (ghkey.REPO, ghkey.mirror_catalog_path()), None)])
+        with open(T.catalog_path(), "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), fx.catalog_sha())
 
     def test_from_github_with_the_key_checked_and_atomic(self):
         os.environ["GH_TOKEN"] = "ghp_" + "a" * 36
@@ -93,8 +99,8 @@ class TestFetchCatalog(Base):
         self.opener.side_effect = opener
         res = T.fetch_catalog(None)
         self.assertEqual((res["downloaded"], res["from"], res["ref"]), (True, "github", "main"))
-        self.assertEqual(seen, [("https://raw.githubusercontent.com/%s/main/assets/templates_catalog.json.gz"
-                                 % ghkey.REPO, "token ghp_" + "a" * 36)])
+        self.assertEqual(seen, [("https://raw.githubusercontent.com/%s/main/%s"
+                                 % (ghkey.REPO, ghkey.mirror_catalog_path()), "token ghp_" + "a" * 36)])
         with open(T.catalog_path(), "rb") as f:
             self.assertEqual(hashlib.sha256(f.read()).hexdigest(), fx.catalog_sha())
         self.assertEqual(os.stat(T.catalog_path()).st_mode & 0o777, 0o644)
@@ -795,18 +801,20 @@ class TestDeployRandom(DeployBase):
         self.assertEqual((res["ok"], res["fallback"], res["tries"], res["reason"]), (False, False, 3, "broken_assets"))
         self.assertEqual(self.site_read("index.html"), "OLD SITE")
 
-    def test_no_catalog_no_key_gives_the_stub(self):
-        os.unlink(T.catalog_path())
+    def test_no_catalog_public_mirror_unavailable_gives_the_stub(self):
+        os.remove(T.catalog_path())
+        self.opener.side_effect = urllib.error.URLError("no route")
         res = T.deploy(self.runner)
         self.assertEqual((res["ok"], res["id"], res["fallback"], res["tries"]), (True, T.STUB_ID, True, 0))
-        self.assertTrue(any("ключ" in w for w in res["warnings"]))
+        self.assertTrue(any("GitHub" in w for w in res["warnings"]))
         self.assertEqual(self.runner.calls, [])
 
     def test_no_catalog_for_an_explicit_id_is_an_error(self):
-        os.unlink(T.catalog_path())
+        os.remove(T.catalog_path())
+        self.opener.side_effect = urllib.error.URLError("no route")
         with self.assertRaises(KaskadError) as cm:
             T.deploy(self.runner, "gh_good")
-        self.assertEqual(cm.exception.data["reason"], "nokey")
+        self.assertEqual(cm.exception.data["reason"], "net")
         self.assertFalse(os.path.exists(self.site))
 
     def test_hanging_clones_then_the_stub(self):
@@ -909,9 +917,10 @@ class TestCli(DeployBase):
         doc = json.loads(out)
         self.assertEqual((rc, doc["ok"], doc["code"]), (errors.USAGE, False, errors.USAGE))
         os.unlink(T.catalog_path())
+        self.opener.side_effect = urllib.error.URLError("no route")
         rc, out, _ = self.run_cli("site", "templates", "--json")
         doc = json.loads(out)
-        self.assertEqual((rc, doc["ok"], doc["data"]["reason"]), (errors.ERROR, False, "nokey"))
+        self.assertEqual((rc, doc["ok"], doc["data"]["reason"]), (errors.ERROR, False, "net"))
 
     def test_template_set_and_status(self):
         rc, out, _ = self.run_cli("site", "template", "set", "gh_good", "--json")

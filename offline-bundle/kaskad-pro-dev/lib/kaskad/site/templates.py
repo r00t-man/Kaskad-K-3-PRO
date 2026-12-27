@@ -17,9 +17,10 @@ The reads (catalog, search, get, by_short_key, pick_random) never parse the 14 M
 (see «the index on disk» below) — the panel lives in a MemoryMax (200M then; T-M6-qs330 №3: OOM on «Выбрать вручную»).
 
 The catalog lives in the repository as ``assets/templates_catalog.json.gz`` (not in the payload of install.sh) and
-comes to a node only when the site is wanted: from a checkout of the repository on disk, else from GitHub with the
-key of the node (``ghkey.open_github``; the repository is private), from the branch the self-update uses. Whatever
-the way, the content must have CATALOG_SHA256 — nothing else is ever written to the node.
+comes to a node only when the site is wanted: from a checkout of the repository on disk, else from the public
+r00t-man/srv mirror (``ghkey.REPO``; no GitHub key is needed), from the branch the self-update uses. Private
+mirrors still use the key of the node (``ghkey.open_github``). Whatever the way, the content must have
+CATALOG_SHA256 — nothing else is ever written to the node.
 
 The page rules are those of goAmnezia ``lib/templates_lib.sh`` (``_tpl_pick_index_dir``, ``_tpl_page_ok``,
 ``download_template``) one to one — they are what keeps the base good. Changes against goAmnezia (§5):
@@ -72,7 +73,7 @@ from . import tplhealth
 
 CATALOG_SHA256 = "ca31e8d0d6a58687a73cef43fc3c13efe0b2d9f9afa1d257dbe85951a03028e1"   # goAmnezia, 14 266 581 bytes
 CATALOG_NAME = "templates_catalog.json"
-CATALOG_ASSET = "assets/templates_catalog.json.gz"      # in the repository kaskad-pro
+CATALOG_ASSET = "assets/templates_catalog.json.gz"      # in a product checkout; the mirror path is ghkey.mirror_catalog_path()
 CATALOG_MAX = 64 * 1024 * 1024                          # bigger (packed or not) is not our catalog
 FETCH_TIMEOUT = 120                                     # s for the download of the packed catalog (~1.4 MB)
 # after KASKAD_BRANCH. dev last (k3 before 3.3.4, frozen now): a node installed from it without KASKAD_BRANCH found the
@@ -230,8 +231,11 @@ def _download(key):
     """The packed catalog from GitHub -> (raw, ref). KaskadError (reason nokey | bad | net | missing | sha)."""
     last = None
     for ref in _refs():
-        url = "https://raw.githubusercontent.com/%s/%s/%s" % (ghkey.REPO, ref, CATALOG_ASSET)
-        req = urllib.request.Request(url, headers={"Authorization": "token " + key, "User-Agent": "kaskad"})
+        url = "https://raw.githubusercontent.com/%s/%s/%s" % (ghkey.REPO, ref, ghkey.mirror_catalog_path(ghkey.REPO))
+        headers = {"User-Agent": "kaskad"}
+        if key:
+            headers["Authorization"] = "token " + key
+        req = urllib.request.Request(url, headers=headers)
         try:
             with ghkey.open_github(req, FETCH_TIMEOUT) as r:          # the key stays with GitHub
                 packed = r.read(CATALOG_MAX + 1)
@@ -285,7 +289,7 @@ def fetch_catalog(runner=None):
             out.update({"downloaded": True, "from": "repo"})
             return out
     key = ghkey.current()[0]
-    if not key:
+    if not key and not ghkey.is_public(ghkey.REPO):
         raise KaskadError(tr("site_tpl.fetch.no_key", hint=KEY_HINT),
                           data={"reason": "nokey", "needs_key": True})
     raw, ref = _download(key)

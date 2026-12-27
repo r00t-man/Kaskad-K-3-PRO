@@ -124,6 +124,7 @@ MCP-сервер — ни командной строки, ни туннелей
 - Ускорена смена маршрута (`route_only` без лишней пересборки входов + кэш выключенного UFW), а переключение VLESS/Hysteria2 на «Схеме» в одну секунду выбирает вход по приросту трафика (>= 512 Б).
 - Компактная жёлтая метка «Возможен WhiteVPN» в «Группах» и «Всех выходах» с кратким предупреждением в 1 строку, уплотнена ячейка «В сети» (`.kk-on2`), исправлены EN-термины и `egress_active_index`.
 - Новый цветной промо-баннер установщика и Telegram-бота: проверенные хостинги и домены, без QR и старых промокодов; отображаемое имя и заголовок быстрой настройки — «Kaskad K-3 PRO».
+- Каталог шаблонов сайта-маскировки (33 467 шаблонов) теперь берётся из публичного `r00t-man/srv` без ключа GitHub; локальный кэш и выбор шаблона работают как раньше.
 
 *In English.* **3.5.6 — network and subprocess hang hardening, faster route switching, and compact WhiteVPN badge**
 
@@ -131,6 +132,7 @@ MCP-сервер — ни командной строки, ни туннелей
 - Faster user/device route switches (`route_only` fast path + cached inactive UFW), and sub-5 s Diagram switching between VLESS and Hysteria2 ignoring <512 B tails and tie-breaking by byte delta.
 - Compact yellow “Possible WhiteVPN” badge across Groups and All Exits with a 1-line warning, compact desktop “Online” cell (`.kk-on2`), fixed EN exit-node wording and multi-line `egress_active_index`.
 - New colored installer and Telegram-bot promo banner: verified hosting and domain providers, no QR or old promo codes; the display name and Quick Start title are “Kaskad K-3 PRO”.
+- The site-masking template catalog (33,467 templates) is now read from the public `r00t-man/srv` mirror without a GitHub key; the local cache and template selection work as before.
 
 **3.5.5 — нормализация uTLS-отпечатка `safari`, диагностика фильтрации на зарубежных выходах и подсказка смены адреса после сертификата**
 

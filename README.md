@@ -40,6 +40,7 @@ GitHub-ключа: ядро `amneziawg-go` + `awg` при установке с�
 
 - `offline-bundle/goInstaller/` — goInstaller 1.3.7;
 - `offline-bundle/kaskad-pro-dev/` — Kaskad K-3 PRO 3.5.6;
+- `offline-bundle/kaskad-pro-dev/assets/templates_catalog.json.gz` — каталог 33 467 шаблонов сайта-маскировки; панель и бот скачивают его из публичного зеркала без ключа, сами шаблоны — из их публичных GitHub-репозиториев;
 - `offline-bundle/products/` — goVLESS pro, goTelegram pro, goDNS pro,
   goWARP pro, goAmnezia pro и бесплатные совместимые версии;
 - `offline-bundle/update/` — raw-зеркало обновлений Kaskad;

@@ -35,6 +35,7 @@ sudo git -C /opt/kaskad-srv pull --ff-only origin main
 
 - `offline-bundle/goInstaller/` — goInstaller 1.3.7;
 - `offline-bundle/kaskad-pro-dev/` — Kaskad K-3 PRO 3.5.6 (ветка `dev`);
+- `offline-bundle/kaskad-pro-dev/assets/templates_catalog.json.gz` — каталог шаблонов сайта-маскировки; панель и бот берут его из публичного зеркала без ключа GitHub;
 - `offline-bundle/products/` — goVLESS pro, goTelegram pro, goDNS pro, goWARP pro,
   goAmnezia pro, а также бесплатные совместимые `kaskad`, `govless-lite-version`,
   `gotelegram_mtproxy`;

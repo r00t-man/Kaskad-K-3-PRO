@@ -84,8 +84,9 @@ class Release34Test(unittest.TestCase):
         for lang in ("ru", "en"):
             info = cli_update.parse_whats_new(self.readme, version="3.5.6", lang=lang)
             self.assertEqual((info["version"], info["lang"]), ("3.5.6", lang))
-            self.assertEqual(len(info["items"]), 4)
+            self.assertEqual(len(info["items"]), 5)
             self.assertIn("Kaskad K-3 PRO", info["items"][3])
+            self.assertIn({"ru": "шаблонов", "en": "template catalog"}[lang], info["items"][4])
             self.assertIn("killpg", info["items"][0])
             self.assertIn("AbortController", info["items"][0])
             self.assertIn("route_only", info["items"][1])

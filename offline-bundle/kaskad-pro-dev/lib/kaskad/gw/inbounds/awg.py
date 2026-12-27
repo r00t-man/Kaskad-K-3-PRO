@@ -161,7 +161,7 @@ def core_on_disk():
 def needs_key():
     """AmneziaWG cannot be installed for want of a GitHub key: no key to download the core, and no core on disk.
     The panel shows «Ввести ключ GitHub» right on the card by it (``needs_key`` of GET /api/gw/inbounds)."""
-    return CORE_REPO != "r00t-man/srv" and not gh_token() and not core_on_disk()
+    return not ghkey.is_public(CORE_REPO) and not gh_token() and not core_on_disk()
 
 
 def _wanted(arch):
@@ -180,7 +180,7 @@ def fetch_core(runner, arch):
         for cand, _src in ghkey.ordered_candidates():
             if cand and cand not in tokens:
                 tokens.append(cand)
-    if not tokens and CORE_REPO == "r00t-man/srv":
+    if not tokens and ghkey.is_public(CORE_REPO):
         tokens = [""]                     # the public mirror needs no key
     if not tokens:
         raise InboundError(tr("gw_in_awg.err.no_key", arch=arch, files=_wanted(arch)),
@@ -265,7 +265,7 @@ def fetch_core(runner, arch):
     finally:
         shutil.rmtree(stage, ignore_errors=True)
     raise InboundError(tr("gw_in_awg.err.fetch", why=last),
-                       data={"needs_key": CORE_REPO != "r00t-man/srv", "key": "bad"} if refused else None)
+                       data={"needs_key": not ghkey.is_public(CORE_REPO), "key": "bad"} if refused else None)
 
 
 def install_core(runner):
@@ -520,7 +520,7 @@ class AwgFamily(WgFamily):
         elif find_core(runner) is None and find_source(runner, arch) is None:
             # install() downloads it (fetch_core); the SSH menu fetches it before the plan (egress_ensure_awg)
             needs_core = True
-            if CORE_REPO == "r00t-man/srv":
+            if ghkey.is_public(CORE_REPO):
                 # public r00t-man/srv mirror: no GitHub token is needed
                 warning = tr("gw_in_awg.warn.will_fetch_mirror")
             elif gh_token():

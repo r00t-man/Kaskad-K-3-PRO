@@ -2410,7 +2410,7 @@
     app_shell: "Шаблон «%s» — оболочка приложения без содержимого, в браузере будет пустой экран.",
     broken_assets: "В шаблоне «%s» страница ссылается на стили и скрипты, которых в репозитории нет.",
     bad_repo: "У шаблона «%s» в каталоге недопустимый адрес репозитория — выберите другой.",
-    nokey: "Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать (шаблон «%s»).",
+    nokey: "Каталог шаблонов сайта не скачался из публичного зеркала (шаблон «%s»).",
     net: "Нет связи с GitHub (raw.githubusercontent.com) — шаблон «%s» не скачан.",
     gone: "Шаблон «%s» удалён автором — выберите другой." };
   /* «Жив ли шаблон» (3.2.21): кэш сервера (TPL_HEALTH: id → state) и пакетная проверка страницы. Состояние — по
@@ -2459,7 +2459,7 @@
     if (!CATALOG_FAIL) return null;
     var keyFixed = !!db.ghSaved;
     if ((CATALOG_FAIL === "nokey" || CATALOG_FAIL === "bad") && keyFixed) return null;
-    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта лежит в закрытом репозитории Kaskad K-3 PRO, и без ключа GitHub его не скачать. Задайте ключ (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "nokey", needs_key: true });
+    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта не скачался из публичного зеркала r00t-man/srv. Проверьте связь с GitHub и повторите; ключ не нужен.", 5, { reason: "nokey", needs_key: true });
     if (CATALOG_FAIL === "bad") return httpErr(409, "GitHub не принял ключ (ответ 401) — каталог шаблонов сайта не скачан. Проверьте ключ GitHub (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "bad", needs_key: true });
     if (CATALOG_FAIL === "net") return httpErr(500, "Нет связи с GitHub (raw.githubusercontent.com) — каталог шаблонов сайта не скачан. Проверьте интернет на сервере и повторите.", 1, { reason: "net" });
     return httpErr(500, "В репозитории Kaskad K-3 PRO (ветки main, test) нет каталога шаблонов сайта — обновите Kaskad K-3 PRO и повторите.", 1, { reason: "missing" });

@@ -85,7 +85,8 @@ class TemplatesStepTest(StepBase):
 
     def test_no_key_is_the_card_of_the_key(self):
         os.unlink(T.catalog_path())
-        with mock.patch.object(T.ghkey, "current", lambda: (None, None)):
+        with mock.patch.object(T.ghkey, "current", lambda: (None, None)), \
+                mock.patch.object(T.ghkey, "REPO", "example/private"):
             out = steps.run("templates", {}, self.runner)
         self.assertEqual((out["ok"], out["error"]["code"], out["error"]["action"]),
                          (False, "github_key", {"step": "github-key"}))
@@ -191,7 +192,8 @@ class TemplatesPageTest(StepBase):
              "error": net}
         os.unlink(T.index_path())
         os.unlink(T.catalog_path())
-        with mock.patch.object(T.ghkey, "current", lambda: (None, None)):
+        with mock.patch.object(T.ghkey, "current", lambda: (None, None)), \
+                mock.patch.object(T.ghkey, "REPO", "example/private"):
             a["nokey"] = steps.run("templates", {}, self.runner)
         return a
 

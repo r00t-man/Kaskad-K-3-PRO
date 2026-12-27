@@ -209,7 +209,7 @@ class ModeTest(CoverCase):
                 self.assertIn(text.replace("<", "&lt;"), last)
                 self.assertIn(todo, last)
                 self.assertEqual([d for _, d in self.buttons()], ["sdm", "sd"])
-        tpl = [("nokey", "нет ключа GitHub для каталога шаблонов", "SSH-меню <b>8 → 6</b>"),
+        tpl = [("nokey", "каталог шаблонов не скачался", "Проверьте связь с GitHub и повторите; ключ для публичного зеркала не нужен."),
                ("net", "нет связи с GitHub", "Проверьте сеть сервера"),
                ("no_index", "в нём нет готовой страницы index.html", "Выберите другой шаблон"),
                ("too_big", "он слишком большой", "Выберите другой шаблон"),
@@ -292,8 +292,8 @@ class TemplatesTest(CoverCase):
         with mock.patch.object(ops, "template_set", side_effect=KaskadError(
                 "Каталог в закрытом репозитории", data={"reason": "nokey"})):
             self.press("sdty:" + key)
-        self.assertIn("нет ключа GitHub", self.last_text())
-        self.assertIn("<b>8 → 6</b>", self.last_text())
+        self.assertIn("Каталог шаблонов не скачался", self.last_text())
+        self.assertIn("ключ GitHub не нужен", self.last_text())
 
     def test_without_the_site_the_template_switches_it_on(self):
         self.make_app()
@@ -352,8 +352,8 @@ class TemplatesTest(CoverCase):
         err = KaskadError("Каталог шаблонов сайта лежит в закрытом репозитории Kaskad.", data={"reason": "nokey"})
         with mock.patch.object(T, "fetch_catalog", side_effect=err):
             self.press("sdt:1")
-        self.assertIn("❌ Каталог шаблонов не скачать: нет ключа GitHub", self.last_text())
-        self.assertIn("SSH-меню: <b>8 → 6</b>", self.last_text())
+        self.assertIn("❌ Каталог шаблонов не скачался: публичное зеркало", self.last_text())
+        self.assertIn("ключ GitHub не нужен", self.last_text())
 
 
 class TemplateHealthTest(CoverCase):
@@ -603,9 +603,9 @@ class EnglishTest(CoverCase):
         err = ops.Refusal("template", "x", code=CONFLICT, extra={"template_reason": "nokey", "template_id": None})
         with mock.patch.object(ops, "mode", side_effect=err):
             self.press("sdmy:on")
-        self.assertIn("❌ Site not turned on: the template wasn’t installed — no GitHub key for the template catalog.",
+        self.assertIn("❌ Site not turned on: the template wasn’t installed — the template catalog didn’t download.",
                       self.last_text())
-        self.assertIn("SSH menu <b>8 → 6</b>", self.last_text())
+        self.assertIn("Check the connection to GitHub and try again; the public mirror doesn’t need a key.", self.last_text())
         self.assertEnglish(self.last_text())
         self.press("sdtq:2")
         self.assertIn("🔍 Send a word to search in the “Рестораны и еда” category", self.last_text())

@@ -1,5 +1,6 @@
-"""The GitHub key of the node (a personal access token): the private repository r00t-man/srv gives the
-AmneziaWG core (``bin/``) and the updates of gokaskad only with it.
+"""The GitHub key of the node (a personal access token, optional for the public r00t-man/srv mirror): the public
+mirror gives the AmneziaWG core, the site-template catalog and the updates of gokaskad without a key; private
+repositories still need it.
 
 One order of lookup for everybody (install.sh ``kaskad_gh_token``, ``kaskad.gw.inbounds.awg.gh_token``):
 
@@ -37,10 +38,25 @@ from . import paths, util
 from .i18n import tr
 
 KEY_RE = re.compile(r"(?:ghp_|github_pat_)[A-Za-z0-9_]{20,240}")           # whole string (fullmatch): no "\n" at the end
-REPO = os.environ.get("AWG_REPO") or "r00t-man/srv"   # the public r00t-man/srv mirror of the core (awg.CORE_REPO)
+PUBLIC_REPO = "r00t-man/srv"                              # the public mirror of the product and its cores
+
+
+def is_public(repo=None):
+    """True for the public r00t-man/srv mirror: its files are read without a GitHub key."""
+    return (REPO if repo is None else repo) == PUBLIC_REPO
+
+
+def mirror_catalog_path(repo=None):
+    """The site-template catalog inside the repository: a product checkout keeps it in assets/, the public
+    bundle under offline-bundle/kaskad-pro-dev/assets/."""
+    return ("offline-bundle/kaskad-pro-dev/assets/templates_catalog.json.gz" if is_public(repo)
+            else "assets/templates_catalog.json.gz")
+
+
+REPO = os.environ.get("AWG_REPO") or PUBLIC_REPO   # the public r00t-man/srv mirror of the core (awg.CORE_REPO)
 REFS = ("main", "test")                                     # its branches, in the order fetch_core tries them
 CORE_PATH = os.environ.get("AWG_CORE_PATH") or (
-    "offline-bundle/kaskad-pro-dev/bin" if REPO == "r00t-man/srv" else "bin")
+    "offline-bundle/kaskad-pro-dev/bin" if is_public(REPO) else "bin")
 OURS = ("bot", "config")                 # the sources save() and delete() write
 CHECK_TIMEOUT = 10                       # s per request; main, then test — at most two
 CHECK_FILE = CORE_PATH + "/awg-linux-amd64"       # the smallest file of the core: what fetch_core downloads

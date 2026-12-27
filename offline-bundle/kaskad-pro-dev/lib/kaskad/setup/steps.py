@@ -554,8 +554,9 @@ def s_protocols_plan(c):
         module.update(ready=False, ready31=False, program=False)
     need_key = any(r.get("needs_key") for r in rows)
     try:
+        from .. import ghkey
         from ..gw.inbounds import awg as awg_inbound
-        public_mirror = getattr(awg_inbound, "CORE_REPO", "") == "r00t-man/srv"
+        public_mirror = ghkey.is_public(getattr(awg_inbound, "CORE_REPO", ""))
     except Exception:
         public_mirror = False
     if public_mirror:
