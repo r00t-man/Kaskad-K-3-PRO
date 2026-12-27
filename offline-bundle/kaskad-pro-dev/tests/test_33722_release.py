@@ -179,7 +179,7 @@ class Release33722Test(unittest.TestCase):
         for lang, raw, a, b in (("ru", ru, "**Откат с 3.3.7.22", "**Откат с 3.3.7.21"),
                                 ("en", en, "**Rolling back from 3.3.7.22", "**Rolling back from 3.3.7.21")):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("r00t-man/srv/%s/install.sh" % REV21, p, lang)
+            self.assertIn("r00t-man/srv/rollback-%s/install.sh" % REV21, p, lang)
             self.assertIn("3.3.7.22", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
         # the claims on the code of 3.3.7.21 itself: its version, one product in the window, no «no IPv6» question
         ver = _git("show", REV21 + ":lib/kaskad/__init__.py")

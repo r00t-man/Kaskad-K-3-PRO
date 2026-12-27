@@ -156,7 +156,7 @@ class Release33723Test(unittest.TestCase):
         for lang, raw, a, b, f in (("ru", ru, "**Откат с 3.3.7.23", "**Откат с 3.3.7.22", "файле закреплений"),
                                    ("en", en, "**Rolling back from 3.3.7.23", "**Rolling back from 3.3.7.22", "pins file")):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("r00t-man/srv/%s/install.sh" % REV22, p, lang)
+            self.assertIn("r00t-man/srv/rollback-%s/install.sh" % REV22, p, lang)
             self.assertIn("--proto-redir =https", p, lang)                                 # review 3.3.7.22 F5
             self.assertIn("3.3.7.23", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             self.assertIn(f, p, lang)

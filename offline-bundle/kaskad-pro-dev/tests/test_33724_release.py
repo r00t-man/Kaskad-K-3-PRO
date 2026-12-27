@@ -153,7 +153,7 @@ class Release33724Test(unittest.TestCase):
                  ("no steps", "the data and the settings are the same",
                   "«Block» no longer cuts the connections already open", "small fixes"))):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("r00t-man/srv/%s/install.sh" % REV23, p, lang)
+            self.assertIn("r00t-man/srv/rollback-%s/install.sh" % REV23, p, lang)
             self.assertIn("--proto-redir =https", p, lang)                                 # review 3.3.7.22 F5
             self.assertIn("3.3.7.24", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             self.assertEqual(p.count("```bash"), 1, lang)

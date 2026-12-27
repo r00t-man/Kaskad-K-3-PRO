@@ -576,7 +576,7 @@ class Rollback33721Test(unittest.TestCase):
             raise unittest.SkipTest("no commit %s" % REV19)
         sha = p.stdout.decode().strip()
         self.assertIn('\nKASKAD_VERSION="3.3.7.19"\n', v.stdout.decode("utf-8"))
-        url = "https://raw.githubusercontent.com/r00t-man/srv/%s/install.sh" % sha
+        url = "https://raw.githubusercontent.com/r00t-man/srv/rollback-%s/install.sh" % sha
         for lang, _q in LANGS:
             p = self.part[lang]
             for w in (url, "-o install.sh && chmod +x install.sh && ./install.sh", "`KASKAD_BRANCH`", "--proto-redir =https",
