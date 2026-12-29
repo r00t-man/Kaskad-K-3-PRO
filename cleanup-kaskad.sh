@@ -89,7 +89,7 @@ else
     trap 'rm -f "$tmp"' EXIT
     say "В установленном gokaskad нет --uninstall-all; скачиваю текущий uninstaller…"
     curl -fsSL --proto-redir =https \
-        https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh \
+        https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh \
         -o "$tmp" || die "Не удалось скачать текущий установщик."
     bash -n "$tmp" || die "Скачанный установщик повреждён."
     run_uninstall "$tmp" file
@@ -125,7 +125,7 @@ say "Kaskad K-3 PRO удалён. ОС, SSH, сеть и другие служб
 say
 say "Чистая установка заново, без переустановки ОС:"
 cat <<'REINSTALL'
-  sudo git clone --depth 1 --branch main https://github.com/r00t-man/srv.git /opt/kaskad-srv
+  sudo git clone --depth 1 --branch main https://github.com/r00t-man/Kaskad-K-3-PRO.git /opt/kaskad-srv
   LOCAL=/opt/kaskad-srv/offline-bundle/bin/goinstall
   sudo env GOINST_LANG=ru "$LOCAL" --check gokaskad
   sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev

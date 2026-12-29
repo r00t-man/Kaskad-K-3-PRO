@@ -416,7 +416,7 @@ class Release33726Test(unittest.TestCase):
                  ("no steps: the data and the settings are the same", "`kaskadctl gw apply`", "kaskad-ipcert.timer",
                   "3.3.7.25 knows it", "up to 2 years", "«30 days»", "by a preview robot"))):
             p = _flat(raw[raw.index(a):raw.index(b)])
-            self.assertIn("r00t-man/srv/rollback-%s/install.sh" % REV25, p, lang)
+            self.assertIn("r00t-man/Kaskad-K-3-PRO/rollback-%s/install.sh" % REV25, p, lang)
             self.assertIn("--proto-redir =https", p, lang)                                 # review 3.3.7.22 F5
             self.assertIn("3.3.7.26", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             blocks = re.findall(r"```bash (.*?) ```", p)

@@ -131,7 +131,7 @@
 "error":"",
 "ok":true,
 "ours":true,
-"repo":"r00t-man/srv",
+"repo":"r00t-man/Kaskad-K-3-PRO",
 "set":true,
 "source":"config",
 "state":"ok"

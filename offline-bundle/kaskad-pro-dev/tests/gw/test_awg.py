@@ -192,10 +192,10 @@ class CoreTest(AwgCase):
 
     def test_requirements(self):
         req = self.adapter("awg3").requirements(self.runner)
-        self.assertTrue(req["supported"])                    # the public r00t-man/srv mirror needs no key
+        self.assertTrue(req["supported"])                    # the public r00t-man/Kaskad-K-3-PRO mirror needs no key
         self.assertTrue(req["needs_core"])                   # the core comes at install
         self.assertFalse(req["needs_key"])
-        self.assertIn("r00t-man/srv", req["warning"])
+        self.assertIn("r00t-man/Kaskad-K-3-PRO", req["warning"])
         self.github_key()                                    # a key is optional, the result is the same
         req = self.adapter("awg3").requirements(self.runner)
         self.assertTrue(req["supported"])

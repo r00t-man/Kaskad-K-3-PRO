@@ -1,6 +1,6 @@
 {
   "name": "Kaskad K-3 PRO clean local deploy",
-  "date": "2026-12-27",
+  "date": "2026-12-29",
   "brand": "Kaskad K-3 PRO",
   "entrypoint": "offline-bundle/bin/goinstall",
   "kaskad_pro_3": "offline-bundle/kaskad-pro-dev",
@@ -19,10 +19,10 @@
     "old archives",
     "secret-like files"
   ],
-  "file_count": 4151,
-  "generated_at": "2026-12-27T13:59:23Z",
-  "source_repository": "https://github.com/r00t-man/srv.git",
-  "source_mode": "Kaskad K-3 PRO local fork; public r00t-man/srv update mirror and AWG cores; no GitHub token required; local bundle preferred",
+  "file_count": 4152,
+  "generated_at": "2026-12-29T10:43:16Z",
+  "source_repository": "https://github.com/r00t-man/Kaskad-K-3-PRO.git",
+  "source_mode": "Kaskad K-3 PRO local fork; public r00t-man/Kaskad-K-3-PRO update mirror and AWG cores; no GitHub token required; local bundle preferred",
   "tested_on": [
     "192.168.1.105",
     "192.168.1.111"
@@ -37,5 +37,7 @@
   "site_templates_catalog_public": true,
   "cleanup_script": "cleanup-kaskad.sh",
   "cleanup_guide": "CLEANUP.md",
-  "noninteractive_uninstall": true
+  "noninteractive_uninstall": true,
+  "legacy_repository": "https://github.com/r00t-man/srv.git",
+  "migrated_at": "2026-12-29"
 }

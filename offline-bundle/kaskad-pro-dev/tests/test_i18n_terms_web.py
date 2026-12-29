@@ -130,7 +130,7 @@ class FindingsTest(unittest.TestCase):
         s = dictionary("setup/setup-i18n-en.js")
         self.assertEqual(s["imp.move"], "Move")
         self.assertEqual(hits(r"\b[Tt]he club\b|anten-ka club"), [], "клуб — «the Anten-ka club»")
-        self.assertIn("public r00t-man/srv mirror", dictionary("i18n-en.js")["gh.why"])
+        self.assertIn("public r00t-man/Kaskad-K-3-PRO mirror", dictionary("i18n-en.js")["gh.why"])
         self.assertNotIn("twice as fast", dictionary("i18n-en.js")["awg.desc"])
         self.assertIn("вдвое меньше процессора", dictionary("i18n-ru.js")["awg.desc"])   # RU и EN — одно: half the CPU
         self.assertIn("“Forwarding engine and migration”", dictionary("i18n-en.js")["fw.legacyCode"])

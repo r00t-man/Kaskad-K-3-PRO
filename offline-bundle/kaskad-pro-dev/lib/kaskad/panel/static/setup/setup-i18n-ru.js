@@ -96,7 +96,7 @@ window.KASKAD_SETUP_I18N = {
 
   // пояснения под шагом
   "det.protocols": "Что такое модуль ядра",
-  "det.protocolsB": "AmneziaWG может работать программой или модулем ядра Linux. Модуль вдвое легче для процессора. Сборка занимает 1–3 минуты, сервер в это время работает. Исходники модуля Kaskad K-3 PRO скачиваются из публичного r00t-man/srv без ключа.",
+  "det.protocolsB": "AmneziaWG может работать программой или модулем ядра Linux. Модуль вдвое легче для процессора. Сборка занимает 1–3 минуты, сервер в это время работает. Исходники модуля Kaskad K-3 PRO скачиваются из публичного r00t-man/Kaskad-K-3-PRO без ключа.",
 
   // видео
   "vid.open": "Открыть видео «{title}», {dur}",
@@ -270,7 +270,7 @@ window.KASKAD_SETUP_I18N = {
   "pr.portBusyNoFree": "Порт {port} занят: {who} — остановите эту программу на сервере или не ставьте протокол.",
   "pr.gatewayNo": "Шлюз здесь не включить: {why}",
   "pr.ghMissing": "Ключа GitHub нет",
-  "pr.ghMissingS": "Kaskad K-3 PRO установлен без ключа GitHub. Ядро AmneziaWG и обновления доступны из публичного r00t-man/srv без ключа. Ключ (GitHub personal access token) нужен только для закрытых функций.",
+  "pr.ghMissingS": "Kaskad K-3 PRO установлен без ключа GitHub. Ядро AmneziaWG и обновления доступны из публичного r00t-man/Kaskad-K-3-PRO без ключа. Ключ (GitHub personal access token) нужен только для закрытых функций.",
   "pr.ghBad": "Ключ GitHub не подошёл",
   "pr.ghBadS": "Найденный ключ GitHub отозван или истёк — GitHub его не принимает. Вставьте новый ключ.",
   "pr.ghPh": "ghp_… или github_pat_…",

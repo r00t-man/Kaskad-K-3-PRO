@@ -2,7 +2,7 @@
 An operator can also preinstall a read-only course under /opt/kaskad/assets/media, with the same manifest checks.
 
 Where they lie. The branch ``media`` of the repository the node already reads with its GitHub key
-(``kaskad.ghkey``: r00t-man/srv — the installer, the AmneziaWG core and the catalog of site templates come the
+(``kaskad.ghkey``: r00t-man/Kaskad-K-3-PRO — the installer, the AmneziaWG core and the catalog of site templates come the
 same way, raw.githubusercontent.com with ``Authorization``). The key of the club is a fine-grained one, read-only,
 for a fixed list of repositories: a repository of its own for the media would be invisible to it, so the clips go
 beside what it reads already — no new secret, no new host. The branch is an orphan one: nothing of it is in the

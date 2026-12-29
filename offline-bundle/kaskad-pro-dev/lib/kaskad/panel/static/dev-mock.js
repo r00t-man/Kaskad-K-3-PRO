@@ -508,8 +508,8 @@
         checked: new Date(Date.now() - 3600e3).toISOString().replace(/\.\d+Z$/, "Z"),
         error: "",
         candidates: [
-          { id: "goinstaller", present: true, fp: "SHA256:goInst9xK3m2P7vQ", repo: "r00t-man/srv", ours: false },
-          { id: "gokaskad", present: true, fp: "SHA256:goKsk7mP2a9Lw4Tz", repo: "r00t-man/srv", ours: true },
+          { id: "goinstaller", present: true, fp: "SHA256:goInst9xK3m2P7vQ", repo: "r00t-man/Kaskad-K-3-PRO", ours: false },
+          { id: "gokaskad", present: true, fp: "SHA256:goKsk7mP2a9Lw4Tz", repo: "r00t-man/Kaskad-K-3-PRO", ours: true },
           { id: "custom", present: false, fp: "", repo: "", ours: false }
         ]
       };
@@ -518,7 +518,7 @@
   }
   function githubDoc() {
     var g = db.github;
-    return { ok: true, set: g.set, source: g.source, ours: g.source === "bot" || g.source === "config", state: g.state, checked: g.checked, error: g.error, repo: "r00t-man/srv", ssh: githubSshDoc() };
+    return { ok: true, set: g.set, source: g.source, ours: g.source === "bot" || g.source === "config", state: g.state, checked: g.checked, error: g.error, repo: "r00t-man/Kaskad-K-3-PRO", ssh: githubSshDoc() };
   }
   // как userpage.status: ссылка полная, только когда панель открыта из интернета
   function pageDoc(u) {
@@ -2459,7 +2459,7 @@
     if (!CATALOG_FAIL) return null;
     var keyFixed = !!db.ghSaved;
     if ((CATALOG_FAIL === "nokey" || CATALOG_FAIL === "bad") && keyFixed) return null;
-    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта не скачался из публичного зеркала r00t-man/srv. Проверьте связь с GitHub и повторите; ключ не нужен.", 5, { reason: "nokey", needs_key: true });
+    if (CATALOG_FAIL === "nokey") return httpErr(409, "Каталог шаблонов сайта не скачался из публичного зеркала r00t-man/Kaskad-K-3-PRO. Проверьте связь с GitHub и повторите; ключ не нужен.", 5, { reason: "nokey", needs_key: true });
     if (CATALOG_FAIL === "bad") return httpErr(409, "GitHub не принял ключ (ответ 401) — каталог шаблонов сайта не скачан. Проверьте ключ GitHub (SSH: gokaskad → 8 → 6) и повторите.", 5, { reason: "bad", needs_key: true });
     if (CATALOG_FAIL === "net") return httpErr(500, "Нет связи с GitHub (raw.githubusercontent.com) — каталог шаблонов сайта не скачан. Проверьте интернет на сервере и повторите.", 1, { reason: "net" });
     return httpErr(500, "В репозитории Kaskad K-3 PRO (ветки main, test) нет каталога шаблонов сайта — обновите Kaskad K-3 PRO и повторите.", 1, { reason: "missing" });
@@ -5046,7 +5046,7 @@
         db.githubSsh.error = "";
         db.githubSsh.checked = new Date().toISOString().replace(/\.\d+Z$/, "Z");
         bump();
-        return Object.assign(githubDoc(), { ssh_result: { ok: true, tier: db.githubSsh.active_tier || "goinstaller", repo: db.githubSsh.custom_repo || "r00t-man/srv" } });
+        return Object.assign(githubDoc(), { ssh_result: { ok: true, tier: db.githubSsh.active_tier || "goinstaller", repo: db.githubSsh.custom_repo || "r00t-man/Kaskad-K-3-PRO" } });
       }
       if (!db.github.set) throw httpErr(400, "Ключ GitHub не задан.", null);
       db.github.state = "ok"; db.github.error = ""; db.github.checked = new Date().toISOString().replace(/\.\d+Z$/, "Z");

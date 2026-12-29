@@ -1,4 +1,4 @@
-"""The GitHub key of the node (a personal access token, optional for the public r00t-man/srv mirror): the public
+"""The GitHub key of the node (a personal access token, optional for the public r00t-man/Kaskad-K-3-PRO mirror): the public
 mirror gives the AmneziaWG core, the site-template catalog and the updates of gokaskad without a key; private
 repositories still need it.
 
@@ -38,11 +38,11 @@ from . import paths, util
 from .i18n import tr
 
 KEY_RE = re.compile(r"(?:ghp_|github_pat_)[A-Za-z0-9_]{20,240}")           # whole string (fullmatch): no "\n" at the end
-PUBLIC_REPO = "r00t-man/srv"                              # the public mirror of the product and its cores
+PUBLIC_REPO = "r00t-man/Kaskad-K-3-PRO"                              # the public mirror of the product and its cores
 
 
 def is_public(repo=None):
-    """True for the public r00t-man/srv mirror: its files are read without a GitHub key."""
+    """True for the public r00t-man/Kaskad-K-3-PRO mirror: its files are read without a GitHub key."""
     return (REPO if repo is None else repo) == PUBLIC_REPO
 
 
@@ -53,7 +53,7 @@ def mirror_catalog_path(repo=None):
             else "assets/templates_catalog.json.gz")
 
 
-REPO = os.environ.get("AWG_REPO") or PUBLIC_REPO   # the public r00t-man/srv mirror of the core (awg.CORE_REPO)
+REPO = os.environ.get("AWG_REPO") or PUBLIC_REPO   # the public r00t-man/Kaskad-K-3-PRO mirror of the core (awg.CORE_REPO)
 REFS = ("main", "test")                                     # its branches, in the order fetch_core tries them
 CORE_PATH = os.environ.get("AWG_CORE_PATH") or (
     "offline-bundle/kaskad-pro-dev/bin" if is_public(REPO) else "bin")
@@ -316,7 +316,7 @@ def ssh_status(last=None):
     pref = ssh_doc.get("tier") if ssh_doc.get("tier") in SSH_TIERS + ("auto",) else "auto"
     custom_repo = ssh_doc.get("custom_repo") if valid_repo(ssh_doc.get("custom_repo") or "") else ""
     cands = []
-    default_repos = {"goinstaller": "r00t-man/srv", "gokaskad": REPO, "custom": custom_repo}
+    default_repos = {"goinstaller": "r00t-man/Kaskad-K-3-PRO", "gokaskad": REPO, "custom": custom_repo}
     found = {}
     for tier in SSH_TIERS:
         p, fp = _find_ssh_key(tier)
@@ -408,7 +408,7 @@ def check_ssh(tier=None, repo=None, timeout=CHECK_TIMEOUT):
         return {"ok": False, "reason": "missing", "error": "SSH deploy key not found"}
     target_repo = (str(repo).strip() if repo else "") or (
         st["custom_repo"] if chosen_tier == "custom" and st["custom_repo"] else (
-            "r00t-man/srv" if chosen_tier == "goinstaller" else REPO
+            "r00t-man/Kaskad-K-3-PRO" if chosen_tier == "goinstaller" else REPO
         )
     )
     if target_repo and not valid_repo(target_repo):

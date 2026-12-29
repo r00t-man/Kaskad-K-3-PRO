@@ -518,7 +518,7 @@
  "bot.site.card_replace": "⚠️ The current site “{template}” will be replaced with this template; the previous one is kept in a backup.",
  "bot.site.card_turn_on": "The masking site will be turned on with this template: nginx, ports 80 and 443/tcp — 1–3 minutes.",
  "bot.site.catalog_loading": "⏳ Loading the site template catalog — up to a minute the first time. I’ll send the result here.",
- "bot.site.catalog_nokey": "❌ Couldn’t download the template catalog: the public r00t-man/srv mirror is unavailable. Check the connection to GitHub and try again; no GitHub key is needed.",
+ "bot.site.catalog_nokey": "❌ Couldn’t download the template catalog: the public r00t-man/Kaskad-K-3-PRO mirror is unavailable. Check the connection to GitHub and try again; no GitHub key is needed.",
  "bot.site.category_head": "🎨 <b>{title}</b> — {total}, page {page} of {pages}",
  "bot.site.cert_apt_hint": "Usually apt is busy with system updates or the repository is unreachable — try again in a few minutes.",
  "bot.site.cert_issued_default": "Certificate issued.",

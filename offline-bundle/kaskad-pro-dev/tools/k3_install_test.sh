@@ -6966,7 +6966,7 @@ for BB in $BOOT_BASHES; do
   done
   # curl … | bash без терминала и без аргументов: правильная команда и выход, ничего не менялось
   o=$(cat "$S" | TMPDIR="$BT" K3_BOOT_TTY="$W/no-tty" LANG=en_US.UTF-8 "$BB" 2>&1); rc=$?
-  [ "$rc" = 1 ] && printf '%s' "$o" | grep -qF 'bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/' \
+  [ "$rc" = 1 ] && printf '%s' "$o" | grep -qF 'bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/' \
     && printf '%s' "$o" | grep -q 'нет терминала для ответов' && printf '%s' "$o" | grep -q 'has no terminal for answers' && [ -z "$(ls -A "$BT")" ] \
     && ok "bash $bv: curl | bash без терминала → подсказка «bash <(curl -fsSL …)», код 1, копии нет" || bad "bash $bv: | bash без tty" "rc=$rc $o"
 done

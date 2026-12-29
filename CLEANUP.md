@@ -5,7 +5,7 @@
 ## Один способ — скрипт
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
+curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
 sudo bash /tmp/cleanup-kaskad.sh
 ```
 
@@ -38,7 +38,7 @@ sudo bash /tmp/cleanup-kaskad.sh --yes --remove-sources
 
 ```bash
 sudo git clone --depth 1 --branch main \
-  https://github.com/r00t-man/srv.git /opt/kaskad-srv
+  https://github.com/r00t-man/Kaskad-K-3-PRO.git /opt/kaskad-srv
 
 LOCAL=/opt/kaskad-srv/offline-bundle/bin/goinstall
 sudo env GOINST_LANG=ru "$LOCAL" --check gokaskad

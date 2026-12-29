@@ -110,7 +110,7 @@
   },
   {
    "k": "cmd",
-   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
+   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
   },
   {
    "k": "wait",
@@ -642,7 +642,7 @@
   },
   {
    "k": "cmd",
-   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
+   "s": "curl -fsSL -o install.sh \\\n  https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh\nKASKAD_BRANCH=main bash install.sh"
   },
   {
    "k": "wait",

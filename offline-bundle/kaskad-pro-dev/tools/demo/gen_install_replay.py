@@ -119,7 +119,7 @@ def build(lang):
     # 1. Download: README one-liner; K3_G bootstrap copies the script to a temp file silently and re-runs it
     ev.append({"k": "chapter", "s": ch[0]})
     ev.append({"k": "cmd", "s": "curl -fsSL -o install.sh \\\n  "
-                                 "https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh\n"
+                                 "https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh\n"
                                  "KASKAD_BRANCH=main bash install.sh"})
     ev.append(wait(1200))
 

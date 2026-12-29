@@ -17,7 +17,7 @@
  "gw_in_awg.log.to_userspace": "didn’t come up on the kernel module — switching to amneziawg-go",
  "gw_in_awg.why.arch": "the CPU is neither amd64 nor arm64",
  "gw_in_awg.warn.will_fetch": "the AmneziaWG core will be downloaded from GitHub during installation",
- "gw_in_awg.warn.will_fetch_mirror": "the AmneziaWG core will be downloaded from the public r00t-man/srv mirror during installation (no GitHub key needed)",
+ "gw_in_awg.warn.will_fetch_mirror": "the AmneziaWG core will be downloaded from the public r00t-man/Kaskad-K-3-PRO mirror during installation (no GitHub key needed)",
  "gw_in_awg.why.no_core": "no AmneziaWG core and no GitHub key to download it (menu 8 → 6)",
  "gw_in_awg.log.installed": "installed, core {dir}",
  "gw_in_awg.conf_lost": "The Amnezia app drops the 3.x fields when importing a .conf — use only vpn:// or its QR there.",

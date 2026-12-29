@@ -240,7 +240,7 @@ class Release33728Test(unittest.TestCase):
         ):
             sec = raw[raw.index(a):raw.index(b)]
             p = _flat(sec)
-            self.assertIn("r00t-man/srv/rollback-%s/install.sh" % REV27, p, lang)
+            self.assertIn("r00t-man/Kaskad-K-3-PRO/rollback-%s/install.sh" % REV27, p, lang)
             self.assertIn("--proto-redir =https", p, lang)
             self.assertIn("3.3.7.28", p.split("```")[0][-80:], lang)                      # menu 11 offers it again
             blocks = re.findall(r"```bash (.*?) ```", p)

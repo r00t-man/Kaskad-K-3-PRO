@@ -61,7 +61,7 @@ CORE = ("amneziawg-go", "awg")
 MARKERS = {"amneziawg-go": b"disable_cookies", "awg": b"DisableCookies"}
 # Download of the core when nothing is on disk (the panel, the bot, the CLI and the menu alike): bin/ of the
 # repository, main then test, with the GitHub key — the same files and the same key as install.sh egress_awg_fetch.
-CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else r00t-man/srv (public mirror)
+CORE_REPO = ghkey.REPO                      # AWG_REPO of the environment, else r00t-man/Kaskad-K-3-PRO (public mirror)
 CORE_REFS = ghkey.REFS
 CORE_PATH = getattr(ghkey, "CORE_PATH", "bin")
 CORE_MAX = 64 * 1024 * 1024                  # bytes per file: a bigger answer is not the core
@@ -521,7 +521,7 @@ class AwgFamily(WgFamily):
             # install() downloads it (fetch_core); the SSH menu fetches it before the plan (egress_ensure_awg)
             needs_core = True
             if ghkey.is_public(CORE_REPO):
-                # public r00t-man/srv mirror: no GitHub token is needed
+                # public r00t-man/Kaskad-K-3-PRO mirror: no GitHub token is needed
                 warning = tr("gw_in_awg.warn.will_fetch_mirror")
             elif gh_token():
                 warning = tr("gw_in_awg.warn.will_fetch")

@@ -31,17 +31,17 @@ Kaskad K-3 PRO — bash-скрипт для Linux, который создаёт
 ### Вариант A: репозиторий публичный
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
-Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && bash install.sh`.
+Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && bash install.sh`.
 Однострочник сам сохраняет программу во временный файл, проверяет, что она скачана целиком, и продолжает с него —
 результат тот же, что при запуске файлом. `curl … | bash` тоже работает, если открыт терминал (вопросы читаются с него).
 
 ### Вариант B: без GitHub-ключа
 
 ```bash
-bash <(curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
+bash <(curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
 ### Повторный запуск меню
@@ -52,7 +52,7 @@ gokaskad
 
 ### Поверх бесплатного Kaskad
 
-Бесплатный Kaskad из репозитория r00t-man/srv ставит ту же
+Бесплатный Kaskad из репозитория r00t-man/Kaskad-K-3-PRO ставит ту же
 команду `gokaskad` и такие же правила, только без меток `kaskad:`. Kaskad K-3 PRO
 при запуске заменяет команду своей и забирает эти правила себе: каскады
 продолжают работать и появляются в меню. Чужие DNAT, у которых нет пары
@@ -89,13 +89,13 @@ FORWARD к той же цели, он не трогает. Команду уст
 
 ### 3) GitHub PAT (необязательно)
 
-Нужен только для дополнительных закрытых функций. Установка, обновления и ядра AmneziaWG Kaskad K-3 PRO берутся из публичного `r00t-man/srv` без ключа.
+Нужен только для дополнительных закрытых функций. Установка, обновления и ядра AmneziaWG Kaskad K-3 PRO берутся из публичного `r00t-man/Kaskad-K-3-PRO` без ключа.
 
 Рекомендуемый вариант: **fine-grained PAT** с доступом только к репозиторию.
 
 1. GitHub → Settings → Developer settings → **Personal access tokens** → **Fine-grained tokens**
 2. Create token
-3. Repository access: **Only select repositories** → выберите `r00t-man/srv`
+3. Repository access: **Only select repositories** → выберите `r00t-man/Kaskad-K-3-PRO`
 4. Permissions: **Contents = Read-only**
 5. Сгенерируйте и сохраните токен
 
@@ -238,7 +238,7 @@ goAmnezia pro, линии 1.0, 1.5, 2.0 и 3.1. Линию Kaskad определ
 
 Скачивает свежий `install.sh` из репозитория и заменяет `/usr/local/bin/gokaskad`.
 
-Обновление идёт из публичного `r00t-man/srv` без ключа.
+Обновление идёт из публичного `r00t-man/Kaskad-K-3-PRO` без ключа.
 
 ### 12) PROMO
 
@@ -366,10 +366,10 @@ journalctl -u kaskad-bot -f
 
 ### Raw GitHub не скачивается
 
-Проверьте доступ к публичному репозиторию `r00t-man/srv`; ключ не нужен:
+Проверьте доступ к публичному репозиторию `r00t-man/Kaskad-K-3-PRO`; ключ не нужен:
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh
 ```
 
 ### Мониторинг не запускается

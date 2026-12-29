@@ -1,6 +1,6 @@
 # Установка продуктов серии go и Kaskad K-3 PRO 3.5.6
 
-Обновлено: 2026-12-27. Репозиторий: <https://github.com/r00t-man/srv>.
+Обновлено: 2026-12-29. Репозиторий: <https://github.com/r00t-man/Kaskad-K-3-PRO> (прежний `r00t-man/srv` — legacy).
 
 Последняя версия **Kaskad K-3 PRO 3** на момент публикации — **3.5.6** (ветка `dev`).
 В комплекте также goInstaller 1.3.7 и актуальные снимки остальных продуктов.
@@ -11,7 +11,7 @@
 
 ```bash
 sudo git clone --depth 1 --branch main \
-  https://github.com/r00t-man/srv.git /opt/kaskad-srv
+  https://github.com/r00t-man/Kaskad-K-3-PRO.git /opt/kaskad-srv
 
 LOCAL=/opt/kaskad-srv/offline-bundle/bin/goinstall
 sudo env GOINST_LANG=ru "$LOCAL" --check gokaskad
@@ -31,7 +31,7 @@ sudo git -C /opt/kaskad-srv pull --ff-only origin main
 
 ## 1. Что лежит в репозитории
 
-`r00t-man/srv` — публичное зеркало установщика и продуктов Kaskad K-3 PRO:
+`r00t-man/Kaskad-K-3-PRO` — публичное зеркало установщика и продуктов Kaskad K-3 PRO:
 
 - `offline-bundle/goInstaller/` — goInstaller 1.3.7;
 - `offline-bundle/kaskad-pro-dev/` — Kaskad K-3 PRO 3.5.6 (ветка `dev`);
@@ -69,7 +69,7 @@ Kaskad 3 меняет систему: ставит пакеты (`qrencode`, `jq
 
 ```bash
 sudo git clone --depth 1 --branch main \
-  https://github.com/r00t-man/srv.git /opt/kaskad-srv
+  https://github.com/r00t-man/Kaskad-K-3-PRO.git /opt/kaskad-srv
 ```
 
 Если `/opt/kaskad-srv` уже существует:
@@ -152,7 +152,7 @@ sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
 
 В веб-мастере (быстрый старт) протоколы **AmneziaWG 1.5 / 2.0 / 3.1** доступны без
 GitHub-ключа: при установке протокола ядро `amneziawg-go` + `awg` скачивается из
-публичного `r00t-man/srv`. Если ядро уже лежит в `/opt/kaskad-pro/bin`, оно берётся с
+публичного `r00t-man/Kaskad-K-3-PRO`. Если ядро уже лежит в `/opt/kaskad-pro/bin`, оно берётся с
 диска. Сообщение «Недоступно: нет ядра AmneziaWG и ключа GitHub» больше не появляется.
 
 Установщик спросит язык/часовой пояс, может предложить быстрый старт в браузере или
@@ -224,7 +224,7 @@ sudo /opt/kaskad/bin/kaskadctl gw check
 ```
 
 Полностью локальные ядра AmneziaWG (необязательно; без этого Kaskad возьмёт их из
-публичного `r00t-man/srv` без токена):
+публичного `r00t-man/Kaskad-K-3-PRO` без токена):
 
 ```bash
 sudo mkdir -p /opt/kaskad-pro
@@ -251,7 +251,7 @@ sudo /opt/kaskad/bin/kaskadctl update run
 ```
 
 Или в меню `gokaskad` — пункт `11`. Обновление тянет файлы из публичного
-`r00t-man/srv/offline-bundle/update/dev/`. На 2026-12-27 проверено: 3.5.5 → 3.5.6
+`r00t-man/Kaskad-K-3-PRO/offline-bundle/update/dev/`. На 2026-12-27 проверено: 3.5.5 → 3.5.6
 без `GH_TOKEN`/`GITHUB_PAT`.
 
 Альтернатива — обновить локальный комплект и переустановить:
@@ -263,7 +263,7 @@ sudo env GOINST_LANG=ru "$LOCAL" --install gokaskad dev
 ```
 
 Не используйте старые команды вида `curl -H "Authorization: token ..." 
-raw.githubusercontent.com/r00t-man/srv/...` — для этой сборки они не нужны.
+raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/...` — для этой сборки они не нужны.
 
 ## Полная очистка без переустановки ОС
 
@@ -271,7 +271,7 @@ raw.githubusercontent.com/r00t-man/srv/...` — для этой сборки о�
 используйте [cleanup-kaskad.sh](cleanup-kaskad.sh):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
+curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/cleanup-kaskad.sh -o /tmp/cleanup-kaskad.sh
 sudo bash /tmp/cleanup-kaskad.sh
 ```
 
@@ -366,8 +366,8 @@ sudo systemctl --failed --no-pager
 - `/etc/kaskad/config` содержит токен Telegram-бота и настройки продукта; права
   доступа к нему должны быть только у root.
 - Исходная лицензия Kaskad PRO: «Для частного использования. Распространение запрещено.»
-  Публикация в `r00t-man/srv` — решение владельца репозитория.
+  Публикация в `r00t-man/Kaskad-K-3-PRO` — решение владельца репозитория.
 
 ## Полезные ссылки
 
-- Репозиторий: <https://github.com/r00t-man/srv>
+- Репозиторий: <https://github.com/r00t-man/Kaskad-K-3-PRO>

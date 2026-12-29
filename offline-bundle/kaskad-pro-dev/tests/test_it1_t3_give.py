@@ -729,7 +729,7 @@ console.log(JSON.stringify(out));
                          ["В магазинах есть подделки с похожими названиями — ставьте приложения только по ссылкам отсюда"])
         got = self.run_pair("awg3", "ios")
         self.assertEqual((got["tips"], got["tri"]), (0, 0), got)
-        self.assertEqual(got["pair"], [[[], [["https://github.com/r00t-man/srv/blob/main/INSTALL.md", "_blank", "noopener noreferrer",
+        self.assertEqual(got["pair"], [[[], [["https://github.com/r00t-man/Kaskad-K-3-PRO/blob/main/INSTALL.md", "_blank", "noopener noreferrer",
                                              "Наша инструкция ↗"]]]], got)
 
     def test_a_note_still_needed_is_grey_under_the_heading(self):

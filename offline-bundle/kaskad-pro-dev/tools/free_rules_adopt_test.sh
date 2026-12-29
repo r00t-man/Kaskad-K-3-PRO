@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # free_rules_adopt_test.sh — pro берёт себе правила бесплатного Kaskad.
 #
-# Бесплатный Kaskad (r00t-man/srv) ставит каскад без меток
+# Бесплатный Kaskad (r00t-man/Kaskad-K-3-PRO) ставит каскад без меток
 # «kaskad:», и pro, поставленный поверх, их не видел: «Нет активных правил»,
 # а правило pro на том же порту вставало после старого DNAT и не работало.
 # adopt_free_kaskad_rules забирает такие наборы (DNAT + FORWARD к той же цели)

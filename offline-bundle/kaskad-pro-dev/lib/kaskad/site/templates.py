@@ -18,7 +18,7 @@ The reads (catalog, search, get, by_short_key, pick_random) never parse the 14 M
 
 The catalog lives in the repository as ``assets/templates_catalog.json.gz`` (not in the payload of install.sh) and
 comes to a node only when the site is wanted: from a checkout of the repository on disk, else from the public
-r00t-man/srv mirror (``ghkey.REPO``; no GitHub key is needed), from the branch the self-update uses. Private
+r00t-man/Kaskad-K-3-PRO mirror (``ghkey.REPO``; no GitHub key is needed), from the branch the self-update uses. Private
 mirrors still use the key of the node (``ghkey.open_github``). Whatever the way, the content must have
 CATALOG_SHA256 — nothing else is ever written to the node.
 

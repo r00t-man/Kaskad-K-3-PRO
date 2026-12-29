@@ -114,7 +114,7 @@ MCP-сервер — ни командной строки, ни туннелей
 ## Kaskad K-3 PRO (версии 3.0.1, 3.1.0, 3.3.0, 3.3.1, 3.3.2, 3.3.3, 3.3.4, 3.3.5, 3.3.5.1, 3.3.6, 3.3.7, 3.3.7.1, 3.3.7.2, 3.3.7.3, 3.3.7.4, 3.3.7.5, 3.3.7.6, 3.3.7.7, 3.3.7.8, 3.3.7.9, 3.3.7.10, 3.3.7.11, 3.3.7.12, 3.3.7.13, 3.3.7.14, 3.3.7.15, 3.3.7.16, 3.3.7.17, 3.3.7.18, 3.3.7.19, 3.3.7.21, 3.3.7.22, 3.3.7.23, 3.3.7.24, 3.3.7.25, 3.3.7.26, 3.3.7.27, 3.3.7.28, 3.4, 3.4.1, 3.4.2, 3.4.3, 3.4.4, 3.4.5, 3.4.6, 3.4.7, 3.4.8, 3.4.9, 3.4.10, 3.4.11, 3.5, 3.5.1, 3.5.2, 3.5.3, 3.5.4, 3.5.5 и 3.5.6)
 
 Стабильные версии выходят в `main`, предварительные сборки — в `test`, разработка идёт в `dev`.
-Ветка `k3` заморожена на 3.3.3; до выхода 3.4 в `main` оставалась Kaskad PRO 2.13.2. Текущая сборка — Kaskad K-3 PRO 3.5.6 в публичном зеркале r00t-man/srv.
+Ветка `k3` заморожена на 3.3.3; до выхода 3.4 в `main` оставалась Kaskad PRO 2.13.2. Текущая сборка — Kaskad K-3 PRO 3.5.6 в публичном зеркале r00t-man/Kaskad-K-3-PRO.
 
 ### Что нового
 
@@ -124,7 +124,7 @@ MCP-сервер — ни командной строки, ни туннелей
 - Ускорена смена маршрута (`route_only` без лишней пересборки входов + кэш выключенного UFW), а переключение VLESS/Hysteria2 на «Схеме» в одну секунду выбирает вход по приросту трафика (>= 512 Б).
 - Компактная жёлтая метка «Возможен WhiteVPN» в «Группах» и «Всех выходах» с кратким предупреждением в 1 строку, уплотнена ячейка «В сети» (`.kk-on2`), исправлены EN-термины и `egress_active_index`.
 - Новый цветной промо-баннер установщика и Telegram-бота: проверенные хостинги и домены, без QR и старых промокодов; отображаемое имя и заголовок быстрой настройки — «Kaskad K-3 PRO».
-- Каталог шаблонов сайта-маскировки (33 467 шаблонов) теперь берётся из публичного `r00t-man/srv` без ключа GitHub; локальный кэш и выбор шаблона работают как раньше.
+- Каталог шаблонов сайта-маскировки (33 467 шаблонов) теперь берётся из публичного `r00t-man/Kaskad-K-3-PRO` без ключа GitHub; локальный кэш и выбор шаблона работают как раньше.
 
 *In English.* **3.5.6 — network and subprocess hang hardening, faster route switching, and compact WhiteVPN badge**
 
@@ -132,7 +132,7 @@ MCP-сервер — ни командной строки, ни туннелей
 - Faster user/device route switches (`route_only` fast path + cached inactive UFW), and sub-5 s Diagram switching between VLESS and Hysteria2 ignoring <512 B tails and tie-breaking by byte delta.
 - Compact yellow “Possible WhiteVPN” badge across Groups and All Exits with a 1-line warning, compact desktop “Online” cell (`.kk-on2`), fixed EN exit-node wording and multi-line `egress_active_index`.
 - New colored installer and Telegram-bot promo banner: verified hosting and domain providers, no QR or old promo codes; the display name and Quick Start title are “Kaskad K-3 PRO”.
-- The site-masking template catalog (33,467 templates) is now read from the public `r00t-man/srv` mirror without a GitHub key; the local cache and template selection work as before.
+- The site-masking template catalog (33,467 templates) is now read from the public `r00t-man/Kaskad-K-3-PRO` mirror without a GitHub key; the local cache and template selection work as before.
 
 **3.5.5 — нормализация uTLS-отпечатка `safari`, диагностика фильтрации на зарубежных выходах и подсказка смены адреса после сертификата**
 
@@ -3456,10 +3456,10 @@ When the choice arrives:
 список пробросов, которые предложит перенести мастер, и подтвердите перенос. Вернуться к 2.13 можно через меню **16 → 4**.
 
 **Для первой установки K-3, перехода с бесплатного Kaskad или выбора другой ветки** используйте
-goInstaller или установите публичную сборку из репозитория r00t-man/srv. GitHub-ключ не нужен.
+goInstaller или установите публичную сборку из репозитория r00t-man/Kaskad-K-3-PRO. GitHub-ключ не нужен.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
+curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
   KASKAD_BRANCH=dev bash install.sh
 ```
 
@@ -3481,7 +3481,7 @@ curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/ka
 **Откат с 3.5.6 на 3.5.5** — сохраните копию настроек. В 3.5.5 вернутся прежние полная пересборка при смене маршрута, прежние длинные формулировки предупреждений WhiteVPN без компактной метки в списке выходов, прежняя вёрстка ячейки «В сети» и прежние таймауты сетевых вызовов/подпроцессов. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
   echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
   bash installer-3.5.5.sh
 ```
@@ -3489,7 +3489,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5.5 на 3.5.4** — сохраните копию настроек. В 3.5.4 вернутся прежний парсер `PARSER_VER=30` без нормализации `fp=randomized`/`random`/пустого `fp` в `safari`, отключатся проверка фильтрации зарубежных сайтов (WhiteVPN/DNS-IP) на зарубежных выходах и подсказка смены адреса клиентов после выпуска сертификата Let's Encrypt. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
   echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
   bash installer-3.5.4.sh
 ```
@@ -3497,7 +3497,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5.4 на 3.5.3** — сохраните копию настроек. В 3.5.3 вернутся прежний выбор входа на «Схеме» по времени `since` и прежнее логарифмическое масштабирование каждого окна предпросмотра «Активность · сутки». Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
   echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
   bash installer-3.5.3.sh
 ```
@@ -3505,7 +3505,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5.3 на 3.5.2** — сохраните копию настроек. В 3.5.2 вернутся прежние настройки запуска установки нод выхода без исключения `needrestart`, без расширенной пробы незавершённого отката и без диагностики APT/диска вне шага `docker`. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
   echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
   bash installer-3.5.2.sh
 ```
@@ -3513,7 +3513,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5.2 на 3.5.1** — сохраните копию настроек. В 3.5.1 вернутся прежний интервал HTTP-замеров AmneziaWG в простое и прежняя отрисовка пропусков на графиках отклика выходов. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
   echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
   bash installer-3.5.1.sh
 ```
@@ -3521,7 +3521,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5.1 на 3.5** — сохраните копию настроек. Если ядро Xray обновлено до 26.12.22+, перед откатом К3 верните ядро Xray на 26.11.9 или 26.3.27 в разделе «Ядро Xray». Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
   echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
   bash installer-3.5.sh
 ```
@@ -3529,7 +3529,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.5 на 3.4.11** — сохраните копию настроек. В 3.4.11 вернутся прежние параметры буферов и маршрутизации DNS на входах Xray, обновление скоростей на схеме и прежнее отображение фильтра торрентов в правилах. Формат сохранённых настроек совместим.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
   echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
   bash installer-3.4.11.sh
 ```
@@ -3537,7 +3537,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.11 на 3.4.10** — сохраните копию настроек. В 3.4.10 вернутся прежние сообщения об установке нод и проверке сервера. Откат К3 не меняет уже установленное ПО на нодах.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
   echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
   bash installer-3.4.10.sh
 ```
@@ -3545,7 +3545,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.10 на 3.4.9** — сохраните копию настроек. В 3.4.9 вернётся прежняя схема протоколов, а мониторинг может завысить время без сети после перезапуска.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
   echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
   bash installer-3.4.9.sh
 ```
@@ -3553,7 +3553,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.9 на 3.4.8** — сохраните копию настроек. В версии 3.4.8 при ошибке авторизации ИИ панель может снова попросить войти.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
   echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
   bash installer-3.4.8.sh
 ```
@@ -3561,7 +3561,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.8 на 3.4.7** — сохраните резервную копию. До отката переведите устройства и правила на поддерживаемые выходы и удалите выходы SOCKS5 и HTTP.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
   echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
   bash installer-3.4.7.sh
 ```
@@ -3569,7 +3569,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.7 на 3.4.6** — сохраните копию настроек. В смешанных группах вернётся прежний алгоритм выбора по TCP.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
   echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
   bash installer-3.4.6.sh
 ```
@@ -3577,7 +3577,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.6 на 3.4.5** — сохраните копию настроек. Переключите устройства на обычный DNS внутри VPN и выключите «Свой DoH / DoT» в «Правилах» до отката.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
   echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
   bash installer-3.4.5.sh
 ```
@@ -3585,7 +3585,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.5 на 3.4.4** — сохраните копию настроек. Установленный браузер останется на сервере. Вернётся прежнее правило предупреждений о потерях пакетов.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
   echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
   bash installer-3.4.4.sh
 ```
@@ -3593,7 +3593,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.4 на 3.4.3** — сначала сохраните копию настроек. Формат данных не изменился. Установленный браузер останется на сервере.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
   echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
   bash installer-3.4.3.sh
 ```
@@ -3601,7 +3601,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.3 на 3.4.2** — сохраните копию настроек. Формат данных не менялся. На iPhone может вернуться пустой экран в Telegram.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
   echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
   bash installer-3.4.2.sh
 ```
@@ -3609,7 +3609,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.2 на 3.4.1** — сохраните копию настроек. Формат данных не менялся. При большом числе выходов AmneziaWG в 3.4.1 ошибка применения правил может повториться.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
   echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
   bash installer-3.4.1.sh
 ```
@@ -3617,7 +3617,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Откат с 3.4.1 на 3.4** — формат данных не менялся. Сохраните копию настроек Вернётся старое окно «Что нового». В 3.4 переключатель IP-сертификата у SSTP и OpenConnect сохраняет выбор, но не меняет сертификат службы.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
   echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
   bash installer-3.4.sh
 ```
@@ -3634,7 +3634,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 снова предложит 3.4.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.28 на 3.3.7.27** — шагов нет: данные и настройки те же. После отката на Ubuntu 26.04 снова нет повтора
@@ -3646,7 +3646,7 @@ curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rol
 11 потом снова предложит 3.3.7.28.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.27 на 3.3.7.26** — на ядрах Linux `6.8.0-151` и `7.0.0-44` и новее откатываться на 3.3.7.26 нельзя:
@@ -3657,7 +3657,7 @@ curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rol
 `install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.27.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 После установки выполните шаг очистки (безопасен и тогда, когда ни одна из этих возможностей не включалась): очистите
@@ -3685,7 +3685,7 @@ systemctl disable --now kaskad-gw-ndp.service 2>/dev/null; jq -r 'if (type == "o
 по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.26.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.25 на 3.3.7.24** — данные и настройки те же, после установки — один шаг (ниже). После отката
@@ -3699,7 +3699,7 @@ curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rol
 потом снова предложит 3.3.7.25.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 После установки уберите службу DNS «Россия напрямую»: 3.3.7.24 о ней не знает, сама её не остановит, а её порт
@@ -3716,7 +3716,7 @@ for u in kaskad-gw-dnsru kaskad-gw-dnsru6; do systemctl disable --now $u 2>/dev/
 меню 11 потом снова предложит 3.3.7.24.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.23 на 3.3.7.22** — шагов нет: данные и настройки те же. Новое поле времени шага в файле закреплений
@@ -3727,7 +3727,7 @@ curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rol
 3.3.7.22 поверх: её `install.sh` по коммиту выпуска (нужен ключ GitHub); меню 11 потом снова предложит 3.3.7.23.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 Правила счёта узла можно снять и сразу после отката (ответ «No such file or directory» — такого объекта нет):
@@ -3749,7 +3749,7 @@ done
 обновлений не меняйте: меню 11 потом снова предложит 3.3.7.22.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.21 на 3.3.7.19** — без нод выхода шагов нет; пороги тревог и тексты о сертификатах вернутся
@@ -3789,7 +3789,7 @@ IPv4»), 3.3.7.19 снова ставит на уровни — как новы�
 команде записанная ветка та же, и меню 11 потом снова предложит 3.3.7.21.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Откат с 3.3.7.19 на 3.3.7.18** — без нод выхода шагов нет. Если ноды выхода добавлены:
@@ -3931,7 +3931,7 @@ nft flush chain ip6 kaskad6 gw_edge6; nft delete chain ip6 kaskad6 gw_edge6; nft
 *In English.* **Rolling back from 3.5.6 to 3.5.5** — back up your settings. Version 3.5.5 restores the previous full reconcile on route edits, the verbose WhiteVPN filtering notices without the compact exit-list badge, the previous “Online” cell spacing, and the previous network/subprocess timeout handling. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-eb6698b6ff90f8abf3f7c79cf54e0d5f11223cf6/install.sh -o installer-3.5.5.sh &&
   echo 'bc6993ea0a88e50f087a83e4ca955698c1a4542a6afca5cfb054fa59aadc4cc0  installer-3.5.5.sh' | sha256sum -c - &&
   bash installer-3.5.5.sh
 ```
@@ -3939,7 +3939,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5.5 to 3.5.4** — back up your settings. Version 3.5.4 restores `PARSER_VER=30` without `fp=randomized`/`random`/empty normalization to `safari`, removes the foreign-website filtering check (WhiteVPN/DNS-IP) on `abroad` exits, and removes the post-certificate client host switch hint. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-b076aeee8c3f9745e922e6578dba43ed4633e02e/install.sh -o installer-3.5.4.sh &&
   echo '4eab001119e219df13d070cb5c8a65ef554fdad3a9621657fcbb01805134171c  installer-3.5.4.sh' | sha256sum -c - &&
   bash installer-3.5.4.sh
 ```
@@ -3947,7 +3947,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5.4 to 3.5.3** — back up your settings. Version 3.5.3 restores the previous `since`-based active inbound selection on the Diagram and the previous per-bucket logarithmic scaling of the “Activity · 24h” preview line. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-81c173eec2f241a2166a3d2bfa3603178c56877c/install.sh -o installer-3.5.3.sh &&
   echo '896d3d8cda82b8e116506db0171586f0b21cad0b9f2e7639d49db433249b4796  installer-3.5.3.sh' | sha256sum -c - &&
   bash installer-3.5.3.sh
 ```
@@ -3955,7 +3955,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5.3 to 3.5.2** — back up your settings. Version 3.5.2 restores the previous exit-node installation launch without the `needrestart` exclusion, pending-rollback probe detection, or non-docker APT/disk diagnostics. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-57798411271b215788fafc92193eaae24d62015b/install.sh -o installer-3.5.2.sh &&
   echo '330c041a39a0bbe567105b80664665ec6cefc1a93d0bf3e63411451bf7e6dcaa  installer-3.5.2.sh' | sha256sum -c - &&
   bash installer-3.5.2.sh
 ```
@@ -3963,7 +3963,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5.2 to 3.5.1** — back up your settings. Version 3.5.1 restores the previous idle HTTP probe interval for AmneziaWG exits and the previous gap rendering on exit latency charts. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-ef3f87cae463b6309ef02e97bb1cc1b6f6c4e5ed/install.sh -o installer-3.5.1.sh &&
   echo 'add05146be6fa020f9ea279478415e67af3ed2361b87160d0ca85cc92d04320c  installer-3.5.1.sh' | sha256sum -c - &&
   bash installer-3.5.1.sh
 ```
@@ -3971,7 +3971,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5.1 to 3.5** — back up your settings. If Xray core was updated to 26.12.22+, roll Xray core back to 26.11.9 or 26.3.27 in Xray Core before rolling back K3. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-221cc1d79b9339179c2ad876d86b9b7198ccb9e7/install.sh -o installer-3.5.sh &&
   echo '7ebc20d90167a7ec362bfb775f970467d2c8d0e49c0b2235e2e3a5a9ec491a8b  installer-3.5.sh' | sha256sum -c - &&
   bash installer-3.5.sh
 ```
@@ -3979,7 +3979,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.5 to 3.4.11** — back up your settings. Version 3.4.11 restores the previous Xray inbound DNS and buffer settings, diagram speed updates and torrent filter display in routing rules. Saved settings remain compatible.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f179611d7b47f0d502410cc3ed62c0b32d6e7a06/install.sh -o installer-3.4.11.sh &&
   echo '7c0ed182df428e488e4a2029a86d3866e95ebe7b9491c39f6cd50c6c4a549836  installer-3.4.11.sh' | sha256sum -c - &&
   bash installer-3.4.11.sh
 ```
@@ -3987,7 +3987,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.4.11 to 3.4.10** — back up your settings. Version 3.4.10 restores the previous node installation and server check messages. Rolling back K3 leaves existing node software in place.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f264643e94a26c40d772143a5632f0db0bbcdb8f/install.sh -o installer-3.4.10.sh &&
   echo 'bca56c734cff5516e1ca39bd72ab63c712f497a4c01ad46a0700c3a67491dac7  installer-3.4.10.sh' | sha256sum -c - &&
   bash installer-3.4.10.sh
 ```
@@ -3995,7 +3995,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.4.10 to 3.4.9** — back up your settings first. Version 3.4.9 restores the previous diagram and can overstate downtime after a restart.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-4dbe2d5a39932a997ffba286b905c002def991c1/install.sh -o installer-3.4.9.sh &&
   echo 'ed2d190fc66ab3f814bf9dd5531aff2ea00504766f745a1790a9a580b44a337a  installer-3.4.9.sh' | sha256sum -c - &&
   bash installer-3.4.9.sh
 ```
@@ -4003,7 +4003,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 *In English.* **Rolling back from 3.4.9 to 3.4.8** — back up your settings first. In 3.4.8 an AI authentication error can bring up the panel login form again.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-8a59504c5ac295a45d63f1e592787479d1fd1a87/install.sh -o installer-3.4.8.sh &&
   echo 'bfdb67871f5fa6635e0d7ded729ece8a99d01889832a3571dceee43bffef66a8  installer-3.4.8.sh' | sha256sum -c - &&
   bash installer-3.4.8.sh
 ```
@@ -4011,7 +4011,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.8 to 3.4.7** — back up your settings. Move devices and rules to supported exits and remove SOCKS5 and HTTP exits before rolling back.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-04be1033aaea1112ca2baacc93453ffbe069655e/install.sh -o installer-3.4.7.sh &&
   echo '61267610e0817ca252669349de18af4aec999248d8faed51fbc0d55d09d52bca  installer-3.4.7.sh' | sha256sum -c - &&
   bash installer-3.4.7.sh
 ```
@@ -4019,7 +4019,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.7 to 3.4.6** — back up your settings first. Mixed groups will again use the previous TCP selection logic.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-99e803f62f0ea11aac6c8141bc4728f53e053caf/install.sh -o installer-3.4.6.sh &&
   echo '50488492239a5e23822b60af1be7dfe59837c777dfe13879f9285c3c9a4fcca6  installer-3.4.6.sh' | sha256sum -c - &&
   bash installer-3.4.6.sh
 ```
@@ -4027,7 +4027,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.6 to 3.4.5** — back up your settings. Switch devices to standard VPN DNS and disable VPN DoH / DoT in Rules before rolling back.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-2722f13658016d882869a683a0deae5370cb37c3/install.sh -o installer-3.4.5.sh &&
   echo '904c7e3759af97024e49eb1c460ef66b18c7ca63a6757df556aa6a5821d1ce54  installer-3.4.5.sh' | sha256sum -c - &&
   bash installer-3.4.5.sh
 ```
@@ -4035,7 +4035,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.5 to 3.4.4** — back up your settings first. The browser stays installed. The previous packet alert rule returns.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-095d7efcaeb0b7b89d815d50131ea252633d366f/install.sh -o installer-3.4.4.sh &&
   echo '4d488bc1ef5ca41c7a18827deb80f12c875ade03589d1f6ccfe683f8f3f7498b  installer-3.4.4.sh' | sha256sum -c - &&
   bash installer-3.4.4.sh
 ```
@@ -4043,7 +4043,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.4 to 3.4.3** — back up your settings first. The data format is unchanged. The installed browser stays on the server.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-2e0d2bea51039bfa98488c038d110e08c925e03c/install.sh -o installer-3.4.3.sh &&
   echo 'de304628b1e4cf37e4abd6c9127c78330888195549d6f4544d0018411af5a5ca  installer-3.4.3.sh' | sha256sum -c - &&
   bash installer-3.4.3.sh
 ```
@@ -4051,7 +4051,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.3 to 3.4.2** — save a configuration backup first. The data format is unchanged. The blank screen in Telegram may return on iPhone.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-fa032b45bdac1a4f128884c46e1cbea3a8b50724/install.sh -o installer-3.4.2.sh &&
   echo 'ecf0c4a0517870114ae7a355b5073e3a50bb84558048a83cdcb33dde998a361b  installer-3.4.2.sh' | sha256sum -c - &&
   bash installer-3.4.2.sh
 ```
@@ -4059,7 +4059,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.2 to 3.4.1** — save a configuration backup first. The data format is unchanged. The rule error can recur in 3.4.1 on gateways with many AmneziaWG exits.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-fd36d4267763aaf94265a043a448c0d1fdc1fa59/install.sh -o installer-3.4.1.sh &&
   echo '9bb8da025303a8c5d74e99fc3b8942405c80632ab6e342a605babbaba70818d9  installer-3.4.1.sh' | sha256sum -c - &&
   bash installer-3.4.1.sh
 ```
@@ -4067,7 +4067,7 @@ curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/r
 **Rolling back from 3.4.1 to 3.4** — the data format is unchanged. Save a backup The previous release notes return. In 3.4 the SSTP and OpenConnect IP certificate switch stores a preference without changing the service certificate.
 
 ```bash
-curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
+curl -fsSL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-f8e34dac6ad929787ae764d724e388a50e91e50d/install.sh -o installer-3.4.sh &&
   echo '471e9119d6487adf26dc9084a56cafd2ea3b7d7347a284f9545bf2816c7b5fa7  installer-3.4.sh' | sha256sum -c - &&
   bash installer-3.4.sh
 ```
@@ -4083,7 +4083,7 @@ re-enabled under `People`. During installation 3.3.7.28 refreshes `nftables` (`g
 `install.sh` by the commit of the release (a GitHub key is needed); menu 11 offers 3.4 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-5af47d0397e894375737798e1391e266141f6bcf/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Rolling back from 3.3.7.28 to 3.3.7.27** — no steps: the data and the settings are the same. After the
@@ -4096,7 +4096,7 @@ over it: its `install.sh` by the commit of the release (a GitHub key is needed);
 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-65c4aa497a7e4d1895694f75cdd5004875a75b55/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.27 to 3.3.7.26** — on Linux kernels `6.8.0-151` and `7.0.0-44`+, do not roll
@@ -4108,7 +4108,7 @@ over it: its `install.sh` by the commit of the release (a GitHub key is needed);
 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-1f5bfd93c34b82d6da513d6eb6025b95ff7a0283/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 After the installation run the cleanup step (safe even when none of these features were active): flush the chains and
@@ -4137,7 +4137,7 @@ the journal and `kaskadctl` are gone. The rollback itself is 3.3.7.25 installed 
 commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.26 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-40df6156b82443afa46974774df2282da0916687/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.25 to 3.3.7.24** — the data and the settings are the same; after the
@@ -4152,7 +4152,7 @@ The rollback itself is 3.3.7.24 installed over it: its `install.sh` by the commi
 the service is needed); menu 11 offers 3.3.7.25 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-e7209998e6f6ed8a2b56e791dd54e0c613be9169/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 After the installation remove the DNS service of «Russian sites direct»: 3.3.7.24 does not know it, does not stop
@@ -4170,7 +4170,7 @@ over it: its `install.sh` by the commit of the release (a GitHub key is needed);
 3.3.7.24 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-3096b743430c63a38c5c95acee1ef88672f51cb0/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.23 to 3.3.7.22** — no steps: the data and the settings are the same. 3.3.7.22
@@ -4181,7 +4181,7 @@ After the rollback the «Scheme», «Groups», the node window and «Users» are
 commit of the release (a GitHub key is needed); menu 11 offers 3.3.7.23 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-8368714bbeaa3f278231ffba2e7a8af1a664d951/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 The counting rules of the node may also be taken away right after the rollback («No such file or directory» — no such
@@ -4205,7 +4205,7 @@ over it: download its `install.sh` by the commit of the release and run it (a Gi
 not change the update branch: menu 11 offers 3.3.7.22 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-faeb14471ad436f13ca54cd47180e2db2c13fb23/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 *In English.* **Rolling back from 3.3.7.21 to 3.3.7.19** — no steps without exit nodes; the thresholds of the alarms
@@ -4250,7 +4250,7 @@ change the update branch: without `KASKAD_BRANCH` in the command the written bra
 3.3.7.21 again later.
 
 ```bash
-curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/srv/rollback-7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
+curl -sL --proto-redir =https https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/rollback-7ae0cc34baed39d5ae747d77f03c49c830a3cb8a/install.sh -o install.sh && chmod +x install.sh && ./install.sh
 ```
 
 **Rolling back from 3.3.7.19 to 3.3.7.18** — no steps without exit nodes. When exit nodes were added:
@@ -4425,30 +4425,30 @@ addresses the watchdog took out of the hand-out are handed out again.
 ## Установка
 
 Подключитесь к VPS (Ubuntu/Debian/CentOS/Fedora) под `root`.
-Команды ниже загружают актуальную сборку из публичного зеркала `r00t-man/srv`; GitHub-ключ не нужен.
+Команды ниже загружают актуальную сборку из публичного зеркала `r00t-man/Kaskad-K-3-PRO`; GitHub-ключ не нужен.
 Ветки обновлений и ручной выбор описаны в разделе [Как обновиться](#как-обновиться).
 
 ### Вариант A: репозиторий публичный
 
 ```bash
-KASKAD_BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh)
+KASKAD_BRANCH=main bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh)
 ```
 
-Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && KASKAD_BRANCH=main bash install.sh`.
+Или файлом: `curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh && KASKAD_BRANCH=main bash install.sh`.
 Однострочник сам сохраняет программу во временный файл, проверяет, что она скачана целиком, и продолжает с него —
 результат тот же, что при запуске файлом. `curl … | bash` тоже работает, если открыт терминал (вопросы читаются с него).
 
 ### Вариант B: без GitHub-ключа
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
+curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/kaskad-pro-dev/install.sh -o install.sh &&
   KASKAD_BRANCH=dev bash install.sh
 ```
 
 Далее скрипт установит зависимости, включит IP forwarding/BBR и создаст глобальную команду `gokaskad`.
 
 > GitHub-ключ не нужен: ядра AmneziaWG и обновления Kaskad K-3 PRO берутся из публичного
-> `r00t-man/srv`. Локальный клон с `bin/` в `/opt/kaskad-pro` избавляет от сети вовсе.
+> `r00t-man/Kaskad-K-3-PRO`. Локальный клон с `bin/` в `/opt/kaskad-pro` избавляет от сети вовсе.
 
 ```bash
 gokaskad

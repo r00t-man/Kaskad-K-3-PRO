@@ -92,7 +92,7 @@ window.KASKAD_SETUP_I18N_EN = {
 
   // пояснения под шагом
   "det.protocols": "What a kernel module is",
-  "det.protocolsB": "AmneziaWG can run in userspace (amneziawg-go) or as a Linux kernel module. The module puts half the load on the CPU. Building it takes 1–3 minutes, and the server keeps working meanwhile. The Kaskad K-3 PRO kernel-module sources come from the public r00t-man/srv mirror without a key.",
+  "det.protocolsB": "AmneziaWG can run in userspace (amneziawg-go) or as a Linux kernel module. The module puts half the load on the CPU. Building it takes 1–3 minutes, and the server keeps working meanwhile. The Kaskad K-3 PRO kernel-module sources come from the public r00t-man/Kaskad-K-3-PRO mirror without a key.",
 
   // видео
   "vid.open": "Open the video “{title}”, {dur}",
@@ -266,7 +266,7 @@ window.KASKAD_SETUP_I18N_EN = {
   "pr.portBusyNoFree": "Port {port} is in use: {who} — stop that process on the server or don’t install the protocol.",
   "pr.gatewayNo": "The gateway can’t be enabled here: {why}",
   "pr.ghMissing": "No GitHub key",
-  "pr.ghMissingS": "Kaskad K-3 PRO was installed without a GitHub key. The AmneziaWG core and updates come from the public r00t-man/srv mirror without a key. The key (a GitHub personal access token) is only needed for private features.",
+  "pr.ghMissingS": "Kaskad K-3 PRO was installed without a GitHub key. The AmneziaWG core and updates come from the public r00t-man/Kaskad-K-3-PRO mirror without a key. The key (a GitHub personal access token) is only needed for private features.",
   "pr.ghBad": "GitHub key rejected",
   "pr.ghBadS": "The GitHub key has been revoked or has expired — GitHub won’t accept it. Paste a new key.",
   "pr.ghPh": "ghp_… or github_pat_…",

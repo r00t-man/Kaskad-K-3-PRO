@@ -218,7 +218,7 @@ class ModelTest(unittest.TestCase):
         a = self.model(issuance("vless", "mikrotik"))                       # А — a workaround: the banner + router steps
         self.assertEqual(a["state"], "work")
         self.assertEqual(a["workText"], "MikroTik не умеет VLESS штатно.")
-        self.assertEqual(a["guide"], "https://github.com/r00t-man/srv/blob/main/INSTALL.md")
+        self.assertEqual(a["guide"], "https://github.com/r00t-man/Kaskad-K-3-PRO/blob/main/INSTALL.md")
         self.assertEqual((a["rt"]["how"], a["rt"]["check"]), ("link", ["WinBox", "Container"]))
         b = self.model(issuance("awg3", "huawei", server=("awg3", "l2tp"), device=("awg3", "l2tp")),
                        actions={"grant": True, "enable": True})

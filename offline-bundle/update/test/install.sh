@@ -4,7 +4,7 @@ if [ -n "$k3_g_how" ]; then k3_g_dir=$(mktemp -d "${TMPDIR:-/tmp}/kaskad-install
     chmod 700 "$k3_g_dir"; k3_g_f=$k3_g_dir/install.sh; { printf "#!/bin/bash\nK3_G=\047%s\047; eval \"\$K3_G\"\n" "$K3_G"; if [ "$k3_g_how" = stdin ]; then cat; else cat -- "$k3_g_src"; fi; } > "$k3_g_f"
     if [ "$(tail -n 1 "$k3_g_f")" != "# K3_EOF: конец install.sh (по этой строке установщик проверяет, что файл скачан целиком)" ] || [ -n "$(tail -c 1 "$k3_g_f")" ]; then rm -rf "$k3_g_dir"; printf "%s\n" "goKaskad K-3: install.sh скачан не целиком — система не менялась," "повторите команду установки." "goKaskad K-3: install.sh downloaded incompletely — nothing changed," "run the install command again." >&2; exit 1; fi
     chmod 700 "$k3_g_f"; export K3_BOOT_TMP=$k3_g_dir; [ "$k3_g_how" = fd ] && exec "${BASH:-bash}" "$k3_g_f" "$@"; k3_g_tty=${K3_BOOT_TTY:-/dev/tty}; if (exec < "$k3_g_tty") 2>/dev/null; then exec "${BASH:-bash}" "$k3_g_f" "$@" < "$k3_g_tty"; fi
-    [ $# -gt 0 ] && exec "${BASH:-bash}" "$k3_g_f" "$@" < /dev/null; rm -rf "$k3_g_dir"; printf "%s\n" "goKaskad K-3: при «curl … | bash» нет терминала для ответов. Запустите так:" "goKaskad K-3: «curl … | bash» has no terminal for answers. Run it like this:" "  bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/update/<branch>/install.sh)" "  curl -fsSL …/install.sh -o install.sh && bash install.sh" >&2; exit 1
+    [ $# -gt 0 ] && exec "${BASH:-bash}" "$k3_g_f" "$@" < /dev/null; rm -rf "$k3_g_dir"; printf "%s\n" "goKaskad K-3: при «curl … | bash» нет терминала для ответов. Запустите так:" "goKaskad K-3: «curl … | bash» has no terminal for answers. Run it like this:" "  bash <(curl -fsSL https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/update/<branch>/install.sh)" "  curl -fsSL …/install.sh -o install.sh && bash install.sh" >&2; exit 1
 fi; unset k3_g_src k3_g_how'; eval "$K3_G"
 set -o pipefail
 
@@ -36,8 +36,8 @@ K3_OPT="${K3_OPT:-${KASKAD_ROOT:-}/opt/kaskad}"
 K3_CMD="${K3_CMD:-${KASKAD_ROOT:-}/usr/local/bin/gokaskad}"
 K3_UNIT_DIR="${K3_UNIT_DIR:-${KASKAD_ROOT:-}/etc/systemd/system}"
 K3_BACKUPS="${K3_BACKUPS:-${KASKAD_ROOT:-}/var/backups/kaskad}"
-K3_REPO="${K3_REPO:-r00t-man/srv}"
-K3_RAW_BASE="${K3_RAW_BASE:-https://raw.githubusercontent.com/r00t-man/srv/main/offline-bundle/update}"
+K3_REPO="${K3_REPO:-r00t-man/Kaskad-K-3-PRO}"
+K3_RAW_BASE="${K3_RAW_BASE:-https://raw.githubusercontent.com/r00t-man/Kaskad-K-3-PRO/main/offline-bundle/update}"
 K3_SELF="${BASH_SOURCE[0]:-$0}"; case "$K3_SELF" in /*) ;; *) K3_SELF="$PWD/$K3_SELF" ;; esac
 # K3_G — вторая строка файла (там без комментариев: версия должна остаться в первых 20 строках — её ищут
 # cli_update.file_version и старые версии). Запуск не из файла: bash <(curl …) читает скрипт из канала /dev/fd/N,
@@ -7422,7 +7422,7 @@ AWG_GO="$AWG_DIR/amneziawg-go"
 AWG_TOOL="$AWG_DIR/awg"
 # Репозиторий с ядром AmneziaWG (bin/). ПРИВАТНЫЙ: без ключа GitHub raw.githubusercontent
 # отдаёт 404. Переопределяется окружением (selftest подставляет несуществующий).
-AWG_REPO="${AWG_REPO:-r00t-man/srv}"
+AWG_REPO="${AWG_REPO:-r00t-man/Kaskad-K-3-PRO}"
 AWG_CORE_PATH="${AWG_CORE_PATH:-}"
 # Observatory health-probe MUST be plain HTTP: xray's internal HTTPS probe can
 # fail with "tls: CurvePreferences includes unsupported curve" on go1.26+ builds,
@@ -10482,7 +10482,7 @@ egress_awg_stage_disk() {
 egress_awg_fetch() {
     local arch="$1" tok="$2" need="${3:-}" d="$4" ref base core_path="${AWG_CORE_PATH:-}"
     [ "${KASKAD_OFFLINE:-0}" = 1 ] && return 1
-    [ -n "$core_path" ] || case "$AWG_REPO" in r00t-man/srv) core_path="offline-bundle/kaskad-pro-dev/bin" ;; *) core_path="bin" ;; esac
+    [ -n "$core_path" ] || case "$AWG_REPO" in r00t-man/Kaskad-K-3-PRO) core_path="offline-bundle/kaskad-pro-dev/bin" ;; *) core_path="bin" ;; esac
     for ref in main test; do
         base="https://raw.githubusercontent.com/${AWG_REPO}/${ref}/${core_path}"
         rm -f "$d/amneziawg-go" "$d/awg" 2>/dev/null
