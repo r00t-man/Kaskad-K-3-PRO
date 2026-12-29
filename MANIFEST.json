@@ -19,8 +19,8 @@
     "old archives",
     "secret-like files"
   ],
-  "file_count": 4152,
-  "generated_at": "2026-12-29T10:51:59Z",
+  "file_count": 4177,
+  "generated_at": "2026-12-29T12:10:56Z",
   "source_repository": "https://github.com/r00t-man/Kaskad-K-3-PRO.git",
   "source_mode": "Kaskad K-3 PRO local fork; public r00t-man/Kaskad-K-3-PRO update mirror and AWG cores; no GitHub token required; local bundle preferred",
   "tested_on": [
@@ -39,5 +39,10 @@
   "cleanup_guide": "CLEANUP.md",
   "noninteractive_uninstall": true,
   "legacy_repository": "https://github.com/r00t-man/srv.git",
-  "migrated_at": "2026-12-29"
+  "migrated_at": "2026-12-29",
+  "panel_install_guide": "INSTALL-PANEL.md",
+  "panel_guide": "PANEL.md",
+  "panel_screenshots": "docs/panel-install",
+  "hosting_guide": "HOSTING.md",
+  "cli_guide": "CLI.md"
 }

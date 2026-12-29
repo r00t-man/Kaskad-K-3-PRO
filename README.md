@@ -1,7 +1,5 @@
 # Kaskad K-3 PRO — комплект установки
 
-
-
 > **Репозиторий переехал:** канонический — <https://github.com/r00t-man/Kaskad-K-3-PRO>.
 > Прежний <https://github.com/r00t-man/srv> оставлен как legacy-зеркало для старых узлов:
 > его `main` получает тот же переходный коммит, а после обновления узлы ходят уже в новый репозиторий.
@@ -35,6 +33,9 @@ GitHub-ключа: ядро `amneziawg-go` + `awg` при установке с�
 
 После установки: `gokaskad` (меню), `sudo /opt/kaskad/bin/kaskadctl update check`,
 `sudo /opt/kaskad/bin/kaskadctl version`.
+
+Подробная пошаговая установка с картинками — в
+[INSTALL-PANEL.md](INSTALL-PANEL.md). Что умеет панель — в [PANEL.md](PANEL.md).
 
 ## Полная очистка и переустановка
 
@@ -71,6 +72,10 @@ Let's Encrypt по умолчанию сохраняются. После очи�
 
 ## Документы
 
+- [INSTALL-PANEL.md](INSTALL-PANEL.md) — пошаговая установка панели с картинками;
+- [PANEL.md](PANEL.md) — назначение и возможности веб-панели;
+- [CLI.md](CLI.md) — главное SSH-меню `gokaskad`;
+- [HOSTING.md](HOSTING.md) — проверенные хостинги и домены;
 - [INSTALL.md](INSTALL.md) — подробная инструкция по установке;
 - [INSTALL-KASKAD.md](INSTALL-KASKAD.md) — краткая памятка по Kaskad;
 - [INSTALL-BUNDLE.md](INSTALL-BUNDLE.md) — краткая памятка по комплекту;
